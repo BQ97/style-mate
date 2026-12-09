@@ -9,6 +9,17 @@ export interface ILoginForm {
   password: string
 }
 
+export interface IEmployeeWechatPhoneLoginRes {
+  access_token: string
+  token_type: 'Bearer'
+  mobile_update_required: boolean
+  employee: {
+    id: number
+    name: string | null
+    role: string
+  }
+}
+
 /**
  * 获取验证码
  * @returns ICaptcha 验证码
@@ -82,4 +93,11 @@ export function getWxCode() {
  */
 export function wxLogin(data: { code: string }) {
   return http.post<IAuthLoginRes>('/auth/wxLogin', data)
+}
+
+/**
+ * 员工微信手机号一键登录
+ */
+export function employeeWechatPhoneLogin(data: { login_code: string, phone_code: string }) {
+  return http.post<IEmployeeWechatPhoneLoginRes>('/employee/auth/wechat/phone-login', data)
 }

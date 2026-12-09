@@ -55,7 +55,7 @@ function handleLogout() {
   --wot-button-danger-plain-border-active: #bac2ba;
   --wot-button-height-large: 48px;
   --wot-button-radius-main: 18rpx;
-  min-height: 100vh; padding: 34rpx 32rpx 150rpx; background: #f1f1f1; color: #252b25; box-sizing: border-box;
+  padding: 34rpx 32rpx 150rpx; background: #f1f1f1; color: #252b25; box-sizing: border-box;
 }
 .account-card, .menu-list { overflow: hidden; border: 1px solid #e9ede9; border-radius: 18rpx; background: #fff; }
 .profile { min-height: 144rpx; padding: 0 24rpx; display: flex; align-items: center; gap: 20rpx; }

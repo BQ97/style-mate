@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue' // 修复：导入 computed
 import {
   login as _login,
+  employeeWechatPhoneLogin as _employeeWechatPhoneLogin,
   logout as _logout,
   refreshToken as _refreshToken,
   wxLogin as _wxLogin,
@@ -55,9 +56,14 @@ export const useTokenStore = defineStore(
       // 计算并存储过期时间
       const now = Date.now()
       if (isSingleTokenRes(val)) {
-        // 单token模式
-        const expireTime = now + val.expiresIn * 1000
-        uni.setStorageSync('accessTokenExpireTime', expireTime)
+        if (val.expiresIn === undefined) {
+          uni.removeStorageSync('accessTokenExpireTime')
+        }
+        else {
+          const expireTime = now + val.expiresIn * 1000
+          uni.setStorageSync('accessTokenExpireTime', expireTime)
+        }
+        uni.removeStorageSync('refreshTokenExpireTime')
       }
       else if (isDoubleTokenRes(val)) {
         // 双token模式
@@ -74,6 +80,10 @@ export const useTokenStore = defineStore(
     const isTokenExpired = computed(() => {
       if (!tokenInfo.value) {
         return true
+      }
+
+      if (isSingleTokenRes(tokenInfo.value) && tokenInfo.value.expiresIn === undefined) {
+        return false
       }
 
       const now = nowTime.value
@@ -173,6 +183,40 @@ export const useTokenStore = defineStore(
       }
     }
 
+    const loginWithWechatPhone = async (phoneCode: string) => {
+      try {
+        const loginResult = await getWxCode()
+        if (!loginResult.code) {
+          throw new Error('获取微信登录凭证失败')
+        }
+
+        const res = await _employeeWechatPhoneLogin({
+          login_code: loginResult.code,
+          phone_code: phoneCode,
+        })
+        setTokenInfo({ token: res.access_token })
+
+        const userStore = useUserStore()
+        userStore.setUserInfo({
+          userId: res.employee.id,
+          username: String(res.employee.id),
+          nickname: res.employee.name || '店员',
+          role: res.employee.role,
+        })
+
+        uni.showToast({ title: '登录成功', icon: 'success' })
+        return res
+      }
+      catch (error) {
+        console.error('手机号一键登录失败:', error)
+        uni.showToast({ title: '登录失败，请重试', icon: 'none' })
+        throw error
+      }
+      finally {
+        updateNowTime()
+      }
+    }
+
     /**
      * 退出登录 并 删除用户信息
      */
@@ -242,12 +286,9 @@ export const useTokenStore = defineStore(
         return ''
       }
 
-      if (!isDoubleTokenMode) {
-        return isSingleTokenRes(tokenInfo.value) ? tokenInfo.value.token : ''
-      }
-      else {
-        return isDoubleTokenRes(tokenInfo.value) ? tokenInfo.value.accessToken : ''
-      }
+      if (isSingleTokenRes(tokenInfo.value))
+        return tokenInfo.value.token
+      return isDoubleTokenRes(tokenInfo.value) ? tokenInfo.value.accessToken : ''
     })
 
     /**
@@ -257,12 +298,9 @@ export const useTokenStore = defineStore(
       if (!tokenInfo.value) {
         return false
       }
-      if (isDoubleTokenMode) {
-        return isDoubleTokenRes(tokenInfo.value) && !!tokenInfo.value.accessToken
-      }
-      else {
-        return isSingleTokenRes(tokenInfo.value) && !!tokenInfo.value.token
-      }
+      if (isSingleTokenRes(tokenInfo.value))
+        return !!tokenInfo.value.token
+      return isDoubleTokenRes(tokenInfo.value) && !!tokenInfo.value.accessToken
     })
 
     /**
@@ -297,6 +335,7 @@ export const useTokenStore = defineStore(
       // 核心API方法
       login,
       wxLogin,
+      loginWithWechatPhone,
       logout,
 
       // 认证状态判断（最常用的）

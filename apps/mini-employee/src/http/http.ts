@@ -22,7 +22,7 @@ export function http<T>(options: CustomRequestOptions) {
       // 响应成功
       success: async (res) => {
         const responseData = res.data as Partial<IResponse<T>>
-        const code = responseData?.code
+        const code = responseData?.code ?? responseData?.ret
 
         // 检查是否是401错误（包括HTTP状态码401或业务码401）
         const isTokenExpired = res.statusCode === 401 || code === ResultEnum.Unauthorized

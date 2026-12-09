@@ -127,7 +127,7 @@ function openWardrobe() {
 </template>
 
 <style scoped lang="scss">
-.home-page { --wot-button-primary-bg: #435b49; --wot-button-primary-bg-active: #354a38; --wot-cell-bg: transparent; --wot-cell-padding: 0; --wot-cell-title-font-size: 26rpx; --wot-cell-label-font-size: 22rpx; --wot-cell-label-color: #8b948b; --wot-cell-arrow-color: #788078; min-height: 100vh; padding: 28rpx 32rpx 150rpx; color: #232923; background: #f1f1f1; box-sizing: border-box; }
+.home-page { --wot-button-primary-bg: #435b49; --wot-button-primary-bg-active: #354a38; --wot-cell-bg: transparent; --wot-cell-padding: 0; --wot-cell-title-font-size: 26rpx; --wot-cell-label-font-size: 22rpx; --wot-cell-label-color: #8b948b; --wot-cell-arrow-color: #788078; padding: 28rpx 32rpx 150rpx; color: #232923; background: #f1f1f1; box-sizing: border-box; }
 .store-context {
   min-height: 86rpx;
   padding-bottom: 26rpx;

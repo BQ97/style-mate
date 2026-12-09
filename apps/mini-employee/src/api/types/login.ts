@@ -4,7 +4,7 @@ export type AuthMode = 'single' | 'double'
 // 单Token响应类型
 export interface ISingleTokenRes {
   token: string
-  expiresIn: number // 有效期(秒)
+  expiresIn?: number // 有效期(秒)，未设置时表示服务端令牌不过期
 }
 
 // 双Token响应类型

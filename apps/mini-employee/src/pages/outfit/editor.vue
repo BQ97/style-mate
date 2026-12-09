@@ -76,7 +76,6 @@ function openWardrobe() {
   --wot-button-primary-bg-active: #354a38;
   --wot-button-height-large: 44px;
   --wot-button-font-size-large: 30rpx;
-  min-height: 100vh;
   padding: 34rpx 32rpx 170rpx;
   background: #f1f1f1;
   color: #252b25;
