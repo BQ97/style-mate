@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Requests\Customer;
+
+use App\Http\Requests\BasicRequest;
+
+class UpdatePreferencesRequest extends BasicRequest
+{
+    /**
+     * Validate optional customer styling preferences.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public function rules(): array
+    {
+        return [
+            'occasions' => ['sometimes', 'array', 'max:20'],
+            'occasions.*' => ['string', 'max:100'],
+            'styles' => ['sometimes', 'array', 'max:20'],
+            'styles.*' => ['string', 'max:100'],
+            'preferred_colors' => ['sometimes', 'array', 'max:20'],
+            'preferred_colors.*' => ['string', 'max:50'],
+            'avoided_colors' => ['sometimes', 'array', 'max:20'],
+            'avoided_colors.*' => ['string', 'max:50'],
+            'seasons' => ['sometimes', 'array', 'max:4'],
+            'seasons.*' => ['string', 'max:50'],
+            'budget_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'size_preferences' => ['sometimes', 'array', 'max:20'],
+            'size_preferences.*' => ['string', 'max:50'],
+        ];
+    }
+
+    /**
+     * Explain invalid preference fields.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            ...parent::messages(),
+            'occasions.array' => '常见场合必须以数组形式提交。',
+            'styles.array' => '穿搭风格必须以数组形式提交。',
+            'preferred_colors.array' => '偏好颜色必须以数组形式提交。',
+            'avoided_colors.array' => '避免颜色必须以数组形式提交。',
+            'seasons.array' => '适用季节必须以数组形式提交。',
+            'budget_max.numeric' => '预算上限必须是数字。',
+            'budget_max.min' => '预算上限不能小于 0。',
+            'size_preferences.array' => '尺码偏好必须以数组形式提交。',
+        ];
+    }
+}

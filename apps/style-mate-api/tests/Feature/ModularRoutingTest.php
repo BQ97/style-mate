@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Employee;
+use App\Models\Manager;
 use App\Modules\Admin\Http\Controllers\HealthController;
 use App\Routing\AttributeRouteRegistrar;
 use App\Routing\AttributeRouteScanner;
@@ -17,6 +19,91 @@ test('each module health route is discovered and uses the API response contract'
     expect($route)->not->toBeNull()
         ->and($route->gatherMiddleware())->toContain('api');
 })->with(['admin', 'employee', 'customer']);
+
+test('admin endpoints use their approved paths and protect private routes', function () {
+    $routes = [
+        'admin.auth.login' => ['POST', 'api/admin/auth/login', false],
+        'admin.auth.logout' => ['POST', 'api/admin/auth/logout', true],
+        'admin.auth.profile' => ['GET', 'api/admin/auth/profile', true],
+        'admin.dashboard.overview' => ['GET', 'api/admin/dashboard/overview', true],
+        'admin.store.index' => ['GET', 'api/admin/stores', true],
+        'admin.store.show' => ['GET', 'api/admin/stores/{storeId}', true],
+        'admin.employee.index' => ['GET', 'api/admin/employees', true],
+        'admin.employee.show' => ['GET', 'api/admin/employees/{employeeId}', true],
+        'admin.employee.update-status' => ['PATCH', 'api/admin/employees/{employeeId}/status', true],
+        'admin.customer.index' => ['GET', 'api/admin/customers', true],
+        'admin.customer.show' => ['GET', 'api/admin/customers/{customerId}', true],
+        'admin.customer.update-status' => ['PATCH', 'api/admin/customers/{customerId}/status', true],
+        'admin.service-claim.index' => ['GET', 'api/admin/service-claims', true],
+        'admin.service-claim.show' => ['GET', 'api/admin/service-claims/{claimId}', true],
+        'admin.ai-task.index' => ['GET', 'api/admin/ai-tasks', true],
+        'admin.ai-task.show' => ['GET', 'api/admin/ai-tasks/{taskId}', true],
+    ];
+
+    foreach ($routes as $name => [$method, $uri, $requiresAuthentication]) {
+        $route = Route::getRoutes()->getByName($name);
+
+        expect($route)->not->toBeNull()
+            ->and($route->uri())->toBe($uri)
+            ->and($route->methods())->toContain($method);
+
+        if ($requiresAuthentication) {
+            expect($route->gatherMiddleware())->toContain('auth:sanctum');
+            expect($route->gatherMiddleware())->toContain('admin');
+        } else {
+            expect($route->gatherMiddleware())->not->toContain('auth:sanctum');
+            expect($route->gatherMiddleware())->not->toContain('admin');
+        }
+    }
+});
+
+test('admin routes reject authenticated employee accounts', function () {
+    config()->set('app.debug', false);
+
+    $this->actingAs(new Employee, 'sanctum')
+        ->getJson('/api/admin/dashboard/overview')
+        ->assertOk()
+        ->assertExactJson(['ret' => 403, 'data' => null, 'msg' => '管理员权限不足。']);
+});
+
+test('admin routes return an authentication error without a token', function () {
+    $this->getJson('/api/admin/dashboard/overview')
+        ->assertOk()
+        ->assertExactJson(['ret' => 401, 'data' => null, 'msg' => 'Unauthenticated.']);
+});
+
+test('admin routes allow manager accounts to reach the interface skeleton', function () {
+    $this->actingAs(new Manager, 'sanctum')
+        ->getJson('/api/admin/dashboard/overview')
+        ->assertOk()
+        ->assertExactJson([
+            'ret' => 501,
+            'data' => null,
+            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
+        ]);
+});
+
+test('admin login returns a validation response for an invalid email', function () {
+    $this->postJson('/api/admin/auth/login', [
+        'email' => 'not-an-email',
+        'password' => 'password',
+    ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '邮箱格式不正确。');
+});
+
+test('admin login returns 501 when valid credentials reach the interface skeleton', function () {
+    $this->postJson('/api/admin/auth/login', [
+        'email' => 'admin@example.com',
+        'password' => 'password',
+    ])->assertOk()
+        ->assertExactJson([
+            'ret' => 501,
+            'data' => null,
+            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
+        ]);
+});
 
 test('the existing user route remains registered at its original path', function () {
     $route = Route::getRoutes()->match(Request::create('/user', 'GET'));

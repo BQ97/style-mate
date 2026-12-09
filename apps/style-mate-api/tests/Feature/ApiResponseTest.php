@@ -15,6 +15,35 @@ test('the API middleware wraps non-success tuples and leaves other responses unc
     $this->get('/api/test/text')->assertAccepted()->assertSeeText('plain');
 });
 
+test('employee login returns validation code 422 with a Chinese message when credentials are missing', function () {
+    $this->postJson('/api/employee/auth/wechat/phone-login', [
+        'login_code' => '',
+        'phone_code' => '',
+    ])->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('data', null)
+        ->assertJsonPath('msg', '微信登录凭证不能为空。');
+});
+
+test('employee login returns code 501 when valid credentials reach the unimplemented endpoint', function () {
+    $this->postJson('/api/employee/auth/wechat/phone-login', [
+        'login_code' => 'login-code',
+        'phone_code' => 'phone-code',
+    ])->assertOk()
+        ->assertExactJson([
+            'ret' => 501,
+            'data' => null,
+            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
+        ]);
+});
+
+test('customer claim preview returns validation code 422 when the route token is too short', function () {
+    $this->getJson('/api/customer/claim-links/short')
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '领取凭证长度不能少于32个字符。');
+});
+
 test('API exceptions hide details when debug is disabled', function (string $path, int $code, string $message) {
     config()->set('app.debug', false);
     Route::get('/api/test/exception', fn () => throw new RuntimeException('private exception detail'));

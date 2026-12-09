@@ -1,0 +1,47 @@
+<?php
+
+namespace App\Modules\Customer\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Shared\RecognitionTaskRequest;
+use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Routing\Attributes\Get;
+use App\Routing\Attributes\Middleware;
+use App\Routing\Attributes\Post;
+use App\Routing\Attributes\RouteGroup;
+
+#[RouteGroup('customer')]
+#[Middleware('auth:sanctum')]
+class RecognitionController extends Controller
+{
+    /**
+     * 创建个人衣物识别任务。
+     *
+     * @param  RecognitionTaskRequest  $request  待识别图片引用和识别用途。
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: bool}}
+     */
+    #[Post('wardrobe/recognition-tasks', name: 'customer.recognition.store')]
+    public function store(RecognitionTaskRequest $request): array
+    {
+        $param = $request->validated();
+
+        // TODO: 校验当前消费者和素材引用，创建首版模拟识别任务。
+        return $this->notImplemented();
+    }
+
+    /**
+     * 查询个人衣物识别任务及候选标签。
+     *
+     * @param  int  $taskId  要查询的识别任务编号。
+     * @param  RouteParametersRequest  $request  路径参数校验结果。
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
+     */
+    #[Get('ai-tasks/{taskId}', name: 'customer.recognition.show')]
+    public function show(int $taskId, RouteParametersRequest $request): array
+    {
+        $param = $request->validated();
+
+        // TODO: 校验任务创建者为当前消费者后返回状态和候选标签。
+        return $this->notImplemented();
+    }
+}

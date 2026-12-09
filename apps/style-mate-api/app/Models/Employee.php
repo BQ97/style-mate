@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\EmployeeFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Laravel\Sanctum\HasApiTokens;
+
+#[Fillable([
+    'name',
+    'nickname',
+    'mobile',
+    'last_login_at',
+    'mini_appid',
+    'mini_openid',
+    'serv_appid',
+    'serv_openid',
+    'unionid',
+    'role',
+    'status',
+])]
+#[Hidden(['mobile', 'mini_appid', 'mini_openid', 'serv_appid', 'serv_openid', 'unionid'])]
+class Employee extends Authenticatable
+{
+    /** @use HasFactory<EmployeeFactory> */
+    use HasApiTokens, HasFactory;
+
+    /**
+     * Cast employee login timestamps.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'last_login_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * Get this employee's store membership history.
+     *
+     * @return HasMany<StoreMembership, $this>
+     */
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(StoreMembership::class);
+    }
+
+    /**
+     * Get stores created by this employee.
+     *
+     * @return HasMany<Store, $this>
+     */
+    public function storesCreated(): HasMany
+    {
+        return $this->hasMany(Store::class, 'created_by_employee_id');
+    }
+
+    /**
+     * Get garments entered by this employee.
+     *
+     * @return HasMany<Garment, $this>
+     */
+    public function garmentsCreated(): HasMany
+    {
+        return $this->hasMany(Garment::class, 'created_by_employee_id');
+    }
+
+    /**
+     * Get AI tasks initiated by this employee.
+     *
+     * @return HasMany<AiTask, $this>
+     */
+    public function aiTasks(): HasMany
+    {
+        return $this->hasMany(AiTask::class, 'created_by_employee_id');
+    }
+
+    /**
+     * Get service records created by this employee.
+     *
+     * @return HasMany<ServiceRecord, $this>
+     */
+    public function serviceRecords(): HasMany
+    {
+        return $this->hasMany(ServiceRecord::class, 'created_by_employee_id');
+    }
+
+    /**
+     * Get invitations created by this employee.
+     *
+     * @return HasMany<StoreInvitation, $this>
+     */
+    public function invitationsCreated(): HasMany
+    {
+        return $this->hasMany(StoreInvitation::class, 'created_by_employee_id');
+    }
+}

@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\CustomerFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Laravel\Sanctum\HasApiTokens;
+
+#[Fillable([
+    'name',
+    'nickname',
+    'mobile',
+    'last_login_at',
+    'mini_appid',
+    'mini_openid',
+    'serv_appid',
+    'serv_openid',
+    'unionid',
+    'status',
+])]
+#[Hidden(['mobile', 'mini_appid', 'mini_openid', 'serv_appid', 'serv_openid', 'unionid'])]
+class Customer extends Authenticatable
+{
+    /** @use HasFactory<CustomerFactory> */
+    use HasApiTokens, HasFactory;
+
+    /**
+     * Cast customer login timestamps.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'last_login_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * Get this customer's personal garments.
+     *
+     * @return HasMany<Garment, $this>
+     */
+    public function garments(): HasMany
+    {
+        return $this->hasMany(Garment::class);
+    }
+
+    /**
+     * Get AI tasks initiated by this customer.
+     *
+     * @return HasMany<AiTask, $this>
+     */
+    public function aiTasks(): HasMany
+    {
+        return $this->hasMany(AiTask::class, 'created_by_customer_id');
+    }
+
+    /**
+     * Get service claims owned by this customer.
+     *
+     * @return HasMany<ServiceClaim, $this>
+     */
+    public function serviceClaims(): HasMany
+    {
+        return $this->hasMany(ServiceClaim::class);
+    }
+
+    /**
+     * Get outfit plans owned by this customer.
+     *
+     * @return HasMany<Outfit, $this>
+     */
+    public function outfits(): HasMany
+    {
+        return $this->hasMany(Outfit::class);
+    }
+}

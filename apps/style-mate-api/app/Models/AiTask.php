@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\AiTaskFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+#[Fillable([
+    'created_by_employee_id',
+    'created_by_customer_id',
+    'store_id',
+    'task_type',
+    'status',
+    'is_simulated',
+    'input',
+    'result',
+    'error_message',
+])]
+class AiTask extends Model
+{
+    /** @use HasFactory<AiTaskFactory> */
+    use HasFactory, SoftDeletes;
+
+    /**
+     * Get the employee who initiated this task, if any.
+     *
+     * @return BelongsTo<Employee, $this>
+     */
+    public function createdByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'created_by_employee_id');
+    }
+
+    /**
+     * Get the customer who initiated this task, if any.
+     *
+     * @return BelongsTo<Customer, $this>
+     */
+    public function createdByCustomer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'created_by_customer_id');
+    }
+
+    /**
+     * Get the store associated with this employee task, if any.
+     *
+     * @return BelongsTo<Store, $this>
+     */
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    /**
+     * Cast task payload, simulation flag, and deletion time.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'is_simulated' => 'boolean',
+            'input' => 'array',
+            'result' => 'array',
+            'deleted_at' => 'datetime',
+        ];
+    }
+}
