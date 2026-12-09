@@ -1,0 +1,529 @@
+#app,
+body,
+html {
+	height: 100%;
+}
+
+body {
+	font-family:
+		Helvetica Neue,
+		Helvetica,
+		PingFang SC,
+		Hiragino Sans GB,
+		Microsoft YaHei,
+		'\5FAE\8F6F\96C5\9ED1',
+		Arial,
+		sans-serif;
+	line-height: 1.5;
+	color: #515a6e;
+	font-size: 14px;
+	background-color: #f7f7f7;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+//重置样式
+.anticon {
+	svg {
+		vertical-align: initial;
+	}
+}
+
+a {
+	color: #2d8cf0;
+	background: transparent;
+	text-decoration: none;
+	outline: none;
+	cursor: pointer;
+	transition: color 0.2s ease;
+}
+
+a:active,
+a:hover {
+	outline-width: 0;
+}
+
+a:hover {
+	color: #57a3f3;
+}
+
+a:active {
+	color: #2b85e4;
+}
+
+a:active,
+a:hover {
+	outline: 0;
+	text-decoration: none;
+}
+
+/* 滚动条凹槽的颜色，还可以设置边框属性 */
+*::-webkit-scrollbar-track-piece {
+	background-color: #f8f8f8;
+	-webkit-border-radius: 2em;
+	-moz-border-radius: 2em;
+	border-radius: 2em;
+}
+
+/* 滚动条的宽度 */
+*::-webkit-scrollbar {
+	width: 9px;
+	height: 9px;
+}
+
+/* 滚动条的设置 */
+*::-webkit-scrollbar-thumb {
+	background-color: #ddd;
+	background-clip: padding-box;
+	-webkit-border-radius: 2em;
+	-moz-border-radius: 2em;
+	border-radius: 2em;
+}
+
+/* 滚动条鼠标移上去 */
+*::-webkit-scrollbar-thumb:hover {
+	background-color: #bbb;
+}
+
+/* router view transition */
+.zoom-fade-enter-active,
+.zoom-fade-leave-active {
+	transition:
+		transform 0.35s,
+		opacity 0.28s ease-in-out;
+}
+
+.zoom-fade-enter-from {
+	opacity: 0;
+	transform: scale(0.97);
+}
+
+.zoom-fade-leave-to {
+	opacity: 0;
+	transform: scale(1.03);
+}
+
+//antd 卡片样式定制
+body .n-card {
+	transition: all 0.2s ease-in-out;
+}
+
+body .n-icon {
+	vertical-align: middle;
+}
+
+body .proCard {
+	border-radius: 4px;
+
+	.n-card__content {
+		padding: 16px;
+
+		&:first-child {
+			padding-top: 16px;
+		}
+	}
+}
+
+body .n-modal {
+	border-radius: 6px;
+}
+
+//body .proCardTabs{
+//  .n-card__content{ padding-top: 3px}
+//  .n-card__content:first-child{ padding-top: 3px}
+//}
+
+.n-layout-page-header {
+	margin: 0 -10px;
+}
+
+.u-text-center {
+	text-align: center;
+}
+
+.u-text-right {
+	text-align: right;
+}
+
+.u-text-left {
+	text-align: left;
+}
+
+.u-text-underline {
+	text-decoration: underline;
+}
+
+.u-font-xs {
+	font-size: 22px;
+}
+
+.u-font-sm {
+	font-size: 26px;
+}
+
+.u-font-md {
+	font-size: 28px;
+}
+
+.u-font-lg {
+	font-size: 30px;
+}
+
+.u-font-bold {
+	font-weight: bold;
+}
+
+.u-font-xl {
+	font-size: 34px;
+}
+
+.u-relative,
+.u-rela {
+	position: relative;
+}
+
+.u-absolute,
+.u-abso {
+	position: absolute;
+}
+
+.u-flex-between {
+	display: flex;
+	justify-content: space-between;
+}
+
+.u-flex {
+	/* #ifndef APP-NVUE */
+	display: flex;
+	/* #endif */
+	flex-direction: row;
+	align-items: center;
+}
+
+.u-flex-wrap {
+	flex-wrap: wrap;
+}
+
+.u-flex-nowrap {
+	flex-wrap: nowrap;
+}
+
+.u-flex-col {
+	/* #ifndef APP-NVUE */
+	display: flex;
+	/* #endif */
+	flex-direction: column;
+}
+
+.margin-0 {
+	margin: 0;
+}
+
+.margin-xs {
+	margin: 10px;
+}
+
+.margin-sm {
+	margin: 20px;
+}
+
+.margin {
+	margin: 30px;
+}
+
+.margin-lg {
+	margin: 40px;
+}
+
+.margin-xl {
+	margin: 50px;
+}
+
+.margin-top-xs {
+	margin-top: 10px;
+}
+
+.margin-top-sm {
+	margin-top: 20px;
+}
+
+.margin-top {
+	margin-top: 30px;
+}
+
+.margin-top-lg {
+	margin-top: 40px;
+}
+
+.margin-top-xl {
+	margin-top: 50px;
+}
+
+.margin-right-xs {
+	margin-right: 10px;
+}
+
+.margin-right-sm {
+	margin-right: 20px;
+}
+
+.margin-right {
+	margin-right: 30px;
+}
+
+.margin-right-lg {
+	margin-right: 40px;
+}
+
+.margin-right-xl {
+	margin-right: 50px;
+}
+
+.margin-bottom-xs {
+	margin-bottom: 10px;
+}
+
+.margin-bottom-sm {
+	margin-bottom: 20px;
+}
+
+.margin-bottom {
+	margin-bottom: 30px;
+}
+
+.margin-bottom-lg {
+	margin-bottom: 40px;
+}
+
+.margin-bottom-xl {
+	margin-bottom: 50px;
+}
+
+.margin-left-xs {
+	margin-left: 10px;
+}
+
+.margin-left-sm {
+	margin-left: 20px;
+}
+
+.margin-left {
+	margin-left: 30px;
+}
+
+.margin-left-lg {
+	margin-left: 40px;
+}
+
+.margin-left-xl {
+	margin-left: 50px;
+}
+
+.margin-lr-xs {
+	margin-left: 10px;
+	margin-right: 10px;
+}
+
+.margin-lr-sm {
+	margin-left: 20px;
+	margin-right: 20px;
+}
+
+.margin-lr {
+	margin-left: 30px;
+	margin-right: 30px;
+}
+
+.margin-lr-lg {
+	margin-left: 40px;
+	margin-right: 40px;
+}
+
+.margin-lr-xl {
+	margin-left: 50px;
+	margin-right: 50px;
+}
+
+.margin-tb-xs {
+	margin-top: 10px;
+	margin-bottom: 10px;
+}
+
+.margin-tb-sm {
+	margin-top: 20px;
+	margin-bottom: 20px;
+}
+
+.margin-tb {
+	margin-top: 30px;
+	margin-bottom: 30px;
+}
+
+.margin-tb-lg {
+	margin-top: 40px;
+	margin-bottom: 40px;
+}
+
+.margin-tb-xl {
+	margin-top: 50px;
+	margin-bottom: 50px;
+}
+
+.padding-0 {
+	padding: 0;
+}
+
+.padding-xs {
+	padding: 10px;
+}
+
+.padding-sm {
+	padding: 20px;
+}
+
+.padding {
+	padding: 30px;
+}
+
+.padding-lg {
+	padding: 40px;
+}
+
+.padding-xl {
+	padding: 50px;
+}
+
+.padding-top-xs {
+	padding-top: 10px;
+}
+
+.padding-top-sm {
+	padding-top: 20px;
+}
+
+.padding-top {
+	padding-top: 30px;
+}
+
+.padding-top-lg {
+	padding-top: 40px;
+}
+
+.padding-top-xl {
+	padding-top: 50px;
+}
+
+.padding-right-xs {
+	padding-right: 10px;
+}
+
+.padding-right-sm {
+	padding-right: 20px;
+}
+
+.padding-right {
+	padding-right: 30px;
+}
+
+.padding-right-lg {
+	padding-right: 40px;
+}
+
+.padding-right-xl {
+	padding-right: 50px;
+}
+
+.padding-bottom-xs {
+	padding-bottom: 10px;
+}
+
+.padding-bottom-sm {
+	padding-bottom: 20px;
+}
+
+.padding-bottom {
+	padding-bottom: 30px;
+}
+
+.padding-bottom-lg {
+	padding-bottom: 40px;
+}
+
+.padding-bottom-xl {
+	padding-bottom: 50px;
+}
+
+.padding-left-xs {
+	padding-left: 10px;
+}
+
+.padding-left-sm {
+	padding-left: 20px;
+}
+
+.padding-left {
+	padding-left: 30px;
+}
+
+.padding-left-lg {
+	padding-left: 40px;
+}
+
+.padding-left-xl {
+	padding-left: 50px;
+}
+
+.padding-lr-xs {
+	padding-left: 10px;
+	padding-right: 10px;
+}
+
+.padding-lr-sm {
+	padding-left: 20px;
+	padding-right: 20px;
+}
+
+.padding-lr {
+	padding-left: 30px;
+	padding-right: 30px;
+}
+
+.padding-lr-lg {
+	padding-left: 40px;
+	padding-right: 40px;
+}
+
+.padding-lr-xl {
+	padding-left: 50px;
+	padding-right: 50px;
+}
+
+.padding-tb-xs {
+	padding-top: 10px;
+	padding-bottom: 10px;
+}
+
+.padding-tb-sm {
+	padding-top: 20px;
+	padding-bottom: 20px;
+}
+
+.padding-tb {
+	padding-top: 30px;
+	padding-bottom: 30px;
+}
+
+.padding-tb-lg {
+	padding-top: 40px;
+	padding-bottom: 40px;
+}
+
+.padding-tb-xl {
+	padding-top: 50px;
+	padding-bottom: 50px;
+}
+
+.margin-lr-64 {
+	margin-right: 64px;
+	margin-left: 64px;
+}
