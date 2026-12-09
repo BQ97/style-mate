@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+public/build/
+public/hot
+miniprogram_npm/
+miniprogram_dist/
+unpackage/
+
+# WeChat Mini Program local settings
+project.private.config.json
+
+# Laravel local runtime files
+*.sqlite
+*.sqlite-*
+*.log
+.phpunit.result.cache
+apps/style-mate-api/storage/*.key
+apps/style-mate-api/storage/pail
+
+# IDE and operating system files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Obsidian per-device workspace state
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
