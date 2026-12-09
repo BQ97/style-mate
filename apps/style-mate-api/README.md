@@ -21,6 +21,23 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Modular API
+
+Controllers live in `app/Modules/{Admin,Employee,Customer}/Http/Controllers`.
+The attribute router discovers them during route registration; configure module
+prefixes in `config/attribute-route.php`. The public `GET /api/{module}/health`
+routes only verify routing and do not provide authentication or authorization.
+Business endpoints must enforce their own role, store and data-owner boundaries.
+The existing `/user` route is unchanged.
+
+Controller `RouteGroup`, `Prefix`, HTTP method and `Middleware` attributes
+register native Laravel routes. Regenerate the route cache during deployment
+after changing controller attributes. Collision checks cover routes already
+registered and those in the same scan, not native routes registered afterward.
+Two-element response tuples and handled API exceptions use the existing
+`ret`/`data`/`msg` business-code contract, with HTTP 200 for handled errors;
+other response shapes pass through unchanged.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
