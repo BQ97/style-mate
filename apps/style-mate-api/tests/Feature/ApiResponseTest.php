@@ -1,5 +1,8 @@
 <?php
 
+use EasyWeChat\Kernel\Exceptions\HttpException;
+use EasyWeChat\MiniApp\Application as MiniAppApplication;
+use EasyWeChat\MiniApp\Utils;
 use Illuminate\Support\Facades\Route;
 
 test('the API middleware wraps non-success tuples and leaves other responses unchanged', function () {
@@ -25,15 +28,29 @@ test('employee login returns validation code 422 with a Chinese message when cre
         ->assertJsonPath('msg', '微信登录凭证不能为空。');
 });
 
-test('employee login returns code 501 when valid credentials reach the unimplemented endpoint', function () {
+test('employee login returns an authentication error when WeChat rejects the login code', function () {
+    config()->set('app.debug', false);
+    config()->set('easywechat.mini_app.employee.app_id', 'wx-test');
+    config()->set('easywechat.mini_app.employee.secret', 'test-secret');
+
+    $utils = Mockery::mock(Utils::class);
+    $utils->shouldReceive('codeToSession')
+        ->once()
+        ->with('login-code')
+        ->andThrow(new HttpException('invalid code'));
+
+    $miniProgram = Mockery::mock(MiniAppApplication::class);
+    $miniProgram->shouldReceive('getUtils')->once()->andReturn($utils);
+    app()->instance('easywechat.mini_app.employee', $miniProgram);
+
     $this->postJson('/api/employee/auth/wechat/phone-login', [
         'login_code' => 'login-code',
         'phone_code' => 'phone-code',
     ])->assertOk()
         ->assertExactJson([
-            'ret' => 501,
+            'ret' => 401,
             'data' => null,
-            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
+            'msg' => '微信授权失败，请重新登录。',
         ]);
 });
 

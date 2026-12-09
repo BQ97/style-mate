@@ -5,10 +5,12 @@ namespace App\Modules\Admin\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminLoginRequest;
 use App\Http\Requests\BasicRequest;
+use App\Models\Manager;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use Illuminate\Support\Facades\Hash;
 
 #[RouteGroup('admin')]
 class AuthController extends Controller
@@ -23,9 +25,21 @@ class AuthController extends Controller
     public function login(AdminLoginRequest $request): array
     {
         $param = $request->validated();
+        $field = isset($param['email']) ? 'email' : 'mobile';
+        $manager = Manager::query()->where($field, $param[$field])->first();
 
-        // TODO: 验证管理员账号并签发 Sanctum 令牌。
-        return $this->notImplemented();
+        if (! $manager || ! Hash::check($param['password'], $manager->password)) {
+            return [401, '账号或密码错误。'];
+        }
+
+        $manager->forceFill(['last_login_at' => now()])->save();
+        $accessToken = $manager->createToken('admin')->plainTextToken;
+
+        return [200, [
+            'access_token' => $accessToken,
+            'token_type' => 'Bearer',
+            'manager' => $manager->only(['id', 'name', 'email', 'role']),
+        ]];
     }
 
     /**
@@ -38,10 +52,15 @@ class AuthController extends Controller
     #[Middleware(['auth:sanctum', 'admin'])]
     public function logout(BasicRequest $request): array
     {
-        $param = $request->validated();
+        $manager = $request->user();
 
-        // TODO: 撤销当前管理员的 Sanctum 令牌。
-        return $this->notImplemented();
+        if (! $manager instanceof Manager) {
+            return [403, '管理员权限不足。'];
+        }
+
+        $manager->currentAccessToken()?->delete();
+
+        return [200, ['revoked' => true]];
     }
 
     /**
@@ -54,9 +73,12 @@ class AuthController extends Controller
     #[Middleware(['auth:sanctum', 'admin'])]
     public function profile(BasicRequest $request): array
     {
-        $param = $request->validated();
+        $manager = $request->user();
 
-        // TODO: 返回当前管理员资料，不包含密码或令牌信息。
-        return $this->notImplemented();
+        if (! $manager instanceof Manager) {
+            return [403, '管理员权限不足。'];
+        }
+
+        return [200, ['manager' => $manager->only(['id', 'name', 'email', 'role'])]];
     }
 }

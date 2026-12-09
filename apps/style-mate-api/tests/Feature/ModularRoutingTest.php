@@ -93,16 +93,12 @@ test('admin login returns a validation response for an invalid email', function 
         ->assertJsonPath('msg', '邮箱格式不正确。');
 });
 
-test('admin login returns 501 when valid credentials reach the interface skeleton', function () {
-    $this->postJson('/api/admin/auth/login', [
-        'email' => 'admin@example.com',
-        'password' => 'password',
-    ])->assertOk()
-        ->assertExactJson([
-            'ret' => 501,
-            'data' => null,
-            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
-        ]);
+test('admin login rejects an empty credential payload', function () {
+    $this->postJson('/api/admin/auth/login', [])
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('data', null)
+        ->assertJsonPath('msg', '邮箱格式不正确。');
 });
 
 test('the existing user route remains registered at its original path', function () {

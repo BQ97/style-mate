@@ -19,20 +19,26 @@ export const TABBAR_STRATEGY_MAP = {
 // 如果是使用 NO_TABBAR(0)，nativeTabbarList 和 customTabbarList 都不生效
 // 如果是使用 NATIVE_TABBAR(1)，只需要配置 nativeTabbarList，customTabbarList 不生效
 // 如果是使用 CUSTOM_TABBAR(2)，只需要配置 customTabbarList，nativeTabbarList 不生效
-export const selectedTabbarStrategy = TABBAR_STRATEGY_MAP.CUSTOM_TABBAR
+export const selectedTabbarStrategy = TABBAR_STRATEGY_MAP.NATIVE_TABBAR
 
 // TODO: 2/3. 使用 NATIVE_TABBAR 时，更新下面的 tabbar 配置
 // 原生 tabbar 不支持运行时按角色动态变更；要按角色动态显示/隐藏，必须切换到自定义 tabbar
 export const nativeTabbarList: NativeTabBarItem[] = [
   {
-    iconPath: 'static/tabbar/home.png',
-    selectedIconPath: 'static/tabbar/homeHL.png',
+    iconPath: 'static/tabbar/workspace.png',
+    selectedIconPath: 'static/tabbar/workspace-selected.png',
     pagePath: 'pages/index/index',
     text: '工作台',
   },
   {
-    iconPath: 'static/tabbar/personal.png',
-    selectedIconPath: 'static/tabbar/personalHL.png',
+    iconPath: 'static/tabbar/wardrobe.png',
+    selectedIconPath: 'static/tabbar/wardrobe-selected.png',
+    pagePath: 'pages/wardrobe/index',
+    text: '门店衣橱',
+  },
+  {
+    iconPath: 'static/tabbar/user.png',
+    selectedIconPath: 'static/tabbar/user-selected.png',
     pagePath: 'pages/me/me',
     text: '个人',
   },
@@ -44,11 +50,9 @@ export const customTabbarList: CustomTabBarItem[] = [
   {
     text: '工作台',
     pagePath: 'pages/index/index',
-    // 注意 unocss 图标需要如下处理：（二选一）
-    // 1）在fg-tabbar.vue页面上引入一下并注释掉（见tabbar/index.vue代码第2行）
-    // 2）配置到 unocss.config.ts 的 safelist 中
-    iconType: 'unocss',
-    icon: 'i-carbon-dashboard',
+    iconType: 'image',
+    icon: '/static/tabbar/workspace.png',
+    iconActive: '/static/tabbar/workspace-selected.png',
     // badge: 'dot',
   },
   // 鼓包配置示例（2025-12-31）
@@ -65,19 +69,17 @@ export const customTabbarList: CustomTabBarItem[] = [
   {
     pagePath: 'pages/wardrobe/index',
     text: '门店衣橱',
-    // 1）在fg-tabbar.vue页面上引入一下并注释掉（见tabbar/index.vue代码第2行）
-    // 2）配置到 unocss.config.ts 的 safelist 中
-    iconType: 'unocss',
-    icon: 'i-carbon-hanger',
+    iconType: 'image',
+    icon: '/static/tabbar/wardrobe.png',
+    iconActive: '/static/tabbar/wardrobe-selected.png',
     // badge: 10,
   },
   {
     pagePath: 'pages/me/me',
     text: '我的',
-    // 1）在fg-tabbar.vue页面上引入一下并注释掉（见tabbar/index.vue代码第2行）
-    // 2）配置到 unocss.config.ts 的 safelist 中
-    iconType: 'unocss',
-    icon: 'i-carbon-user',
+    iconType: 'image',
+    icon: '/static/tabbar/user.png',
+    iconActive: '/static/tabbar/user-selected.png',
     // badge: 10,
   },
 
@@ -139,7 +141,7 @@ const _tabbar: TabBar = {
   borderStyle: 'black',
   height: '50px',
   fontSize: '10px',
-  iconWidth: '24px',
+  iconWidth: '20px',
   spacing: '3px',
   list: _tabbarList as unknown as TabBar['list'],
 }
