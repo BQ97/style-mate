@@ -137,7 +137,7 @@ const _tabbar: TabBar = {
   custom: selectedTabbarStrategy === TABBAR_STRATEGY_MAP.CUSTOM_TABBAR,
   color: '#999999',
   selectedColor: '#018d71',
-  backgroundColor: '#F8F8F8',
+  backgroundColor: '#FFFFFF',
   borderStyle: 'black',
   height: '50px',
   fontSize: '10px',

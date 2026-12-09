@@ -43,6 +43,7 @@ import { h5Api } from '@/utils/h5'
 | 自动打开开发者工具 | scripts/open-dev-tools.js | mp-weixin / mp-alipay / mp-lark 构建后自动打开对应工具;上传脚本用 `SKIP_OPEN_DEVTOOLS=true` 跳过 |
 | bundle-optimizer 分包优化 | vite.config.ts | `enable: isMpWeixin`,仅微信小程序端 |
 | 原生插件资源复制 | vite.config.ts | 仅 app 平台且 `VITE_COPY_NATIVE_RES_ENABLE=true` |
+| 衣橱底部按钮 | src/pages/wardrobe/index.vue | 微信原生 tabBar 已在页面可用区域之外，仅留 16px；H5 使用含安全区的 `--window-bottom` 再加 16px |
 
 ## 4. 多端请求地址
 
