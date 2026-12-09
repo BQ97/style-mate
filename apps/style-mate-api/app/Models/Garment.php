@@ -10,6 +10,21 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \App\Models\Customer|null $customer
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\OutfitItem> $outfitItems
+ * @property-read int|null $outfit_items_count
+ * @property-read \App\Models\Store|null $store
+ * @method static \Database\Factories\GarmentFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment onlyTrashed()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment withTrashed(bool $withTrashed = true)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment withoutTrashed()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'store_id',
     'customer_id',

@@ -10,6 +10,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * @property-read \App\Models\ServiceClaim|null $claim
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceClaimLink> $claimLinks
+ * @property-read int|null $claim_links_count
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Outfit> $outfits
+ * @property-read int|null $outfits_count
+ * @property-read \App\Models\Store|null $store
+ * @method static \Database\Factories\ServiceRecordFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceRecord newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceRecord newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceRecord query()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'store_id',
     'created_by_employee_id',

@@ -10,6 +10,17 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceClaim> $claims
+ * @property-read int|null $claims_count
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \App\Models\ServiceRecord|null $service
+ * @method static \Database\Factories\ServiceClaimLinkFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink query()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'service_id',
     'created_by_employee_id',

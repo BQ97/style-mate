@@ -54,11 +54,7 @@ class AuthController extends Controller
     {
         $manager = $request->user();
 
-        if (! $manager instanceof Manager) {
-            return [403, '管理员权限不足。'];
-        }
-
-        $manager->currentAccessToken()?->delete();
+        $manager->tokens()->delete();
 
         return [200, ['revoked' => true]];
     }
@@ -74,10 +70,6 @@ class AuthController extends Controller
     public function profile(BasicRequest $request): array
     {
         $manager = $request->user();
-
-        if (! $manager instanceof Manager) {
-            return [403, '管理员权限不足。'];
-        }
 
         return [200, ['manager' => $manager->only(['id', 'name', 'email', 'role'])]];
     }

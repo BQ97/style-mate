@@ -8,6 +8,15 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property-read \App\Models\Garment|null $garment
+ * @property-read \App\Models\Outfit|null $outfit
+ * @method static \Database\Factories\OutfitItemFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|OutfitItem newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|OutfitItem newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|OutfitItem query()
+ * @mixin \Eloquent
+ */
 #[Fillable(['outfit_id', 'garment_id', 'item_snapshot', 'position'])]
 class OutfitItem extends Model
 {

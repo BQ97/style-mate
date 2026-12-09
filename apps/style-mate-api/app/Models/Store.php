@@ -9,6 +9,24 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Garment> $garments
+ * @property-read int|null $garments_count
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\StoreInvitation> $invitations
+ * @property-read int|null $invitations_count
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\StoreMembership> $memberships
+ * @property-read int|null $memberships_count
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Outfit> $outfits
+ * @property-read int|null $outfits_count
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceRecord> $serviceRecords
+ * @property-read int|null $service_records_count
+ * @method static \Database\Factories\StoreFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store query()
+ * @mixin \Eloquent
+ */
 #[Fillable(['name', 'created_by_employee_id'])]
 class Store extends Model
 {

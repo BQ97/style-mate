@@ -10,6 +10,24 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property-read \App\Models\ServiceClaim|null $claim
+ * @property-read \App\Models\Customer|null $createdByCustomer
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \App\Models\Customer|null $customer
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\OutfitItem> $items
+ * @property-read int|null $items_count
+ * @property-read \App\Models\ServiceRecord|null $service
+ * @property-read \App\Models\Store|null $store
+ * @method static \Database\Factories\OutfitFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit onlyTrashed()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withTrashed(bool $withTrashed = true)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withoutTrashed()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'store_id',
     'customer_id',

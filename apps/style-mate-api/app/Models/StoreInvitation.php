@@ -9,6 +9,16 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \App\Models\Store|null $store
+ * @property-read \App\Models\Employee|null $usedByEmployee
+ * @method static \Database\Factories\StoreInvitationFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation query()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'store_id',
     'created_by_employee_id',

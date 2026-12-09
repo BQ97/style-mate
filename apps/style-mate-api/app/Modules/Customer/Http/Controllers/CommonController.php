@@ -82,10 +82,6 @@ class CommonController extends Controller
     {
         $customer = $request->user();
 
-        if (! $customer instanceof Customer) {
-            return [403, '顾客权限不足。'];
-        }
-
         $customer->tokens()->delete();
 
         return [200, ['revoked' => true]];

@@ -3,6 +3,8 @@
 namespace App\Modules\Customer\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\BasicRequest;
 use App\Http\Requests\Customer\UpdatePreferencesRequest;
 use App\Http\Requests\Customer\UpdateProfileRequest;
@@ -26,10 +28,35 @@ class SystemController extends Controller
     #[Post('system/files', name: 'customer.system.upload-file')]
     public function uploadFile(UploadFileRequest $request): array
     {
-        $param = $request->validated();
+        $file = $request->file('file');
 
-        // TODO: 校验文件类型、大小、用途和授权状态，保存到私有存储。
-        return $this->notImplemented();
+        if (! $file instanceof UploadedFile) {
+            return [422, '请选择要上传的图片。'];
+        }
+
+        if (!$file->isValid()) {
+            return [501, '文件上传失败'];
+        }
+
+        $fileExtension = $file->extension();
+
+        if (!in_array($fileExtension, ['jpg', 'jpeg', 'png'])) {
+            return [501, '只能上传jpg,jpeg,png格式的文件'];
+        }
+
+        if ($file->getSize() >= 10240000) {
+            return [501, '大小不能超过10M'];
+        }
+
+        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()) . '.' . $fileExtension);
+
+        return [200, [
+            'mimeType' => $file->getMimeType(),
+            'size' => Storage::size($path),
+            'lastModified' => Storage::lastModified($path),
+            'visibility' => Storage::getVisibility($path),
+            'url' => $path,
+        ]];
     }
 
     /**

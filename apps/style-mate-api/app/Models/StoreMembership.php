@@ -8,6 +8,16 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property-read \App\Models\Employee|null $employee
+ * @property-read \App\Models\Employee|null $reviewedByEmployee
+ * @property-read \App\Models\Store|null $store
+ * @method static \Database\Factories\StoreMembershipFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreMembership newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreMembership newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreMembership query()
+ * @mixin \Eloquent
+ */
 #[Fillable(['store_id', 'employee_id', 'name', 'status', 'reviewed_by_employee_id', 'reviewed_at'])]
 class StoreMembership extends Model
 {

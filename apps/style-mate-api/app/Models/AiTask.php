@@ -9,6 +9,19 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property-read \App\Models\Customer|null $createdByCustomer
+ * @property-read \App\Models\Employee|null $createdByEmployee
+ * @property-read \App\Models\Store|null $store
+ * @method static \Database\Factories\AiTaskFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask onlyTrashed()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask withTrashed(bool $withTrashed = true)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask withoutTrashed()
+ * @mixin \Eloquent
+ */
 #[Fillable([
     'created_by_employee_id',
     'created_by_customer_id',

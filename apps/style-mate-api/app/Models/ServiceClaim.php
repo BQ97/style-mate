@@ -9,6 +9,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property-read \App\Models\ServiceClaimLink|null $claimLink
+ * @property-read \App\Models\Customer|null $customer
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Outfit> $outfits
+ * @property-read int|null $outfits_count
+ * @property-read \App\Models\ServiceRecord|null $service
+ * @method static \Database\Factories\ServiceClaimFactory factory($count = null, $state = [])
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaim newModelQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaim newQuery()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaim query()
+ * @mixin \Eloquent
+ */
 #[Fillable(['service_id', 'claim_link_id', 'customer_id', 'created_at'])]
 class ServiceClaim extends Model
 {

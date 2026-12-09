@@ -83,10 +83,6 @@ class CommonController extends Controller
     {
         $employee = $request->user();
 
-        if (! $employee instanceof Employee) {
-            return [403, '员工权限不足。'];
-        }
-
         $employee->tokens()->delete();
 
         return [200, ['revoked' => true]];
