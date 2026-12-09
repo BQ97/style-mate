@@ -1,0 +1,89 @@
+{
+  "skills": {
+    "create-wot-ui-theme": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "3fe7391bd6541b8ed4b2e1d0841a2b614d4b5ff66c83efada3566ea7d617d260",
+      "skillPath": "skills/create-wot-ui-theme/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-apply-change": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "e0a70ae061e505495113cb33b3f2ed53546ddd851a9b3abf8283369c36bc46b0",
+      "skillPath": ".agents/skills/openspec-apply-change/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-archive-change": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "b386e9ff0c642df58e8bb85469d81ddbc32ef7149773298f5c3aa2e2b37a7c9e",
+      "skillPath": ".agents/skills/openspec-archive-change/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-explore": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "38a2f6dba367f42c941fae1492644c04f283063cd88767bb3b054382df3a42b9",
+      "skillPath": ".agents/skills/openspec-explore/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-propose": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "e441c6fbe36fac1d9f78f5424dc983f268cd81553489c6e55ef38dcb7c236c92",
+      "skillPath": ".agents/skills/openspec-propose/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-sync-specs": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "d21c71e4507b8f38645bcf97dce1408e2202d5547537fd261b5691a8f4601511",
+      "skillPath": ".agents/skills/openspec-sync-specs/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-update-change": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "355e9833ac5762d321acad48ac6594dcc4f5f44d28993f7eb3dcf125df8a78a2",
+      "skillPath": ".agents/skills/openspec-update-change/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "openspec-verify-change": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "58caa80e387e15227033e14ca131cd9b3f78398a7a79dd81f8137c037329165c",
+      "skillPath": ".agents/skills/openspec-verify-change/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "starter-cleaner": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "0fd33f6db3ecaee0a7070273991629b4d9c6cdc8985515b7134a87f494e5e3c0",
+      "skillPath": "skills/starter-cleaner/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "wot-ui-cli": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "d406ec6a1e7439cf1ed9ff43eb1a97a8658d7c4fae46c68a43cb6d421dae20ce",
+      "skillPath": "skills/wot-ui-cli/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "wot-ui-unocss-preset-guide": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "f58ed7031fd4593fd913a10be423aa1e214e99b5447db541d767a1d7a2558272",
+      "skillPath": "skills/wot-ui-unocss-preset-guide/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    },
+    "wot-ui-v2": {
+      "commit": "f73a288ffe9f5ac404feb98e369a5cab675e35bf",
+      "computedHash": "add625ef351a52668794a8d7ab63a035090c3f01c27b0e60be121e5d70bbdc0b",
+      "skillPath": "skills/wot-ui-v2/SKILL.md",
+      "source": "wot-ui/cli",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
