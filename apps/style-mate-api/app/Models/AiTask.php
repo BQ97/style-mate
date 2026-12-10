@@ -10,9 +10,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
- * @property-read \App\Models\Customer|null $createdByCustomer
- * @property-read \App\Models\Employee|null $createdByEmployee
- * @property-read \App\Models\Store|null $store
+ * @property-read Customer|null $createdByCustomer
+ * @property-read Employee|null $createdByEmployee
+ * @property-read Outfit|null $outfit
+ * @property-read Store|null $store
+ *
  * @method static \Database\Factories\AiTaskFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask newQuery()
@@ -20,18 +22,21 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask query()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask withTrashed(bool $withTrashed = true)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|AiTask withoutTrashed()
+ *
  * @mixin \Eloquent
  */
 #[Fillable([
     'created_by_employee_id',
     'created_by_customer_id',
     'store_id',
+    'outfit_id',
     'task_type',
     'status',
     'is_simulated',
     'input',
     'result',
     'error_message',
+    'error_code',
 ])]
 class AiTask extends Model
 {
@@ -66,6 +71,16 @@ class AiTask extends Model
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);
+    }
+
+    /**
+     * Get the outfit associated with a render or try-on task.
+     *
+     * @return BelongsTo<Outfit, $this>
+     */
+    public function outfit(): BelongsTo
+    {
+        return $this->belongsTo(Outfit::class);
     }
 
     /**

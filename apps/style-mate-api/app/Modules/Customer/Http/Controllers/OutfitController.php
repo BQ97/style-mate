@@ -20,17 +20,17 @@ use App\Routing\Attributes\RouteGroup;
 class OutfitController extends Controller
 {
     /**
-     * 创建模拟个人搭配生成任务。
+     * 创建个人搭配方案生成任务。
      *
      * @param  OutfitGenerationRequest  $request  个人衣物、场合和风格条件。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: bool}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('outfit-generations', name: 'customer.outfit.generate')]
     public function generate(OutfitGenerationRequest $request): array
     {
         $param = $request->validated();
 
-        // TODO: 校验场景、预算及个人衣物归属，创建模拟搭配任务。
+        // TODO: 校验场景、偏好及候选衣物归属，异步生成实际衣物编号组成的方案。
         return $this->notImplemented();
     }
 
@@ -46,7 +46,35 @@ class OutfitController extends Controller
     {
         $param = $request->validated();
 
-        // TODO: 校验任务创建者为当前消费者后返回状态和模拟搭配结果。
+        // TODO: 校验任务创建者后返回状态和经过衣物归属校验的方案。
+        return $this->notImplemented();
+    }
+
+    /**
+     * 基于已选方案创建假人穿搭展示图任务。
+     *
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string}}
+     */
+    #[Post('outfits/{outfitId}/mannequin-renders', name: 'customer.outfit.render')]
+    public function render(int $outfitId, RouteParametersRequest $request): array
+    {
+        $param = $request->validated();
+
+        // TODO: 校验本人方案及衣物图片，异步生成假人展示图并关联方案。
+        return $this->notImplemented();
+    }
+
+    /**
+     * 查询本人发起的假人穿搭展示图任务。
+     *
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
+     */
+    #[Get('outfit-renders/{taskId}', name: 'customer.outfit.render-status')]
+    public function showRender(int $taskId, RouteParametersRequest $request): array
+    {
+        $param = $request->validated();
+
+        // TODO: 限制任务创建者及 input.operation=mannequin_render。
         return $this->notImplemented();
     }
 

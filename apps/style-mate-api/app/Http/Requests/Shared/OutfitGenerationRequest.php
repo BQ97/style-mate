@@ -25,7 +25,7 @@ class OutfitGenerationRequest extends BasicRequest
             'excluded_colors' => ['sometimes', 'array'],
             'excluded_colors.*' => ['string', 'max:50'],
             'garment_ids' => ['sometimes', 'array', 'max:20'],
-            'garment_ids.*' => ['integer', 'min:1', 'exists:garments,id'],
+            'garment_ids.*' => ['integer', 'min:1', 'distinct', 'exists:garments,id'],
         ]);
     }
 

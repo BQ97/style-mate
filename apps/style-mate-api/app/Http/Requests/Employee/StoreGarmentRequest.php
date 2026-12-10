@@ -15,6 +15,7 @@ class StoreGarmentRequest extends BasicRequest
     {
         return [
             'image_ref' => ['nullable', 'string', 'max:2048'],
+            'recognition_task_id' => ['required_if:source,recognition', 'prohibited_unless:source,recognition', 'integer', 'min:1', 'exists:ai_tasks,id'],
             'category' => ['required', 'string', 'max:50'],
             'subcategory' => ['nullable', 'string', 'max:100'],
             'color' => ['nullable', 'string', 'max:50'],

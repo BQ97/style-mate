@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\OutfitFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,14 +12,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
- * @property-read \App\Models\ServiceClaim|null $claim
- * @property-read \App\Models\Customer|null $createdByCustomer
- * @property-read \App\Models\Employee|null $createdByEmployee
- * @property-read \App\Models\Customer|null $customer
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\OutfitItem> $items
+ * @property-read ServiceClaim|null $claim
+ * @property-read Customer|null $createdByCustomer
+ * @property-read Employee|null $createdByEmployee
+ * @property-read Customer|null $customer
+ * @property-read Collection<int, OutfitItem> $items
  * @property-read int|null $items_count
- * @property-read \App\Models\ServiceRecord|null $service
- * @property-read \App\Models\Store|null $store
+ * @property-read ServiceRecord|null $service
+ * @property-read Store|null $store
+ *
  * @method static \Database\Factories\OutfitFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit newQuery()
@@ -26,6 +28,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit query()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withTrashed(bool $withTrashed = true)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withoutTrashed()
+ *
  * @mixin \Eloquent
  */
 #[Fillable([
@@ -38,6 +41,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'title',
     'conditions',
     'description',
+    'mannequin_image_ref',
     'claim_id',
 ])]
 class Outfit extends Model

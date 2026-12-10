@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\GarmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,11 +12,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
- * @property-read \App\Models\Employee|null $createdByEmployee
- * @property-read \App\Models\Customer|null $customer
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\OutfitItem> $outfitItems
+ * @property-read Employee|null $createdByEmployee
+ * @property-read Customer|null $customer
+ * @property-read Collection<int, OutfitItem> $outfitItems
  * @property-read int|null $outfit_items_count
- * @property-read \App\Models\Store|null $store
+ * @property-read Store|null $store
+ *
  * @method static \Database\Factories\GarmentFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment newQuery()
@@ -23,6 +25,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment query()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment withTrashed(bool $withTrashed = true)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Garment withoutTrashed()
+ *
  * @mixin \Eloquent
  */
 #[Fillable([
@@ -30,6 +33,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'customer_id',
     'created_by_employee_id',
     'image_ref',
+    'recognition_task_id',
     'category',
     'subcategory',
     'color',

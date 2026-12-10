@@ -18,14 +18,14 @@ class RecognitionController extends Controller
      * 创建个人衣物识别任务。
      *
      * @param  RecognitionTaskRequest  $request  待识别图片引用和识别用途。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: bool}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('wardrobe/recognition-tasks', name: 'customer.recognition.store')]
     public function store(RecognitionTaskRequest $request): array
     {
         $param = $request->validated();
 
-        // TODO: 校验当前消费者和素材引用，创建首版模拟识别任务。
+        // TODO: 校验当前消费者和素材引用，异步运行结构化衣物识别智能体。
         return $this->notImplemented();
     }
 
@@ -41,7 +41,7 @@ class RecognitionController extends Controller
     {
         $param = $request->validated();
 
-        // TODO: 校验任务创建者为当前消费者后返回状态和候选标签。
+        // TODO: 校验任务创建者后返回状态、字段候选值及置信度。
         return $this->notImplemented();
     }
 }

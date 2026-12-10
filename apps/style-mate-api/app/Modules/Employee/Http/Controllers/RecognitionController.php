@@ -15,17 +15,17 @@ use App\Routing\Attributes\RouteGroup;
 class RecognitionController extends Controller
 {
     /**
-     * 创建门店衣物识别任务。
+     * 创建门店衣物识别任务，结果由员工确认后录入衣橱。
      *
      * @param  RecognitionTaskRequest  $request  待识别图片引用和识别用途。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: bool}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('wardrobe/recognition-tasks', name: 'employee.recognition.store')]
     public function store(RecognitionTaskRequest $request): array
     {
         $param = $request->validated();
 
-        // TODO: 校验当前门店和素材引用，创建首版模拟识别任务。
+        // TODO: 校验当前门店和素材引用，异步运行结构化衣物识别智能体。
         return $this->notImplemented();
     }
 
@@ -41,7 +41,7 @@ class RecognitionController extends Controller
     {
         $param = $request->validated();
 
-        // TODO: 校验任务创建者或门店归属后返回任务状态和候选标签。
+        // TODO: 校验任务创建者和门店归属后返回状态、字段候选值及置信度。
         return $this->notImplemented();
     }
 }

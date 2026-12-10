@@ -17,17 +17,17 @@ use App\Routing\Attributes\RouteGroup;
 class TryOnController extends Controller
 {
     /**
-     * 创建当前消费者的模拟虚拟试穿任务。
+     * 创建当前消费者的虚拟试穿任务。
      *
-     * @param  TryOnTaskRequest  $request  个人衣物编号和人物图片引用。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: bool}}
+     * @param  TryOnTaskRequest  $request  方案编号或衣物编号，以及本人照片引用。
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('try-on/tasks', name: 'customer.try-on.store')]
     public function store(TryOnTaskRequest $request): array
     {
         $param = $request->validated();
 
-        // TODO: 校验衣物归属及模拟素材，创建仅当前消费者可访问的任务。
+        // TODO: 校验方案或衣物归属及照片引用，异步生成本人试穿图。
         return $this->notImplemented();
     }
 

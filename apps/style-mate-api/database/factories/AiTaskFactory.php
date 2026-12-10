@@ -24,7 +24,7 @@ class AiTaskFactory extends Factory
             'store_id' => null,
             'task_type' => 'recognition',
             'status' => 'pending',
-            'is_simulated' => true,
+            'is_simulated' => false,
             'input' => ['source' => 'factory'],
             'result' => null,
             'error_message' => null,

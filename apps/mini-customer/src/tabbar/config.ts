@@ -25,16 +25,22 @@ export const selectedTabbarStrategy = TABBAR_STRATEGY_MAP.NATIVE_TABBAR
 // 原生 tabbar 不支持运行时按角色动态变更；要按角色动态显示/隐藏，必须切换到自定义 tabbar
 export const nativeTabbarList: NativeTabBarItem[] = [
   {
-    iconPath: 'static/tabbar/home.png',
-    selectedIconPath: 'static/tabbar/homeHL.png',
+    iconPath: 'static/tabbar/workspace.png',
+    selectedIconPath: 'static/tabbar/workspace-selected.png',
     pagePath: 'pages/index/index',
     text: '首页',
   },
   {
-    iconPath: 'static/tabbar/personal.png',
-    selectedIconPath: 'static/tabbar/personalHL.png',
+    iconPath: 'static/tabbar/wardrobe.png',
+    selectedIconPath: 'static/tabbar/wardrobe-selected.png',
+    pagePath: 'pages/wardrobe/index',
+    text: '我的衣橱',
+  },
+  {
+    iconPath: 'static/tabbar/user.png',
+    selectedIconPath: 'static/tabbar/user-selected.png',
     pagePath: 'pages/me/me',
-    text: '个人',
+    text: '我的',
   },
 ]
 
@@ -63,14 +69,13 @@ export const customTabbarList: CustomTabBarItem[] = [
   //   isBulge: true,
   // },
   {
-    pagePath: 'pages/about/about',
-    text: '关于',
+    pagePath: 'pages/wardrobe/index',
+    text: '我的衣橱',
     // 1）在fg-tabbar.vue页面上引入一下并注释掉（见tabbar/index.vue代码第2行）
     // 2）配置到 unocss.config.ts 的 safelist 中
     iconType: 'unocss',
-    icon: 'i-carbon-menu',
+    icon: 'i-carbon-catalog',
     // badge: 10,
-    roles: ['admin'],
   },
   {
     pagePath: 'pages/me/me',
@@ -134,13 +139,13 @@ export const tabbarList = customTabbarEnable ? customTabbarList : nativeTabbarLi
 const _tabbar: TabBar = {
   // 只有微信小程序支持 custom。App 和 H5 不生效
   custom: selectedTabbarStrategy === TABBAR_STRATEGY_MAP.CUSTOM_TABBAR,
-  color: '#999999',
-  selectedColor: '#018d71',
-  backgroundColor: '#F8F8F8',
+  color: '#899189',
+  selectedColor: '#435b49',
+  backgroundColor: '#FFFFFF',
   borderStyle: 'black',
   height: '50px',
   fontSize: '10px',
-  iconWidth: '24px',
+  iconWidth: '20px',
   spacing: '3px',
   list: _tabbarList as unknown as TabBar['list'],
 }
