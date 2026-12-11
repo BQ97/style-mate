@@ -136,6 +136,13 @@ function openWardrobe() {
   --wot-cell-label-color: #9aa098;
   --wot-cell-border-color: #f0f1ec;
 }
+.action-list :deep(.wd-cell__right) {
+  flex: none;
+  width: 32rpx;
+}
+.action-list :deep(.wd-cell__label) {
+  white-space: nowrap;
+}
 .action-icon {
   width: 70rpx;
   height: 70rpx;

@@ -40,6 +40,6 @@
 
 ## 失败与队列
 
-失败读取示例：`{"task_id":101,"status":"failed","result":null,"error_code":"model_unconfigured","error_message":"模型尚未配置。"}`。稳定错误码包括 `model_unconfigured`、`supplier_unverified`、`source_unavailable`、`stale_outfit`、`invalid_model_output`、`budget_exceeded`、`provider_error` 和 `storage_error`，具体错误消息按任务类型提供。
+失败读取示例：`{"task_id":101,"status":"failed","result":null,"error_code":"provider_error","error_message":"图片生成服务暂时不可用，请稍后重试。"}`。任务失败码包括 `source_unavailable`、`stale_outfit`、`invalid_model_output`、`budget_exceeded`、`provider_error` 和 `storage_error`，具体错误消息按任务类型提供。队列或供应商能力、模型配置不符合要求时，创建接口返回业务码 `503`，不创建任务。
 
-任务最多尝试 3 次，退避 5 秒、30 秒；供应商调用超时 45 秒，worker 超时 60 秒。数据库等支持 `retry_after` 的队列连接必须将其设为大于 60 秒。生产环境拒绝 `sync` 队列。图片供应商未完成真实保真与隐私验证时返回 `supplier_unverified`，不会把概念图标为成功；目标模型、API Key 和真实供应商验收由部署方最终配置。
+任务最多尝试 3 次，退避 5 秒、30 秒；供应商调用超时 45 秒，worker 超时 60 秒。数据库等支持 `retry_after` 的队列连接必须将其设为大于 60 秒。生产环境拒绝 `sync` 队列。当前接口不会自动阻止未验收的图片供应商调用；上线前部署方必须完成目标模型的保真与隐私验收，并配置 API Key 和异步 worker。概念图不能作为准确试穿结果。
