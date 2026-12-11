@@ -62,6 +62,8 @@ await httpPost('/log/track', payload, undefined, undefined, { hideErrorToast: tr
 ## 5. 地址与环境
 
 - 基准地址 `VITE_SERVER_BASEURL`;第二后端用 `VITE_SERVER_BASEURL_SECONDARY`
+- 员工接口以 `/employee` 开头，基准地址须包含服务端的 `/api` 前缀。开发模式可在本地 `env/.env.development` 配置 `VITE_SERVER_BASEURL = 'http://127.0.0.1:8000/api'`；该地址仅适用于服务端与客户端位于同一设备的调试，真机需使用可访问且符合平台域名要求的地址。
+- 环境文件不纳入版本控制；体验及正式环境须单独配置并核对真实服务地址，不能使用模板示例地址。
 - H5 dev 开代理时(`VITE_APP_PROXY_ENABLE=true`)自动走 `/fg-api` 前缀,nginx 需同步该前缀
 - 微信三环境(开发/体验/正式)用 `VITE_SERVER_BASEURL__WEIXIN_*` 覆写,见 platforms.md 第 4 节
 - 对接多个后端:在 `interceptor.ts` 的 URL 拼接处扩展,不在业务层散落拼 URL

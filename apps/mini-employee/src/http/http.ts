@@ -31,7 +31,7 @@ export function http<T>(options: CustomRequestOptions) {
           const tokenStore = useTokenStore()
           if (!isDoubleTokenMode) {
             // 未启用双token策略，清理用户信息，跳转到登录页
-            tokenStore.logout()
+            tokenStore.clearSession()
             toLoginPage()
             return reject(createHttpError({
               type: HttpErrorType.Auth,

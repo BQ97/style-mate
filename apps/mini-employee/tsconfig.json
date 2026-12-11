@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "composite": true,
+    "target": "esnext",
     "lib": [
       "esnext",
       "dom"
@@ -26,8 +27,7 @@
       "vitest/globals",
       "./src/types/async-component.d.ts",
       "./src/types/async-import.d.ts",
-      "./src/typings.d.ts",
-      "@wot-ui/ui/global"
+      "./src/typings.d.ts"
     ],
     "allowJs": true,
     "noImplicitThis": true,

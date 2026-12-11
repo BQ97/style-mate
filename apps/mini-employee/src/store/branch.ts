@@ -4,28 +4,20 @@ import { ref } from 'vue'
 export interface StoreBranch {
   id: string
   name: string
+  role?: 'employee' | 'store_manager'
 }
 
-const branches: StoreBranch[] = [
-  { id: 'huaihai', name: '栖木 · 淮海店' },
-  { id: 'jingan', name: '栖木 · 静安店' },
-]
-
 export const useBranchStore = defineStore('branch', () => {
-  const currentBranch = ref<StoreBranch>(branches[0])
+  const currentBranch = ref<StoreBranch | null>(null)
 
-  function setCurrentBranch(id: string) {
-    const branch = branches.find(item => item.id === id)
-    if (!branch) {
-      throw new RangeError(`Unknown store branch: ${id}`)
-    }
-
+  function setCurrentBranch(branch: StoreBranch | null) {
     currentBranch.value = branch
   }
 
-  return {
-    branches,
-    currentBranch,
-    setCurrentBranch,
+  function clearBranch() {
+    currentBranch.value = null
+    uni.removeStorageSync('branch')
   }
+
+  return { currentBranch, setCurrentBranch, clearBranch }
 })

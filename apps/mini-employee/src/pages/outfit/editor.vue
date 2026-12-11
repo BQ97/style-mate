@@ -1,33 +1,156 @@
 <script setup lang="ts">
+import type { OutfitGenerationInput, OutfitSource } from '@/api/outfit'
+import { areGarmentsEligibleForOutfit, createOutfitGeneration, getStoreGarment } from '@/api/outfit'
+import { requireBusinessAccess } from '@/router/access'
+import {
+  clearLegacyOutfitStorage,
+  getOutfitIdentityKey,
+  getOutfitSessionSnapshot,
+  getOutfitStorageKey,
+  isSameOutfitSession,
+} from './session'
+
 definePage({ style: { navigationBarTitleText: 'AI 搭配' } })
 
 const scenes = ['通勤', '周末', '约会', '门店推荐']
 const selectedScene = ref('通勤')
-const selectedPieces = ['亚麻混纺衬衫', '直筒西装长裤']
-const isTryOn = ref(false)
+const seasons = ['不限', '春', '夏', '秋', '冬']
+const selectedSeason = ref('不限')
+const sources: Array<{ label: string, value: OutfitSource }> = [
+  { label: '门店衣橱', value: 'store_wardrobe' },
+  { label: '门店商品', value: 'store_products' },
+  { label: '两者均可', value: 'mixed' },
+]
+const selectedSource = ref<OutfitSource>('mixed')
+const budget = ref('')
+const excludedColors = ref('')
+const selectedIds = ref<number[]>([])
+const isGenerating = ref(false)
 
-onLoad((query) => {
-  isTryOn.value = query?.mode === 'try-on'
-  if (isTryOn.value) {
-    uni.setNavigationBarTitle({ title: '虚拟试穿' })
-  }
-})
-
-function generateLook() {
-  uni.showToast({ title: '搭配方案已生成', icon: 'success' })
+function selectionStorageKey() {
+  const session = getOutfitSessionSnapshot()
+  return session ? getOutfitStorageKey('selected-garments', session) : ''
 }
 
-function openWardrobe() {
-  uni.switchTab({ url: '/pages/wardrobe/index' })
+function loadSelectedIds() {
+  const key = selectionStorageKey()
+  selectedIds.value = []
+  clearLegacyOutfitStorage()
+  if (!key)
+    return
+
+  const value: unknown = uni.getStorageSync(key)
+  selectedIds.value = Array.isArray(value)
+    ? [...new Set(value.filter((id): id is number => Number.isSafeInteger(id) && id > 0))]
+    : []
+}
+
+onShow(loadSelectedIds)
+
+let observedIdentity = getOutfitIdentityKey()
+watch(getOutfitIdentityKey, (identity) => {
+  if (identity === observedIdentity)
+    return
+  observedIdentity = identity
+  clearLegacyOutfitStorage()
+  selectedScene.value = '通勤'
+  selectedSeason.value = '不限'
+  selectedSource.value = 'mixed'
+  budget.value = ''
+  excludedColors.value = ''
+  isGenerating.value = false
+  loadSelectedIds()
+}, { flush: 'sync' })
+
+function openSelection() {
+  uni.navigateTo({ url: '/pages/outfit/select' })
+}
+
+function removeSelected(id: number) {
+  selectedIds.value = selectedIds.value.filter(selectedId => selectedId !== id)
+  const key = selectionStorageKey()
+  if (key)
+    uni.setStorageSync(key, selectedIds.value)
+}
+
+async function generateLook() {
+  if (!requireBusinessAccess())
+    return
+  const session = getOutfitSessionSnapshot()
+  if (!session)
+    return
+
+  if (isGenerating.value)
+    return
+
+  const budgetMax = budget.value.trim() ? Number(budget.value) : undefined
+  if (budgetMax !== undefined && (!Number.isFinite(budgetMax) || budgetMax < 0)) {
+    uni.showToast({ title: '预算上限必须是有效的非负数字', icon: 'none' })
+    return
+  }
+
+  const input: OutfitGenerationInput = {
+    source: selectedSource.value,
+    occasion: selectedScene.value,
+    ...(budgetMax !== undefined ? { budget_max: budgetMax } : {}),
+    ...(selectedSeason.value !== '不限' ? { seasons: [selectedSeason.value] } : {}),
+    ...(excludedColors.value.trim()
+      ? { excluded_colors: [...new Set(excludedColors.value.split(/[,，、\s]+/).map(color => color.trim()).filter(Boolean))] }
+      : {}),
+    ...(selectedIds.value.length ? { garment_ids: selectedIds.value } : {}),
+  }
+
+  isGenerating.value = true
+  try {
+    if (input.garment_ids?.length) {
+      const storeId = session.storeId
+      const selectedGarments = await Promise.all(input.garment_ids.map(async (garmentId) => {
+        const response = await getStoreGarment(garmentId)
+        return response.garment
+      }))
+      if (!isSameOutfitSession(session))
+        return
+      if (!areGarmentsEligibleForOutfit(selectedGarments, input.source, storeId)) {
+        uni.showToast({ title: '所选衣物已失效或与来源不匹配，请重新选择', icon: 'none' })
+        return
+      }
+    }
+
+    if (!isSameOutfitSession(session))
+      return
+    uni.setStorageSync(getOutfitStorageKey('last-generation', session), input)
+    const task = await createOutfitGeneration(input)
+    if (!isSameOutfitSession(session))
+      return
+    if (!Number.isSafeInteger(task.task_id) || task.task_id < 1) {
+      uni.showToast({ title: '服务端未返回有效任务编号', icon: 'none' })
+      return
+    }
+    if (task.is_simulated !== false) {
+      uni.showToast({ title: '服务端任务不是已验证的真实任务，已拒绝展示', icon: 'none' })
+      return
+    }
+
+    uni.navigateTo({ url: `/pages/outfit/result?taskId=${task.task_id}` })
+  }
+  catch (error) {
+    if (!isSameOutfitSession(session))
+      return
+    const message = error instanceof Error ? error.message : '方案任务创建失败，请稍后重试'
+    uni.showToast({ title: message, icon: 'none' })
+  }
+  finally {
+    isGenerating.value = false
+  }
 }
 </script>
 
 <template>
   <view class="outfit-page">
     <view class="intro">
-      <text class="eyebrow">{{ isTryOn ? 'VIRTUAL TRY-ON' : 'AI STYLING' }}</text>
-      <text class="title">{{ isTryOn ? '先搭配，再看上身效果' : '为顾客搭一套合适的造型' }}</text>
-      <text class="desc">{{ isTryOn ? '选择店内单品，快速生成一套虚拟试穿预览。' : '选择场景和店内单品，快速得到一套搭配建议。' }}</text>
+      <text class="eyebrow">AI STYLING</text>
+      <text class="title">为顾客搭一套合适的造型</text>
+      <text class="desc">选择场景和店内衣物，快速得到一套搭配建议。</text>
     </view>
 
     <view class="panel">
@@ -41,18 +164,40 @@ function openWardrobe() {
 
     <view class="panel">
       <view class="panel-head">
-        <text class="panel-title">已选单品</text><text class="panel-note">{{ selectedPieces.length }} 件</text>
+        <text class="panel-title">衣物来源</text><text class="panel-note">仅使用当前门店有权素材</text>
       </view>
-      <view class="piece-list">
-        <view v-for="piece in selectedPieces" :key="piece" class="piece-row">
-          <view class="piece-thumb">
-            <view class="piece-shape" />
-          </view><text class="piece-name">{{ piece }}</text><text class="piece-remove">×</text>
+      <view class="scene-list">
+        <text v-for="source in sources" :key="source.value" class="scene" :class="{ active: selectedSource === source.value }" @click="selectedSource = source.value">{{ source.label }}</text>
+      </view>
+    </view>
+
+    <view class="panel">
+      <view class="panel-head">
+        <text class="panel-title">已选单品</text><text class="panel-note">{{ selectedIds.length }} 件</text>
+      </view>
+      <view v-if="selectedIds.length" class="piece-list">
+        <view v-for="id in selectedIds" :key="id" class="piece-row">
+          <text class="piece-name">门店衣物 #{{ id }}</text>
+          <text class="piece-remove" @click="removeSelected(id)">×</text>
         </view>
       </view>
-      <view class="add-piece" @click="openWardrobe">
+      <view v-else class="selection-empty">
+        手动选品可跳过，生成任务会使用所选来源中当前可用的门店衣物。
+      </view>
+      <view class="add-piece" @click="openSelection">
         ＋ 从门店衣橱添加
       </view>
+    </view>
+
+    <view class="panel condition-panel">
+      <view class="panel-head">
+        <text class="panel-title">本次条件</text><text class="panel-note">选填</text>
+      </view>
+      <view class="scene-list">
+        <text v-for="season in seasons" :key="season" class="scene" :class="{ active: selectedSeason === season }" @click="selectedSeason = season">{{ season }}</text>
+      </view>
+      <wd-input v-model="budget" label="预算上限" type="digit" placeholder="可留空，单位元" />
+      <wd-input v-model="excludedColors" label="避开颜色" placeholder="可留空" />
     </view>
 
     <view class="result-card">
@@ -60,12 +205,12 @@ function openWardrobe() {
         <view class="result-sun" /><view class="result-coat" />
       </view>
       <view class="result-copy">
-        <text class="result-label">推荐方向 · {{ selectedScene }}</text><text class="result-title">轻松、利落、适合今天</text><text class="result-desc">用低饱和色做层次，让整体看起来更清爽。</text>
+        <text class="result-label">搭配方案</text><text class="result-title">等待真实方案结果</text><text class="result-desc">生成后才展示真实衣物与搭配理由。假人图是保存后的独立任务。</text>
       </view>
     </view>
 
-    <wd-button class="generate-button" type="primary" size="large" round @click="generateLook">
-      {{ isTryOn ? '生成试穿预览 ↗' : '生成搭配方案 ↗' }}
+    <wd-button class="generate-button" type="primary" size="large" round :loading="isGenerating" :disabled="isGenerating" @click="generateLook">
+      {{ isGenerating ? '正在创建任务…' : '生成搭配方案 ↗' }}
     </wd-button>
   </view>
 </template>
@@ -240,5 +385,16 @@ function openWardrobe() {
   margin: 0;
   --wot-button-radius-main: 45rpx;
   box-shadow: 0 8rpx 22rpx #354a3826;
+}
+.selection-empty {
+  min-height: 104rpx;
+  margin-top: 20rpx;
+  display: flex;
+  align-items: center;
+  color: #8c948c;
+  font-size: 24rpx;
+}
+.condition-panel {
+  --wot-cell-bg: transparent;
 }
 </style>

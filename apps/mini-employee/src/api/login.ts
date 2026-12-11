@@ -55,7 +55,7 @@ export function getUserInfo() {
  * 退出登录
  */
 export function logout() {
-  return http.get<void>('/auth/logout')
+  return http.post<{ revoked: boolean }>('/employee/auth/logout')
 }
 
 /**
@@ -99,5 +99,5 @@ export function wxLogin(data: { code: string }) {
  * 员工微信手机号一键登录
  */
 export function employeeWechatPhoneLogin(data: { login_code: string, phone_code: string }) {
-  return http.post<IEmployeeWechatPhoneLoginRes>('/employee/auth/wechat/phone-login', data)
+  return http.post<IEmployeeWechatPhoneLoginRes>('/employee/auth/wechat/phone-login', data, undefined, undefined, { hideErrorToast: true })
 }

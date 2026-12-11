@@ -41,6 +41,12 @@ export function getResponseMessage(responseData: Partial<IResponse<any>> | undef
 export function createHttpError<T>(params: HttpError<T>): HttpError<T> {
   return params
 }
+
+export function getErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' && error.message)
+    return error.message
+  return fallback
+}
 /**
  * 根据状态码，生成对应的错误信息
  * @param {number|string} status 状态码

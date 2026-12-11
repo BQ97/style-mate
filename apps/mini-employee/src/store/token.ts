@@ -1,19 +1,22 @@
 import type {
   ILoginForm,
 } from '@/api/login'
+import type { EmployeeMembershipCurrent } from '@/api/types/membership'
 import type { IAuthLoginRes } from '@/api/types/login'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue' // 修复：导入 computed
 import {
-  login as _login,
   employeeWechatPhoneLogin as _employeeWechatPhoneLogin,
+  login as _login,
   logout as _logout,
   refreshToken as _refreshToken,
   wxLogin as _wxLogin,
   getWxCode,
 } from '@/api/login'
+import { getEmployeeMembership, getEmployeeProfile } from '@/api/membership'
 import { isDoubleTokenRes, isSingleTokenRes } from '@/api/types/login'
 import { isDoubleTokenMode } from '@/utils'
+import { useBranchStore } from './branch'
 import { useUserStore } from './user'
 
 // 初始化状态
@@ -34,6 +37,10 @@ export const useTokenStore = defineStore(
   () => {
     // 定义用户信息
     const tokenInfo = ref<IAuthLoginRes>({ ...tokenInfoState })
+    let phoneLoginPromise: Promise<Awaited<ReturnType<typeof _employeeWechatPhoneLogin>>> | null = null
+    let employeeContextStatus: 'unknown' | 'loading' | 'ready' | 'failed' = 'unknown'
+    let employeeContextPromise: Promise<EmployeeMembershipCurrent> | null = null
+    let employeeContextGeneration = 0
 
     // 添加一个时间戳 ref 作为响应式依赖
     const nowTime = ref(Date.now())
@@ -72,6 +79,19 @@ export const useTokenStore = defineStore(
         uni.setStorageSync('accessTokenExpireTime', accessExpireTime)
         uni.setStorageSync('refreshTokenExpireTime', refreshExpireTime)
       }
+    }
+
+    const clearSession = () => {
+      employeeContextGeneration += 1
+      employeeContextPromise = null
+      employeeContextStatus = 'failed'
+      updateNowTime()
+      uni.removeStorageSync('accessTokenExpireTime')
+      uni.removeStorageSync('refreshTokenExpireTime')
+      tokenInfo.value = { ...tokenInfoState }
+      uni.removeStorageSync('token')
+      useUserStore().clearUserInfo()
+      useBranchStore().clearBranch()
     }
 
     /**
@@ -118,6 +138,72 @@ export const useTokenStore = defineStore(
       const userStore = useUserStore()
       await userStore.fetchUserInfo()
     }
+
+    const refreshEmployeeContext = () => {
+      if (employeeContextPromise)
+        return employeeContextPromise
+
+      const generation = employeeContextGeneration
+      employeeContextStatus = 'loading'
+      useBranchStore().clearBranch()
+      const request = Promise.resolve().then(async () => {
+        try {
+          const [membershipData, profileData] = await Promise.all([
+            getEmployeeMembership(),
+            getEmployeeProfile(),
+          ])
+          if (generation !== employeeContextGeneration)
+            throw new Error('员工身份已变化，取消旧门店恢复')
+
+          const membership = membershipData.membership
+          if (!Number.isSafeInteger(profileData.employee?.id) || profileData.employee.id <= 0) {
+            throw new Error('员工资料响应格式无效')
+          }
+          if (membership && (
+            !membership.store
+            || !Number.isSafeInteger(membership.store.id)
+            || membership.store.id !== membership.store_id
+            || !membership.store.name
+          )) {
+            throw new Error('门店成员关系响应格式无效')
+          }
+          const role = membership?.role ?? 'employee'
+          const userStore = useUserStore()
+          userStore.setUserInfo({
+            ...userStore.userInfo,
+            userId: profileData.employee.id,
+            username: String(profileData.employee.id),
+            nickname: profileData.employee.nickname || profileData.employee.name || '员工',
+            role,
+          })
+
+          if (membership) {
+            useBranchStore().setCurrentBranch({
+              id: String(membership.store.id),
+              name: membership.store.name,
+              role: membership.role,
+            })
+          }
+          employeeContextStatus = 'ready'
+          return membershipData
+        }
+        catch (error) {
+          if (generation === employeeContextGeneration) {
+            employeeContextStatus = 'failed'
+            useBranchStore().clearBranch()
+          }
+          throw error
+        }
+        finally {
+          if (employeeContextPromise === request)
+            employeeContextPromise = null
+        }
+      })
+      employeeContextPromise = request
+      return request
+    }
+
+    const getEmployeeContextStatus = () => employeeContextStatus
 
     /**
      * 用户登录
@@ -183,38 +269,41 @@ export const useTokenStore = defineStore(
       }
     }
 
-    const loginWithWechatPhone = async (phoneCode: string) => {
-      try {
-        const loginResult = await getWxCode()
-        if (!loginResult.code) {
-          throw new Error('获取微信登录凭证失败')
+    const loginWithWechatPhone = (phoneCode: string) => {
+      if (phoneLoginPromise)
+        return phoneLoginPromise
+
+      employeeContextGeneration += 1
+      employeeContextPromise = null
+      employeeContextStatus = 'unknown'
+      useBranchStore().clearBranch()
+      phoneLoginPromise = (async () => {
+        try {
+          const loginResult = await getWxCode()
+          if (!loginResult.code)
+            throw new Error('获取微信登录凭证失败')
+
+          const res = await _employeeWechatPhoneLogin({
+            login_code: loginResult.code,
+            phone_code: phoneCode,
+          })
+          setTokenInfo({ token: res.access_token })
+          try {
+            await refreshEmployeeContext()
+          }
+          catch (error) {
+            clearSession()
+            throw error
+          }
+          uni.showToast({ title: '登录成功', icon: 'success' })
+          return res
         }
-
-        const res = await _employeeWechatPhoneLogin({
-          login_code: loginResult.code,
-          phone_code: phoneCode,
-        })
-        setTokenInfo({ token: res.access_token })
-
-        const userStore = useUserStore()
-        userStore.setUserInfo({
-          userId: res.employee.id,
-          username: String(res.employee.id),
-          nickname: res.employee.name || '店员',
-          role: res.employee.role,
-        })
-
-        uni.showToast({ title: '登录成功', icon: 'success' })
-        return res
-      }
-      catch (error) {
-        console.error('手机号一键登录失败:', error)
-        uni.showToast({ title: '登录失败，请重试', icon: 'none' })
-        throw error
-      }
-      finally {
-        updateNowTime()
-      }
+        finally {
+          updateNowTime()
+          phoneLoginPromise = null
+        }
+      })()
+      return phoneLoginPromise
     }
 
     /**
@@ -222,25 +311,21 @@ export const useTokenStore = defineStore(
      */
     const logout = async () => {
       try {
-        // TODO 实现自己的退出登录逻辑
-        await _logout()
+        const result = await _logout()
+        if (!result.revoked)
+          throw new Error('服务端未确认退出登录')
       }
       catch (error) {
-        console.error('退出登录失败:', error)
+        const statusCode = typeof error === 'object' && error !== null && 'statusCode' in error
+          ? error.statusCode
+          : undefined
+        const code = typeof error === 'object' && error !== null && 'code' in error
+          ? error.code
+          : undefined
+        if (statusCode !== 401 && code !== 401)
+          throw error
       }
-      finally {
-        updateNowTime()
-
-        // 无论成功失败，都需要清除本地token信息
-        // 清除存储的过期时间
-        uni.removeStorageSync('accessTokenExpireTime')
-        uni.removeStorageSync('refreshTokenExpireTime')
-        console.log('退出登录-清除用户信息')
-        tokenInfo.value = { ...tokenInfoState }
-        uni.removeStorageSync('token')
-        const userStore = useUserStore()
-        userStore.clearUserInfo()
-      }
+      clearSession()
     }
 
     /**
@@ -331,15 +416,53 @@ export const useTokenStore = defineStore(
       return getValidToken.value
     }
 
+    const restoreEmployeeContext = async (): Promise<'verified' | 'guest' | 'invalid' | 'unavailable'> => {
+      updateNowTime()
+      if (employeeContextStatus === 'ready' && hasValidLogin.value)
+        return 'verified'
+
+      useBranchStore().clearBranch()
+      if (!hasLoginInfo.value)
+        return 'guest'
+
+      const validToken = await tryGetValidToken()
+      if (!validToken) {
+        clearSession()
+        return 'invalid'
+      }
+
+      try {
+        await refreshEmployeeContext()
+        return 'verified'
+      }
+      catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'number'
+          ? error.code
+          : typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number'
+            ? error.statusCode
+            : undefined
+        if (code === 401 || code === 403) {
+          clearSession()
+          return 'invalid'
+        }
+        return 'unavailable'
+      }
+    }
+
     return {
       // 核心API方法
       login,
       wxLogin,
       loginWithWechatPhone,
+      refreshEmployeeContext,
+      restoreEmployeeContext,
+      getEmployeeContextStatus,
       logout,
+      clearSession,
 
       // 认证状态判断（最常用的）
       hasLogin: hasValidLogin,
+      hasLoginInfo,
 
       // 内部系统使用的方法
       refreshToken,

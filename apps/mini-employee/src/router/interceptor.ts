@@ -4,9 +4,62 @@
  * 黑、白名单的配置，请看 config.ts 文件， EXCLUDE_LOGIN_PATH_LIST
  */
 import { getTabbarRedirectPath, tabbarStore } from '@/tabbar/store'
+import { useBranchStore, useTokenStore } from '@/store'
+import { getAccessRedirect, needsEmployeeContext } from './access'
 import { getLastPage, parseUrlToObj } from '@/utils/index'
 
 export const FG_LOG_ENABLE = false
+let routeInterceptorsInstalled = false
+let recoveryInProgress = false
+let redirectingToRecoveryGate = false
+let pendingProtectedUrl = ''
+
+function buildUrl(path: string, query: Record<string, string>) {
+  const search = Object.entries(query)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&')
+  return search ? `${path}?${search}` : path
+}
+
+function restoreAndReplayProtectedRoute() {
+  if (recoveryInProgress)
+    return
+
+  recoveryInProgress = true
+  const tokenStore = useTokenStore()
+  void tokenStore.restoreEmployeeContext().then((result) => {
+    const targetUrl = pendingProtectedUrl
+    pendingProtectedUrl = ''
+    if (!targetUrl)
+      return
+
+    if (result === 'invalid') {
+      uni.reLaunch({ url: '/pages/login/index' })
+      return
+    }
+    if (result === 'unavailable') {
+      return
+    }
+
+    const branch = useBranchStore().currentBranch
+    const accessRedirect = getAccessRedirect(
+      targetUrl,
+      tokenStore.updateNowTime().hasLogin,
+      !!branch,
+      branch?.role,
+    )
+    if (accessRedirect === '/pages/membership/index')
+      return
+    uni.reLaunch({ url: accessRedirect || targetUrl })
+  }).catch(() => {
+    pendingProtectedUrl = ''
+    useBranchStore().clearBranch()
+    uni.reLaunch({ url: '/pages/membership/index' })
+  }).finally(() => {
+    recoveryInProgress = false
+  })
+}
 
 export const navigateToInterceptor = {
   // 注意，这里的url是 '/' 开头的，如 '/pages/index/index'，跟 'pages.json' 里面的 path 不同
@@ -46,6 +99,41 @@ export const navigateToInterceptor = {
 
     // tabbar 项配置的 roles 只能隐藏入口，页面本身还是会生成到 pages.json（编译期产物，没法按角色裁剪）。
     // 这里做运行时兜底：直接输入路由、分享进入、或首页恰好是受限页时，都不允许越权进入。
+    const targetUrl = buildUrl(path, myQuery)
+    const tokenStore = useTokenStore()
+    const contextRequired = needsEmployeeContext(path)
+    const sessionPresent = tokenStore.hasLoginInfo
+    if (!sessionPresent || !tokenStore.updateNowTime().hasLogin)
+      useBranchStore().clearBranch()
+    const contextReady = tokenStore.getEmployeeContextStatus() === 'ready'
+
+    if (contextRequired && sessionPresent && (!contextReady || !tokenStore.updateNowTime().hasLogin)) {
+      pendingProtectedUrl = targetUrl
+      restoreAndReplayProtectedRoute()
+      if (path !== '/pages/membership/index') {
+        redirectingToRecoveryGate = true
+        uni.reLaunch({ url: '/pages/membership/index' })
+      }
+      return false
+    }
+
+    if (path === '/pages/membership/index') {
+      if (redirectingToRecoveryGate)
+        redirectingToRecoveryGate = false
+      else if (recoveryInProgress)
+        pendingProtectedUrl = ''
+    }
+    else if (!contextRequired && path !== '/pages/membership/index') {
+      pendingProtectedUrl = ''
+    }
+
+    const branch = useBranchStore().currentBranch
+    const accessRedirect = getAccessRedirect(path, tokenStore.updateNowTime().hasLogin, !!branch, branch?.role)
+    if (accessRedirect) {
+      uni.reLaunch({ url: accessRedirect })
+      return false
+    }
+
     const redirectPath = getTabbarRedirectPath(path)
     if (redirectPath) {
       FG_LOG_ENABLE && console.log('路由拦截器: 角色不足，拦截 ->', path, '，回退到 ->', redirectPath)
@@ -60,6 +148,9 @@ export const navigateToInterceptor = {
 
 export const routeInterceptor = {
   install() {
+    if (routeInterceptorsInstalled)
+      return
+    routeInterceptorsInstalled = true
     uni.addInterceptor('navigateTo', navigateToInterceptor)
     uni.addInterceptor('reLaunch', navigateToInterceptor)
     uni.addInterceptor('redirectTo', navigateToInterceptor)

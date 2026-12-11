@@ -1,5 +1,6 @@
 import type { CustomTabBarItem } from './types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseH5PagesJson } from '../test-utils/pages-json'
 
 /**
  * config.ts 是 tabbar 的唯一配置源，这里用可变的 mock 配置，
@@ -73,6 +74,20 @@ describe('tabbarList 按 roles 过滤', () => {
 })
 
 describe('curIdx 高亮', () => {
+  it('测试环境以 H5 平台解析多端不同的首页配置', () => {
+    const pages = parseH5PagesJson(`{
+      "pages": [
+        // #ifdef H5
+        { "path": "pages/index/index", "type": "home" },
+        // #endif
+        // #ifdef MP-WEIXIN
+        { "path": "pages/other/index", "type": "home" },
+        // #endif
+      ]
+    }`)
+    expect(pages.pages).toEqual([{ path: 'pages/index/index', type: 'home' }])
+  })
+
   it('首屏 H5 路径 "/" 高亮到真实首页，而不是固定第 0 项', async () => {
     const { tabbarStore, tabbarList } = await setupStore(ADMIN_TAB_IS_HOME)
 

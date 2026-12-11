@@ -71,6 +71,16 @@ export default defineConfig(({ command, mode }) => {
     VITE_COPY_NATIVE_RES_ENABLE,
   } = env
   const { WECHAT_DEVTOOLS_CLI_PATH } = localEnv
+  for (const key of [
+    'VITE_SERVER_BASEURL',
+    'VITE_SERVER_BASEURL__WEIXIN_DEVELOP',
+    'VITE_SERVER_BASEURL__WEIXIN_TRIAL',
+    'VITE_SERVER_BASEURL__WEIXIN_RELEASE',
+  ]) {
+    const value = env[key]
+    if ((!value && key === 'VITE_SERVER_BASEURL') || (value && !/^https?:\/\/[^?#]+\/api\/?$/.test(value)))
+      throw new Error(`${key} 须配置为包含 /api 前缀的员工服务端地址`)
+  }
   console.log('环境变量 env -> ', env)
 
   return defineConfig({
