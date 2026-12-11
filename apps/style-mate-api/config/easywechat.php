@@ -33,7 +33,7 @@ return [
             //     'enforce_https' => true,
             // ],
 
-        /**
+            /**
          * 接口请求相关配置，超时时间等，具体可用参数请参考：
          * https://github.com/symfony/symfony/blob/6.0/src/Symfony/Contracts/HttpClient/HttpClientInterface.php#L26
          */
@@ -73,15 +73,15 @@ return [
     // 员工端和顾客端目前共用同一个小程序。
     'mini_app' => [
         'employee' => [
-            'app_id' => env('WECHAT_MINI_APP_APPID', ''),
-            'secret' => env('WECHAT_MINI_APP_SECRET', ''),
+            'app_id' => env('EMPLOYEE_MINI_APP_APPID', ''),
+            'secret' => env('EMPLOYEE_MINI_APP_SECRET', ''),
         ],
         'customer' => [
-            'app_id' => env('WECHAT_MINI_APP_APPID', ''),
-            'secret' => env('WECHAT_MINI_APP_SECRET', ''),
+            'app_id' => env('CUSTOMER_MINI_APP_APPID', ''),
+            'secret' => env('CUSTOMER_MINI_APP_SECRET', ''),
         ],
 
-    /**
+        /**
      * 接口请求相关配置，超时时间等，具体可用参数请参考：
      * https://github.com/symfony/symfony/blob/6.0/src/Symfony/Contracts/HttpClient/HttpClientInterface.php#L26
      */
@@ -130,7 +130,7 @@ return [
     //         'token'      => env('WECHAT_WORK_TOKEN', ''),
     //         'aes_key'    => env('WECHAT_WORK_AES_KEY', ''),
 
-/**
+    /**
  * 接口请求相关配置，超时时间等，具体可用参数请参考：
  * https://github.com/symfony/symfony/blob/6.0/src/Symfony/Contracts/HttpClient/HttpClientInterface.php#L26
  */
@@ -152,7 +152,7 @@ return [
     //         'token'              => env('WECHAT_OPEN_WORK_TOKEN', ''),
     //         'aes_key'            => env('WECHAT_OPEN_WORK_AES_KEY', ''),
 
-/**
+    /**
  * 接口请求相关配置，超时时间等，具体可用参数请参考：
  * https://github.com/symfony/symfony/blob/6.0/src/Symfony/Contracts/HttpClient/HttpClientInterface.php#L26
  */
