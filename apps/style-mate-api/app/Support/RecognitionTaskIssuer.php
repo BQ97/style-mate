@@ -18,7 +18,7 @@ class RecognitionTaskIssuer
      */
     public function issue(Employee|Customer $actor, ?int $storeId, string $imageRef): array
     {
-        if (($error = $this->queueGuard->error(60)) !== null) {
+        if (($error = $this->queueGuard->error(60, 'text')) !== null) {
             return [503, $error];
         }
 

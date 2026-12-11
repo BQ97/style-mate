@@ -207,3 +207,36 @@ test('AI tasks reject queue settings whose retry window is shorter than the job 
     Queue::assertNothingPushed();
     $this->assertDatabaseCount('ai_tasks', 0);
 });
+
+test('AI task creation rejects a provider without text generation capability', function () {
+    Storage::fake('local');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    config()->set('ai.default', 'typesafe');
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
+        ->assertOk()
+        ->assertJsonPath('ret', 503);
+
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('ai_tasks', 0);
+});
+
+test('production AI tasks reject a synchronous queue connection', function () {
+    Storage::fake('local');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $this->app['env'] = 'production';
+    config()->set('queue.default', 'sync');
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
+        ->assertOk()
+        ->assertJsonPath('ret', 503);
+
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('ai_tasks', 0);
+});

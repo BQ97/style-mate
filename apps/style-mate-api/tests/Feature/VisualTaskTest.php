@@ -82,6 +82,24 @@ test('a draft outfit cannot queue a mannequin render', function () {
     Queue::assertNothingPushed();
 });
 
+test('a configured image provider must support image generation before a task is queued', function () {
+    Storage::fake('local');
+    Queue::fake();
+    config()->set('ai.default_for_images', 'deepseek');
+    $customer = Customer::factory()->create();
+    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('shirt.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
+        ->assertOk()
+        ->assertJsonPath('ret', 503);
+
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('ai_tasks', 0);
+});
+
 test('an employee queues one mannequin task for repeated requests and cannot render another store outfit', function () {
     Storage::fake('local');
     Queue::fake();

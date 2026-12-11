@@ -27,7 +27,7 @@ class VisualTaskIssuer
             return [403, '顾客任务不能使用门店上下文。'];
         }
 
-        if (($error = $this->queueGuard->error(60)) !== null) {
+        if (($error = $this->queueGuard->error(60, 'mannequin')) !== null) {
             return [503, $error];
         }
 
@@ -63,7 +63,7 @@ class VisualTaskIssuer
      */
     public function tryOn(Employee|Customer $actor, ?int $storeId, array $input): array
     {
-        if (($error = $this->queueGuard->error(60)) !== null) {
+        if (($error = $this->queueGuard->error(60, 'try_on')) !== null) {
             return [503, $error];
         }
 

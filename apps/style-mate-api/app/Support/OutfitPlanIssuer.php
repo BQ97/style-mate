@@ -22,7 +22,7 @@ class OutfitPlanIssuer
      */
     public function issue(Employee|Customer $actor, ?int $storeId, array $input): array
     {
-        if (($error = $this->queueGuard->error(60)) !== null) {
+        if (($error = $this->queueGuard->error(60, 'text')) !== null) {
             return [503, $error];
         }
 

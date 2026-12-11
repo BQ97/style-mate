@@ -13,8 +13,8 @@ return [
     |
     */
 
-    'default' => 'deepseek',
-    'default_for_images' => 'minimax',
+    'default' => env('AI_DEFAULT_PROVIDER', 'deepseek'),
+    'default_for_images' => env('AI_DEFAULT_FOR_IMAGES', 'minimax'),
     'default_for_audio' => 'openai',
     'default_for_transcription' => 'openai',
     'default_for_embeddings' => 'openai',

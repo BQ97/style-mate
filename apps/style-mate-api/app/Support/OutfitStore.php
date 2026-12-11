@@ -12,6 +12,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class OutfitStore
 {
@@ -80,14 +81,21 @@ class OutfitStore
             }
         }
 
-        DB::transaction(function () use ($outfit, $input, $items): void {
+        $staleMannequinRef = null;
+
+        DB::transaction(function () use ($outfit, $input, $items, &$staleMannequinRef): void {
             $outfit->fill(Arr::only($input, ['title', 'description', 'conditions']));
 
             if ($items !== null) {
-                $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [$item->garment_id, $item->position])->all();
-                $current = collect($items)->map(fn (array $item): array => [$item['garment_id'], $item['position']])->all();
+                $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
+                    $item->garment_id, $item->position, $item->item_snapshot,
+                ])->all();
+                $current = collect($items)->map(fn (array $item): array => [
+                    $item['garment_id'], $item['position'], $item['item_snapshot'],
+                ])->all();
 
                 if ($previous !== $current) {
+                    $staleMannequinRef = $outfit->mannequin_image_ref;
                     $outfit->mannequin_image_ref = null;
                 }
 
@@ -97,6 +105,10 @@ class OutfitStore
 
             $outfit->save();
         });
+
+        if (is_string($staleMannequinRef)) {
+            Storage::disk('local')->delete($staleMannequinRef);
+        }
 
         return [200, $this->present($outfit->refresh())];
     }
