@@ -14,7 +14,7 @@ class JoinRequestIndexRequest extends PaginatedRequest
     public function rules(): array
     {
         return array_merge(parent::rules(), [
-            'status' => ['sometimes', 'in:pending,active,rejected,removed'],
+            'status' => ['sometimes', 'in:pending,rejected'],
         ]);
     }
 

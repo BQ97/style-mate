@@ -7,30 +7,42 @@ use App\Http\Requests\Employee\GarmentIndexRequest;
 use App\Http\Requests\Employee\StoreGarmentRequest;
 use App\Http\Requests\Employee\UpdateStoreGarmentRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\Garment;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\GarmentCatalog;
+use App\Support\GarmentRecognition;
+use App\Support\PrivateImageStore;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class WardrobeController extends Controller
 {
     /**
      * 查询当前门店共享衣橱。
      *
      * @param  GarmentIndexRequest  $request  分页、类别和状态筛选参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('wardrobe/items', name: 'employee.wardrobe.index')]
-    public function index(GarmentIndexRequest $request): array
+    public function index(GarmentIndexRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验门店成员关系并按类别、颜色、季节等条件查询本店衣物。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        return [200, $catalog->page(Garment::query()->where('store_id', $storeId), $request->validated())];
     }
 
     /**
@@ -40,12 +52,43 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Post('wardrobe/items', name: 'employee.wardrobe.store')]
-    public function store(StoreGarmentRequest $request): array
+    public function store(StoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, PrivateImageStore $images, GarmentRecognition $recognition): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验衣物字段和图片引用，设置当前门店归属并创建衣物。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $attributes = $request->validated();
+        $imageRef = $attributes['image_ref'] ?? null;
+
+        if ($imageRef !== null && ! $images->belongsTo($imageRef, 'employees', $employee->id, 'garment')) {
+            return [422, '衣物图片引用无效。'];
+        }
+
+        if ($attributes['source'] !== 'store_product' && (($attributes['price'] ?? null) !== null || ($attributes['sale_status'] ?? null) !== null)) {
+            return [422, '价格和可售状态仅适用于门店商品。'];
+        }
+
+        if ($attributes['source'] === 'store_product') {
+            $attributes['sale_status'] ??= 'unknown';
+        }
+
+        return DB::transaction(function () use ($attributes, $imageRef, $employee, $storeId, $recognition, $catalog): array {
+            if ($attributes['source'] === 'recognition' && ($imageRef === null || ! $recognition->eligible($attributes['recognition_task_id'], $imageRef, $employee, $storeId))) {
+                return [422, '识别任务不可用于创建该衣物。'];
+            }
+
+            $garment = Garment::query()->create([
+                ...$attributes,
+                'store_id' => $storeId,
+                'created_by_employee_id' => $employee->id,
+            ]);
+
+            return [200, ['garment' => $catalog->present($garment)]];
+        });
     }
 
     /**
@@ -56,12 +99,21 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Get('wardrobe/items/{garmentId}', name: 'employee.wardrobe.show')]
-    public function show(int $garmentId, RouteParametersRequest $request): array
+    public function show(int $garmentId, RouteParametersRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验衣物属于当前门店后返回详情。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $garment = Garment::query()->where('store_id', $storeId)->find($garmentId);
+
+        if ($garment !== null) {
+            Gate::authorize('view', $garment);
+        }
+
+        return $garment === null ? [404, '衣物不存在。'] : [200, ['garment' => $catalog->present($garment)]];
     }
 
     /**
@@ -72,12 +124,37 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Patch('wardrobe/items/{garmentId}', name: 'employee.wardrobe.update')]
-    public function update(int $garmentId, UpdateStoreGarmentRequest $request): array
+    public function update(int $garmentId, UpdateStoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, PrivateImageStore $images): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验可修改字段和门店归属后更新衣物。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $garment = Garment::query()->where('store_id', $storeId)->find($garmentId);
+
+        if ($garment === null) {
+            return [404, '衣物不存在。'];
+        }
+
+        Gate::authorize('update', $garment);
+
+        $attributes = Arr::except($request->validated(), ['garmentId']);
+
+        if (isset($attributes['image_ref']) && ! $images->belongsTo($attributes['image_ref'], 'employees', $employee->id, 'garment')) {
+            return [422, '衣物图片引用无效。'];
+        }
+
+        if ($garment->source !== 'store_product' && (array_key_exists('price', $attributes) || array_key_exists('sale_status', $attributes))) {
+            return [422, '价格和可售状态仅适用于门店商品。'];
+        }
+
+        $garment->fill($attributes);
+        $garment->save();
+
+        return [200, ['garment' => $catalog->present($garment)]];
     }
 
     /**
@@ -88,11 +165,24 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment_id: int, deleted: bool}}
      */
     #[Delete('wardrobe/items/{garmentId}', name: 'employee.wardrobe.destroy')]
-    public function destroy(int $garmentId, RouteParametersRequest $request): array
+    public function destroy(int $garmentId, RouteParametersRequest $request, CurrentStore $currentStore): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验门店归属并软删除衣物，不破坏历史方案快照。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $garment = Garment::query()->where('store_id', $storeId)->find($garmentId);
+
+        if ($garment === null) {
+            return [404, '衣物不存在。'];
+        }
+
+        Gate::authorize('delete', $garment);
+
+        $garment->delete();
+
+        return [200, ['garment_id' => $garmentId, 'deleted' => true]];
     }
 }

@@ -10,7 +10,7 @@ use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class SubscriptionController extends Controller
 {
     /**

@@ -11,7 +11,7 @@ class EnsureAdministrator
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! ($request->user() instanceof Manager)) {
+        if (! ($request->user() instanceof Manager) || $request->user()->status !== 'active') {
             abort(403, '管理员权限不足。');
         }
 

@@ -9,7 +9,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\RouteGroup;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class StoreController extends Controller
 {
     /**

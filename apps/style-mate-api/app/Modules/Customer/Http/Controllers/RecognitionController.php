@@ -9,9 +9,10 @@ use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\RecognitionTaskIssuer;
 
 #[RouteGroup('customer')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'customer'])]
 class RecognitionController extends Controller
 {
     /**
@@ -21,12 +22,9 @@ class RecognitionController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('wardrobe/recognition-tasks', name: 'customer.recognition.store')]
-    public function store(RecognitionTaskRequest $request): array
+    public function store(RecognitionTaskRequest $request, RecognitionTaskIssuer $tasks): array
     {
-        $param = $request->validated();
-
-        // TODO: 校验当前消费者和素材引用，异步运行结构化衣物识别智能体。
-        return $this->notImplemented();
+        return $tasks->issue($request->user(), null, $request->validated('image_ref'));
     }
 
     /**
@@ -37,11 +35,10 @@ class RecognitionController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('ai-tasks/{taskId}', name: 'customer.recognition.show')]
-    public function show(int $taskId, RouteParametersRequest $request): array
+    public function show(int $taskId, RouteParametersRequest $request, RecognitionTaskIssuer $tasks): array
     {
-        $param = $request->validated();
+        $task = $tasks->find($taskId, $request->user(), null);
 
-        // TODO: 校验任务创建者后返回状态、字段候选值及置信度。
-        return $this->notImplemented();
+        return $task === null ? [404, '识别任务不存在。'] : [200, $tasks->present($task)];
     }
 }

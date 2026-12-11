@@ -14,18 +14,18 @@ class UpdatePreferencesRequest extends BasicRequest
     public function rules(): array
     {
         return [
-            'occasions' => ['sometimes', 'array', 'max:20'],
+            'occasions' => ['sometimes', 'nullable', 'array', 'max:20'],
             'occasions.*' => ['string', 'max:100'],
-            'styles' => ['sometimes', 'array', 'max:20'],
+            'styles' => ['sometimes', 'nullable', 'array', 'max:20'],
             'styles.*' => ['string', 'max:100'],
-            'preferred_colors' => ['sometimes', 'array', 'max:20'],
+            'preferred_colors' => ['sometimes', 'nullable', 'array', 'max:20'],
             'preferred_colors.*' => ['string', 'max:50'],
-            'avoided_colors' => ['sometimes', 'array', 'max:20'],
+            'avoided_colors' => ['sometimes', 'nullable', 'array', 'max:20'],
             'avoided_colors.*' => ['string', 'max:50'],
-            'seasons' => ['sometimes', 'array', 'max:4'],
+            'seasons' => ['sometimes', 'nullable', 'array', 'max:4'],
             'seasons.*' => ['string', 'max:50'],
-            'budget_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
-            'size_preferences' => ['sometimes', 'array', 'max:20'],
+            'budget_max' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'size_preferences' => ['sometimes', 'nullable', 'array', 'max:20'],
             'size_preferences.*' => ['string', 'max:50'],
         ];
     }

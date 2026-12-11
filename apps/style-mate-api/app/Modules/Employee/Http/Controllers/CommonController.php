@@ -78,7 +78,7 @@ class CommonController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{revoked: bool}}
      */
     #[Post('auth/logout', name: 'employee.common.logout')]
-    #[Middleware('auth:sanctum')]
+    #[Middleware(['auth:sanctum', 'employee'])]
     public function logout(BasicRequest $request): array
     {
         $employee = $request->user();

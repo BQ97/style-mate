@@ -14,7 +14,7 @@ class CreateClaimLinkRequest extends BasicRequest
     public function rules(): array
     {
         return array_merge($this->routeParameterRules(), [
-            'expires_at' => ['required', 'date', 'after:now'],
+            'expires_at' => ['required', 'date', 'after:now', 'before_or_equal:'.now()->addDays(7)->toDateTimeString()],
         ]);
     }
 
@@ -30,6 +30,7 @@ class CreateClaimLinkRequest extends BasicRequest
             'expires_at.required' => '请填写领取入口失效时间。',
             'expires_at.date' => '领取入口失效时间格式不正确。',
             'expires_at.after' => '领取入口失效时间必须晚于当前时间。',
+            'expires_at.before_or_equal' => '领取入口最长只能保留 7 天。',
         ];
     }
 }

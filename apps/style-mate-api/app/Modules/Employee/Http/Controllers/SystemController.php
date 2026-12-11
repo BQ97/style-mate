@@ -3,29 +3,61 @@
 namespace App\Modules\Employee\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\BasicRequest;
 use App\Http\Requests\Employee\UpdateProfileRequest;
+use App\Http\Requests\Shared\DeletePrivateFileRequest;
+use App\Http\Requests\Shared\PreviewFileRequest;
 use App\Http\Requests\Shared\UploadFileRequest;
+use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\OutfitStore;
+use App\Support\PrivateImageStore;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class SystemController extends Controller
 {
+    #[Delete('system/files', name: 'employee.system.delete-file')]
+    public function deleteFile(DeletePrivateFileRequest $request, PrivateImageStore $images): array
+    {
+        return $images->deleteUpload($request->validated('file_ref'), $request->user());
+    }
+
+    #[Get('system/files/preview', name: 'employee.system.preview-file')]
+    public function previewFile(PreviewFileRequest $request, PrivateImageStore $images, OutfitStore $outfits, CurrentStore $currentStore): array|BinaryFileResponse
+    {
+        $fileRef = $request->validated('file_ref');
+        $employee = $request->user();
+
+        if (! $images->canRead($fileRef, $employee, $currentStore->id($employee), $outfits)) {
+            return [404, '图片不存在。'];
+        }
+
+        $response = response()->file(Storage::disk('local')->path($fileRef), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+
+        return $response;
+    }
+
     /**
      * 上传员工允许使用的文件，返回私有文件引用。
      *
      * @param  UploadFileRequest  $request  上传文件及文件用途。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{url: string, mimeType: string, size: int, lastModified: int, visibility: string}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{file_ref: string, mime_type: string, size: int}}
      */
     #[Post('system/files', name: 'employee.system.upload-file')]
-    public function uploadFile(UploadFileRequest $request): array
+    public function uploadFile(UploadFileRequest $request, PrivateImageStore $images): array
     {
         $file = $request->file('file');
 
@@ -33,29 +65,7 @@ class SystemController extends Controller
             return [422, '请选择要上传的图片。'];
         }
 
-        if (!$file->isValid()) {
-            return [501, '文件上传失败'];
-        }
-
-        $fileExtension = $file->extension();
-
-        if (!in_array($fileExtension, ['jpg', 'jpeg', 'png'])) {
-            return [501, '只能上传jpg,jpeg,png格式的文件'];
-        }
-
-        if ($file->getSize() >= 10240000) {
-            return [501, '大小不能超过10M'];
-        }
-
-        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()) . '.' . $fileExtension);
-
-        return [200, [
-            'mimeType' => $file->getMimeType(),
-            'size' => Storage::size($path),
-            'lastModified' => Storage::lastModified($path),
-            'visibility' => Storage::getVisibility($path),
-            'url' => $path,
-        ]];
+        return [200, $images->store($file, 'employees', $request->user()->id, $request->validated('purpose'))];
     }
 
     /**

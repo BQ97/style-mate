@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CustomerIndexRequest;
 use App\Http\Requests\Admin\UpdateCustomerStatusRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\Customer;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\RouteGroup;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 #[RouteGroup('admin')]
 #[Middleware(['auth:sanctum', 'admin'])]
@@ -19,15 +21,29 @@ class CustomerController extends Controller
      * 分页查询顾客，并支持关键词和状态筛选。
      *
      * @param  CustomerIndexRequest  $request  分页参数、关键词及账号状态筛选条件。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('customers', name: 'admin.customer.index')]
     public function index(CustomerIndexRequest $request): array
     {
-        $param = $request->validated();
+        $filters = $request->validated();
+        $query = Customer::query();
 
-        // TODO: 分页查询顾客，仅返回后台管理所需字段。
-        return $this->notImplemented();
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        if (isset($filters['keyword'])) {
+            $query->where(fn ($query) => $query->where('name', 'like', '%'.$filters['keyword'].'%')
+                ->orWhere('nickname', 'like', '%'.$filters['keyword'].'%'));
+        }
+
+        return [200, $query->orderByDesc('id')
+            ->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
+            ->through(fn (Customer $customer): array => $customer->only([
+                'id', 'name', 'nickname', 'status', 'created_at',
+            ]))];
+
     }
 
     /**
@@ -40,10 +56,12 @@ class CustomerController extends Controller
     #[Get('customers/{customerId}', name: 'admin.customer.show')]
     public function show(int $customerId, RouteParametersRequest $request): array
     {
-        $param = $request->validated();
+        $customer = Customer::query()->withCount('serviceClaims')->find($customerId);
 
-        // TODO: 返回最小化个人信息后的顾客资料和领取记录摘要。
-        return $this->notImplemented();
+        return $customer === null ? [404, '顾客不存在。'] : [200, [
+            'customer' => $customer->only(['id', 'name', 'nickname', 'status', 'created_at']),
+            'claim_summary' => ['total' => $customer->service_claims_count],
+        ]];
     }
 
     /**
@@ -56,9 +74,14 @@ class CustomerController extends Controller
     #[Patch('customers/{customerId}/status', name: 'admin.customer.update-status')]
     public function updateStatus(int $customerId, UpdateCustomerStatusRequest $request): array
     {
-        $param = $request->validated();
+        $customer = Customer::query()->find($customerId);
 
-        // TODO: 更新顾客状态并落实其对账号访问的影响。
-        return $this->notImplemented();
+        if ($customer === null) {
+            return [404, '顾客不存在。'];
+        }
+
+        $customer->update(['status' => $request->validated('status')]);
+
+        return [200, ['customer_id' => $customer->id, 'status' => $customer->status]];
     }
 }

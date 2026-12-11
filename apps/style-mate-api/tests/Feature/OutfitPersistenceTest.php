@@ -1,0 +1,126 @@
+<?php
+
+use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\Garment;
+use App\Models\Outfit;
+use App\Models\Store;
+use App\Models\StoreMembership;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+
+uses(LazilyRefreshDatabase::class);
+
+test('an employee creates an outfit draft with a persistent garment snapshot and saves it idempotently', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $garment = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id,
+        'category' => 'tops', 'color' => 'blue',
+    ]);
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/outfits', [
+            'title' => 'Blue outfit',
+            'items' => [['garment_id' => $garment->id, 'position' => 0]],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.outfit.status', 'draft')
+        ->assertJsonPath('data.items.0.item_snapshot.color', 'blue');
+
+    $outfitId = $created->json('data.outfit.id');
+    $garment->delete();
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/outfits/{$outfitId}")
+        ->assertOk()
+        ->assertJsonPath('data.items.0.item_snapshot.color', 'blue');
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson("/api/employee/outfits/{$outfitId}/save", [])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'saved');
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson("/api/employee/outfits/{$outfitId}/save", [])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'saved');
+
+    $this->assertDatabaseCount('service_records', 1);
+    expect(Outfit::query()->find($outfitId)->service_id)->not->toBeNull();
+});
+
+test('an employee cannot create an outfit from another store garment', function () {
+    $employee = Employee::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id]);
+    $otherGarment = Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory()]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/outfits', ['items' => [['garment_id' => $otherGarment->id, 'position' => 0]]])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('outfits', 0);
+});
+
+test('an outfit draft rejects duplicate positions and leaves no outfit', function () {
+    $customer = Customer::factory()->create();
+    $first = Garment::factory()->create(['customer_id' => $customer->id]);
+    $second = Garment::factory()->create(['customer_id' => $customer->id]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfits', ['items' => [
+            ['garment_id' => $first->id, 'position' => 0],
+            ['garment_id' => $second->id, 'position' => 0],
+        ]])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('outfits', 0);
+});
+
+test('a draft is private to its creator until saved, then visible to current store employees', function () {
+    $creator = Employee::factory()->create();
+    $colleague = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $creator->id, 'store_id' => $store->id]);
+    StoreMembership::factory()->create(['employee_id' => $colleague->id, 'store_id' => $store->id]);
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $creator->id]);
+    $outfitId = $this->actingAs($creator, 'sanctum')
+        ->postJson('/api/employee/outfits', ['items' => [['garment_id' => $garment->id, 'position' => 0]]])
+        ->json('data.outfit.id');
+
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson("/api/employee/outfits/{$outfitId}")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    $this->actingAs($creator, 'sanctum')->postJson("/api/employee/outfits/{$outfitId}/save", [])->assertJsonPath('ret', 200);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson("/api/employee/outfits/{$outfitId}")
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->patchJson("/api/employee/outfits/{$outfitId}", ['title' => 'changed'])
+        ->assertOk()
+        ->assertJsonPath('ret', 403);
+});
+
+test('changing draft items invalidates its old mannequin image', function () {
+    $customer = Customer::factory()->create();
+    $first = Garment::factory()->create(['customer_id' => $customer->id]);
+    $second = Garment::factory()->create(['customer_id' => $customer->id]);
+    $outfitId = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfits', ['items' => [['garment_id' => $first->id, 'position' => 0]]])
+        ->json('data.outfit.id');
+    Outfit::query()->find($outfitId)->update(['mannequin_image_ref' => 'old/image.png']);
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/outfits/{$outfitId}", ['items' => [['garment_id' => $second->id, 'position' => 0]]])
+        ->assertOk()
+        ->assertJsonPath('data.outfit.mannequin_image_ref', null)
+        ->assertJsonPath('data.items.0.garment_id', $second->id);
+});

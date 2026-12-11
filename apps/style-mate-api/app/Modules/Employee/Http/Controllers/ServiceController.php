@@ -6,29 +6,34 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Employee\CreateClaimLinkRequest;
 use App\Http\Requests\Employee\ServiceIndexRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\ServiceRecord;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\ServiceClaimService;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class ServiceController extends Controller
 {
     /**
      * 查询当前门店服务记录。
      *
      * @param  ServiceIndexRequest  $request  分页和服务记录筛选参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('services', name: 'employee.service.index')]
-    public function index(ServiceIndexRequest $request): array
+    public function index(ServiceIndexRequest $request, CurrentStore $currentStore, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验门店成员关系并分页查询当前门店服务记录。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : [200, $claims->page($storeId, $request->validated())];
     }
 
     /**
@@ -39,12 +44,21 @@ class ServiceController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{service: array<string, mixed>, claim_links: list<array<string, mixed>>}}
      */
     #[Get('services/{serviceId}', name: 'employee.service.show')]
-    public function show(int $serviceId, RouteParametersRequest $request): array
+    public function show(int $serviceId, RouteParametersRequest $request, CurrentStore $currentStore, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验服务记录属于当前门店后返回记录和方案摘要。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+
+        if ($service !== null) {
+            Gate::authorize('view', $service);
+        }
+
+        return $service === null ? [404, '服务记录不存在。'] : [200, $claims->detail($service)];
     }
 
     /**
@@ -55,12 +69,22 @@ class ServiceController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{link_id: int, token: string, expires_at: string, url: string}}
      */
     #[Post('services/{serviceId}/claim-links', name: 'employee.service.create-claim-link')]
-    public function createClaimLink(int $serviceId, CreateClaimLinkRequest $request): array
+    public function createClaimLink(int $serviceId, CreateClaimLinkRequest $request, CurrentStore $currentStore, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验员工权限、服务状态和有效期，生成随机凭证并只保存摘要。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+
+        if ($service !== null) {
+            Gate::authorize('manageClaimLinks', $service);
+        }
+
+        return $service === null ? [404, '服务记录不存在。']
+            : $claims->createLink($service, $request->user(), $request->validated('expires_at'));
     }
 
     /**
@@ -72,11 +96,20 @@ class ServiceController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{link_id: int, revoked: bool}}
      */
     #[Delete('services/{serviceId}/claim-links/{linkId}', name: 'employee.service.revoke-claim-link')]
-    public function revokeClaimLink(int $serviceId, int $linkId, RouteParametersRequest $request): array
+    public function revokeClaimLink(int $serviceId, int $linkId, RouteParametersRequest $request, CurrentStore $currentStore, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验服务及入口归属，撤销仍有效且未领取的入口。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+
+        if ($service !== null) {
+            Gate::authorize('manageClaimLinks', $service);
+        }
+
+        return $service === null ? [404, '服务记录不存在。'] : $claims->revoke($service, $linkId);
     }
 }

@@ -3,10 +3,7 @@
 namespace App\Modules\Admin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\BasicRequest;
-use App\Http\Requests\Customer\UpdatePreferencesRequest;
 use App\Http\Requests\Customer\UpdateProfileRequest;
 use App\Http\Requests\Shared\UploadFileRequest;
 use App\Routing\Attributes\Get;
@@ -14,9 +11,11 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\PrivateImageStore;
+use Illuminate\Http\UploadedFile;
 
 #[RouteGroup('admin')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'admin'])]
 class SystemController extends Controller
 {
     /**
@@ -26,7 +25,7 @@ class SystemController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{file_ref: string, mime_type: string, size: int}}
      */
     #[Post('system/files', name: 'admin.system.upload-file')]
-    public function uploadFile(UploadFileRequest $request): array
+    public function uploadFile(UploadFileRequest $request, PrivateImageStore $images): array
     {
         $file = $request->file('file');
 
@@ -34,29 +33,7 @@ class SystemController extends Controller
             return [422, '请选择要上传的图片。'];
         }
 
-        if (!$file->isValid()) {
-            return [501, '文件上传失败'];
-        }
-
-        $fileExtension = $file->extension();
-
-        if (!in_array($fileExtension, ['jpg', 'jpeg', 'png'])) {
-            return [501, '只能上传jpg,jpeg,png格式的文件'];
-        }
-
-        if ($file->getSize() >= 10240000) {
-            return [501, '大小不能超过10M'];
-        }
-
-        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()) . '.' . $fileExtension);
-
-        return [200, [
-            'mimeType' => $file->getMimeType(),
-            'size' => Storage::size($path),
-            'lastModified' => Storage::lastModified($path),
-            'visibility' => Storage::getVisibility($path),
-            'url' => $path,
-        ]];
+        return [200, $images->store($file, 'managers', $request->user()->id, $request->validated('purpose'))];
     }
 
     /**
@@ -68,10 +45,7 @@ class SystemController extends Controller
     #[Get('system/profile', name: 'admin.system.profile')]
     public function showProfile(BasicRequest $request): array
     {
-        $param = $request->validated();
-
-        // TODO: 根据 Sanctum 当前认证管理员读取个人资料。
-        return $this->notImplemented();
+        return [200, ['admin' => $request->user()->only(['id', 'name', 'nickname', 'mobile'])]];
     }
 
     /**
@@ -83,10 +57,11 @@ class SystemController extends Controller
     #[Patch('system/profile', name: 'admin.system.update-profile')]
     public function updateProfile(UpdateProfileRequest $request): array
     {
-        $param = $request->validated();
+        $manager = $request->user();
+        $manager->fill($request->validated());
+        $manager->save();
 
-        // TODO: 校验可修改字段并更新当前管理员个人资料。
-        return $this->notImplemented();
+        return [200, ['admin' => $manager->only(['id', 'name', 'nickname'])]];
     }
 
     /**

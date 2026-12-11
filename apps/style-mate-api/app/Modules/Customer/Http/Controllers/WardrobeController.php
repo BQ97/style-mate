@@ -7,30 +7,38 @@ use App\Http\Requests\Customer\GarmentIndexRequest;
 use App\Http\Requests\Customer\StoreGarmentRequest;
 use App\Http\Requests\Customer\UpdateGarmentRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\Garment;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\GarmentCatalog;
+use App\Support\GarmentRecognition;
+use App\Support\PrivateImageStore;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('customer')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'customer'])]
 class WardrobeController extends Controller
 {
     /**
      * 查询当前消费者个人衣橱。
      *
      * @param  GarmentIndexRequest  $request  分页、类别和状态筛选参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('wardrobe/items', name: 'customer.wardrobe.index')]
-    public function index(GarmentIndexRequest $request): array
+    public function index(GarmentIndexRequest $request, GarmentCatalog $catalog): array
     {
-        $param = $request->validated();
-
-        // TODO: 仅按当前消费者 ID 查询个人衣物并应用筛选条件。
-        return $this->notImplemented();
+        return [200, $catalog->page(
+            Garment::query()->where('customer_id', $request->user()->id),
+            $request->validated(),
+        )];
     }
 
     /**
@@ -40,12 +48,28 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Post('wardrobe/items', name: 'customer.wardrobe.store')]
-    public function store(StoreGarmentRequest $request): array
+    public function store(StoreGarmentRequest $request, GarmentCatalog $catalog, PrivateImageStore $images, GarmentRecognition $recognition): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
+        $attributes = $request->validated();
+        $imageRef = $attributes['image_ref'] ?? null;
 
-        // TODO: 校验衣物字段和图片引用，设置当前消费者归属并创建衣物。
-        return $this->notImplemented();
+        if ($imageRef !== null && ! $images->belongsTo($imageRef, 'customers', $customer->id, 'garment')) {
+            return [422, '衣物图片引用无效。'];
+        }
+
+        return DB::transaction(function () use ($attributes, $imageRef, $customer, $recognition, $catalog): array {
+            if ($attributes['source'] === 'recognition' && ($imageRef === null || ! $recognition->eligible($attributes['recognition_task_id'], $imageRef, $customer, null))) {
+                return [422, '识别任务不可用于创建该衣物。'];
+            }
+
+            $garment = Garment::query()->create([
+                ...$attributes,
+                'customer_id' => $customer->id,
+            ]);
+
+            return [200, ['garment' => $catalog->present($garment)]];
+        });
     }
 
     /**
@@ -56,12 +80,15 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Get('wardrobe/items/{garmentId}', name: 'customer.wardrobe.show')]
-    public function show(int $garmentId, RouteParametersRequest $request): array
+    public function show(int $garmentId, RouteParametersRequest $request, GarmentCatalog $catalog): array
     {
-        $param = $request->validated();
+        $garment = Garment::query()->where('customer_id', $request->user()->id)->find($garmentId);
 
-        // TODO: 校验衣物属于当前消费者后返回详情。
-        return $this->notImplemented();
+        if ($garment !== null) {
+            Gate::authorize('view', $garment);
+        }
+
+        return $garment === null ? [404, '衣物不存在。'] : [200, ['garment' => $catalog->present($garment)]];
     }
 
     /**
@@ -72,12 +99,27 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Patch('wardrobe/items/{garmentId}', name: 'customer.wardrobe.update')]
-    public function update(int $garmentId, UpdateGarmentRequest $request): array
+    public function update(int $garmentId, UpdateGarmentRequest $request, GarmentCatalog $catalog, PrivateImageStore $images): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
+        $garment = Garment::query()->where('customer_id', $customer->id)->find($garmentId);
 
-        // TODO: 校验可修改字段和个人归属后更新衣物。
-        return $this->notImplemented();
+        if ($garment === null) {
+            return [404, '衣物不存在。'];
+        }
+
+        Gate::authorize('update', $garment);
+
+        $attributes = Arr::except($request->validated(), ['garmentId']);
+
+        if (isset($attributes['image_ref']) && ! $images->belongsTo($attributes['image_ref'], 'customers', $customer->id, 'garment')) {
+            return [422, '衣物图片引用无效。'];
+        }
+
+        $garment->fill($attributes);
+        $garment->save();
+
+        return [200, ['garment' => $catalog->present($garment)]];
     }
 
     /**
@@ -90,9 +132,16 @@ class WardrobeController extends Controller
     #[Delete('wardrobe/items/{garmentId}', name: 'customer.wardrobe.destroy')]
     public function destroy(int $garmentId, RouteParametersRequest $request): array
     {
-        $param = $request->validated();
+        $garment = Garment::query()->where('customer_id', $request->user()->id)->find($garmentId);
 
-        // TODO: 校验个人归属并软删除衣物，按规则处理历史方案展示。
-        return $this->notImplemented();
+        if ($garment === null) {
+            return [404, '衣物不存在。'];
+        }
+
+        Gate::authorize('delete', $garment);
+
+        $garment->delete();
+
+        return [200, ['garment_id' => $garmentId, 'deleted' => true]];
     }
 }

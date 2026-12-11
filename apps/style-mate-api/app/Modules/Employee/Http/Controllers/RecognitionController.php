@@ -9,9 +9,11 @@ use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\RecognitionTaskIssuer;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class RecognitionController extends Controller
 {
     /**
@@ -21,12 +23,16 @@ class RecognitionController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('wardrobe/recognition-tasks', name: 'employee.recognition.store')]
-    public function store(RecognitionTaskRequest $request): array
+    public function store(RecognitionTaskRequest $request, CurrentStore $currentStore, RecognitionTaskIssuer $tasks): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验当前门店和素材引用，异步运行结构化衣物识别智能体。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        return $tasks->issue($employee, $storeId, $request->validated('image_ref'));
     }
 
     /**
@@ -37,11 +43,17 @@ class RecognitionController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('ai-tasks/{taskId}', name: 'employee.recognition.show')]
-    public function show(int $taskId, RouteParametersRequest $request): array
+    public function show(int $taskId, RouteParametersRequest $request, CurrentStore $currentStore, RecognitionTaskIssuer $tasks): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验任务创建者和门店归属后返回状态、字段候选值及置信度。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $task = $tasks->find($taskId, $employee, $storeId);
+
+        return $task === null ? [404, '识别任务不存在。'] : [200, $tasks->present($task)];
     }
 }

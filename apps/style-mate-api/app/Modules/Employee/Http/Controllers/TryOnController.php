@@ -11,9 +11,13 @@ use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\VisualTaskIssuer;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class TryOnController extends Controller
 {
     /**
@@ -23,27 +27,27 @@ class TryOnController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('try-on/tasks', name: 'employee.try-on.store')]
-    public function store(TryOnTaskRequest $request): array
+    public function store(TryOnTaskRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验方案或衣物归属及照片引用，异步生成本人试穿图。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : $visuals->tryOn($request->user(), $storeId, $request->validated());
     }
 
     /**
      * 查询当前员工创建的试穿任务历史。
      *
      * @param  PaginatedRequest  $request  分页查询参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('try-on/tasks', name: 'employee.try-on.index')]
-    public function index(PaginatedRequest $request): array
+    public function index(PaginatedRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 仅分页查询当前员工创建的试穿任务。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : [200, $visuals->page($request->user(), $storeId, $request->validated())];
     }
 
     /**
@@ -54,12 +58,17 @@ class TryOnController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('try-on/tasks/{taskId}', name: 'employee.try-on.show')]
-    public function show(int $taskId, RouteParametersRequest $request): array
+    public function show(int $taskId, RouteParametersRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验任务创建者为当前员工后返回任务状态和结果。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $task = $visuals->find($taskId, $request->user(), $storeId, 'try_on');
+
+        return $task === null ? [404, '试穿任务不存在。'] : [200, $visuals->present($task)];
     }
 
     /**
@@ -70,11 +79,22 @@ class TryOnController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, deleted: bool}}
      */
     #[Delete('try-on/tasks/{taskId}', name: 'employee.try-on.destroy')]
-    public function destroy(int $taskId, RouteParametersRequest $request): array
+    public function destroy(int $taskId, RouteParametersRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验任务所有权并按规则删除任务和结果引用。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $task = $visuals->find($taskId, $request->user(), $storeId, 'try_on');
+
+        if ($task === null) {
+            return [404, '试穿任务不存在。'];
+        }
+
+        Gate::authorize('delete', $task);
+
+        return $visuals->delete($task);
     }
 }

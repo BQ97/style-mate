@@ -5,9 +5,12 @@ use App\Models\Manager;
 use App\Modules\Admin\Http\Controllers\HealthController;
 use App\Routing\AttributeRouteRegistrar;
 use App\Routing\AttributeRouteScanner;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+
+uses(LazilyRefreshDatabase::class);
 
 test('each module health route is discovered and uses the API response contract', function (string $module) {
     $this->getJson("/api/{$module}/health")
@@ -72,15 +75,12 @@ test('admin routes return an authentication error without a token', function () 
         ->assertExactJson(['ret' => 401, 'data' => null, 'msg' => 'Unauthenticated.']);
 });
 
-test('admin routes allow manager accounts to reach the interface skeleton', function () {
-    $this->actingAs(new Manager, 'sanctum')
+test('admin routes allow active manager accounts to reach the dashboard', function () {
+    $this->actingAs(new Manager(['status' => 'active']), 'sanctum')
         ->getJson('/api/admin/dashboard/overview')
         ->assertOk()
-        ->assertExactJson([
-            'ret' => 501,
-            'data' => null,
-            'msg' => '接口骨架已定义，业务逻辑尚未实现。',
-        ]);
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.stores', 0);
 });
 
 test('admin login returns a validation response for an invalid email', function () {
@@ -101,11 +101,11 @@ test('admin login rejects an empty credential payload', function () {
         ->assertJsonPath('msg', '邮箱格式不正确。');
 });
 
-test('the existing user route remains registered at its original path', function () {
-    $route = Route::getRoutes()->match(Request::create('/user', 'GET'));
+test('the employee profile route is registered with authentication and employee scope', function () {
+    $route = Route::getRoutes()->match(Request::create('/api/employee/system/profile', 'GET'));
 
-    expect($route->uri())->toBe('user')
-        ->and($route->gatherMiddleware())->toContain('auth:sanctum');
+    expect($route->uri())->toBe('api/employee/system/profile')
+        ->and($route->gatherMiddleware())->toContain('auth:sanctum', 'employee');
 });
 
 test('controller attributes register methods, prefixes, middleware and constraints', function () {

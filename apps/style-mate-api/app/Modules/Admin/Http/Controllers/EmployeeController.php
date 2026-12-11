@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\EmployeeIndexRequest;
 use App\Http\Requests\Admin\UpdateEmployeeStatusRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\Employee;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\RouteGroup;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 #[RouteGroup('admin')]
 #[Middleware(['auth:sanctum', 'admin'])]
@@ -19,15 +21,30 @@ class EmployeeController extends Controller
      * 分页查询员工，并支持关键词和状态筛选。
      *
      * @param  EmployeeIndexRequest  $request  分页参数、关键词及账号状态筛选条件。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('employees', name: 'admin.employee.index')]
     public function index(EmployeeIndexRequest $request): array
     {
-        $param = $request->validated();
+        $filters = $request->validated();
+        $query = Employee::query()->with('memberships.store:id,name');
 
-        // TODO: 分页查询员工并附带所属门店信息。
-        return $this->notImplemented();
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        if (isset($filters['keyword'])) {
+            $query->where(fn ($query) => $query->where('name', 'like', '%'.$filters['keyword'].'%')
+                ->orWhere('nickname', 'like', '%'.$filters['keyword'].'%'));
+        }
+
+        return [200, $query->orderByDesc('id')
+            ->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
+            ->through(fn (Employee $employee): array => [
+                ...$employee->only(['id', 'name', 'nickname', 'role', 'status']),
+                'store' => $employee->memberships->firstWhere('status', 'active')?->store?->only(['id', 'name']),
+            ])];
+
     }
 
     /**
@@ -40,10 +57,15 @@ class EmployeeController extends Controller
     #[Get('employees/{employeeId}', name: 'admin.employee.show')]
     public function show(int $employeeId, RouteParametersRequest $request): array
     {
-        $param = $request->validated();
+        $employee = Employee::query()->with('memberships.store:id,name')->find($employeeId);
 
-        // TODO: 返回员工资料和关联的门店成员关系。
-        return $this->notImplemented();
+        return $employee === null ? [404, '员工不存在。'] : [200, [
+            'employee' => $employee->only(['id', 'name', 'nickname', 'role', 'status']),
+            'stores' => $employee->memberships->map(fn ($member): array => [
+                ...$member->only(['store_id', 'name', 'status', 'created_at']),
+                'store' => $member->store?->only(['id', 'name']),
+            ])->all(),
+        ]];
     }
 
     /**
@@ -56,9 +78,14 @@ class EmployeeController extends Controller
     #[Patch('employees/{employeeId}/status', name: 'admin.employee.update-status')]
     public function updateStatus(int $employeeId, UpdateEmployeeStatusRequest $request): array
     {
-        $param = $request->validated();
+        $employee = Employee::query()->find($employeeId);
 
-        // TODO: 更新员工状态，并确保禁用账号失去访问权限。
-        return $this->notImplemented();
+        if ($employee === null) {
+            return [404, '员工不存在。'];
+        }
+
+        $employee->update(['status' => $request->validated('status')]);
+
+        return [200, ['employee_id' => $employee->id, 'status' => $employee->status]];
     }
 }

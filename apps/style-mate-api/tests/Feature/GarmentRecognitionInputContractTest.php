@@ -18,7 +18,7 @@ test('requires a recognition task when saving a recognized garment', function ()
         ->assertJsonPath('ret', 422);
 });
 
-test('accepts a recognition task reference for a recognized garment', function () {
+test('rejects a pending recognition task when saving a recognized garment', function () {
     $customer = Customer::factory()->create();
     $task = AiTask::factory()->create(['created_by_customer_id' => $customer->id]);
 
@@ -30,7 +30,9 @@ test('accepts a recognition task reference for a recognized garment', function (
         ])
         ->assertOk();
 
-    expect(in_array($response->json('ret'), [200, 501], true))->toBeTrue();
+    $response->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('garments', 0);
 });
 
 test('rejects a recognition task reference for manual garment entry', function () {

@@ -9,6 +9,7 @@ use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\ServiceClaimService;
 
 #[RouteGroup('customer')]
 class ClaimController extends Controller
@@ -21,12 +22,9 @@ class ClaimController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{service_id: int, store_name: string, expires_at: string, available: bool}}
      */
     #[Get('claim-links/{token}', name: 'customer.claim.preview')]
-    public function preview(string $token, RouteParametersRequest $request): array
+    public function preview(string $token, RouteParametersRequest $request, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
-
-        // TODO: 校验领取凭证状态并返回最小预览信息，禁止记录完整凭证。
-        return $this->notImplemented();
+        return $claims->preview($token);
     }
 
     /**
@@ -37,12 +35,9 @@ class ClaimController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{claim_id: int, service_id: int, outfit_id: int, claimed_at: string}}
      */
     #[Post('claim-links/{token}/claim', name: 'customer.claim.claim')]
-    #[Middleware('auth:sanctum')]
-    public function claim(string $token, ClaimRequest $request): array
+    #[Middleware(['auth:sanctum', 'customer'])]
+    public function claim(string $token, ClaimRequest $request, ServiceClaimService $claims): array
     {
-        $param = $request->validated();
-
-        // TODO: 在事务中校验凭证并幂等认领，创建消费者自己的方案副本。
-        return $this->notImplemented();
+        return $claims->claim($token, $request->user());
     }
 }

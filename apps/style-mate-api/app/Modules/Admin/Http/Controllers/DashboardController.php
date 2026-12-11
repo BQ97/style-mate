@@ -4,6 +4,11 @@ namespace App\Modules\Admin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BasicRequest;
+use App\Models\AiTask;
+use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\ServiceClaim;
+use App\Models\Store;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\RouteGroup;
@@ -21,9 +26,19 @@ class DashboardController extends Controller
     #[Get('dashboard/overview', name: 'admin.dashboard.overview')]
     public function overview(BasicRequest $request): array
     {
-        $param = $request->validated();
+        $counts = AiTask::query()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 
-        // TODO: 汇总门店、员工、顾客、服务领取和 AI 任务数量。
-        return $this->notImplemented();
+        return [200, [
+            'stores' => Store::query()->count(),
+            'employees' => Employee::query()->count(),
+            'customers' => Customer::query()->count(),
+            'service_claims' => ServiceClaim::query()->count(),
+            'ai_tasks' => [
+                'pending' => (int) ($counts['pending'] ?? 0),
+                'processing' => (int) ($counts['processing'] ?? 0),
+                'succeeded' => (int) ($counts['succeeded'] ?? 0),
+                'failed' => (int) ($counts['failed'] ?? 0),
+            ],
+        ]];
     }
 }

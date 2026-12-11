@@ -1,0 +1,171 @@
+<?php
+
+namespace App\Support;
+
+use App\Jobs\ProcessOutfitPlanTask;
+use App\Models\AiTask;
+use App\Models\Customer;
+use App\Models\Employee;
+use App\Models\Garment;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class OutfitPlanIssuer
+{
+    public function __construct(public AiQueueGuard $queueGuard, public StoreProductAccess $storeProducts) {}
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{0: int, 1: string|array{task_id: int, status: string, is_simulated: false}}
+     */
+    public function issue(Employee|Customer $actor, ?int $storeId, array $input): array
+    {
+        if (($error = $this->queueGuard->error(60)) !== null) {
+            return [503, $error];
+        }
+
+        $garments = $this->candidates($actor, $storeId, $input);
+
+        if ($garments->isEmpty() || (isset($input['garment_ids']) && $garments->count() !== count($input['garment_ids']))) {
+            return [422, '没有符合条件且有权使用的衣物。'];
+        }
+
+        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $input, $garments): array {
+            $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
+            $taskInput = [
+                ...$input,
+                'operation' => 'plan',
+                'candidate_ids' => $garments->pluck('id')->all(),
+            ];
+            $tasks = AiTask::query()->where('task_type', 'outfit')
+                ->where('store_id', $storeId)
+                ->where('input->operation', 'plan')
+                ->whereIn('status', ['pending', 'processing']);
+
+            if ($actor instanceof Employee) {
+                $tasks->where('created_by_employee_id', $actor->id);
+            } else {
+                $tasks->where('created_by_customer_id', $actor->id);
+            }
+
+            $existing = $tasks->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $taskInput);
+
+            if ($existing !== null) {
+                return [$existing, false];
+            }
+
+            $task = AiTask::query()->create([
+                'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
+                'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
+                'store_id' => $storeId,
+                'task_type' => 'outfit',
+                'status' => 'pending',
+                'is_simulated' => false,
+                'input' => $taskInput,
+            ]);
+
+            return [$task, true];
+        });
+
+        if ($created) {
+            ProcessOutfitPlanTask::dispatch($task->id);
+        }
+
+        return [200, ['task_id' => $task->id, 'status' => $task->status, 'is_simulated' => false]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return Collection<int, Garment>
+     */
+    public function candidates(Employee|Customer $actor, ?int $storeId, array $input): Collection
+    {
+        $query = Garment::query();
+        $source = $input['source'] ?? 'personal_wardrobe';
+        $preferences = $actor instanceof Customer ? $actor->stylePreference : null;
+        $excludedColors = $input['excluded_colors'] ?? $preferences?->avoided_colors ?? [];
+        $budgetMax = $input['budget_max'] ?? $preferences?->budget_max;
+
+        if ($actor instanceof Employee) {
+            $query->where('store_id', $storeId);
+
+            if ($source === 'store_products') {
+                $query->where('source', 'store_product');
+            }
+        } else {
+            $allowedStoreIds = $this->storeProducts->storeIds($actor);
+            $query->where(function (Builder $query) use ($actor, $source, $allowedStoreIds): void {
+                if ($source === 'personal_wardrobe' || $source === 'mixed') {
+                    $query->where('customer_id', $actor->id);
+                }
+
+                if ($source === 'store_products' || $source === 'mixed') {
+                    $method = $source === 'store_products' ? 'where' : 'orWhere';
+                    $query->{$method}(function (Builder $query) use ($allowedStoreIds): void {
+                        $query->where('source', 'store_product')->where('sale_status', 'available')
+                            ->whereIn('store_id', $allowedStoreIds);
+                    });
+                }
+            });
+        }
+
+        $query->where(function (Builder $query): void {
+            $query->where('source', '!=', 'store_product')->orWhere('sale_status', 'available');
+        });
+
+        if (isset($input['garment_ids'])) {
+            $query->whereIn('id', $input['garment_ids']);
+        }
+
+        if ($excludedColors !== []) {
+            $query->where(function (Builder $query) use ($excludedColors): void {
+                $query->whereNull('color')->orWhereNotIn('color', $excludedColors);
+            });
+        }
+
+        if ($budgetMax !== null) {
+            $query->where(function (Builder $query) use ($budgetMax): void {
+                $query->whereNull('price')->orWhere('price', '<=', $budgetMax);
+            });
+        }
+
+        return $query->orderBy('id')->limit(20)->get();
+    }
+
+    public function find(int $taskId, Employee|Customer $actor, ?int $storeId): ?AiTask
+    {
+        $tasks = AiTask::query()->whereKey($taskId)->where('task_type', 'outfit')
+            ->where('input->operation', 'plan')->where('is_simulated', false)->where('store_id', $storeId);
+
+        if ($actor instanceof Employee) {
+            $tasks->where('created_by_employee_id', $actor->id);
+        } else {
+            $tasks->where('created_by_customer_id', $actor->id);
+        }
+
+        $task = $tasks->first();
+
+        if ($task !== null) {
+            Gate::forUser($actor)->authorize('view', $task);
+        }
+
+        return $task;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function present(AiTask $task): array
+    {
+        return [
+            'task_id' => $task->id,
+            'status' => $task->status,
+            'is_simulated' => false,
+            'result' => $task->status === 'succeeded' ? $task->result : null,
+            'error_code' => $task->status === 'failed' ? $task->error_code : null,
+            'error_message' => $task->status === 'failed' ? $task->error_message : null,
+        ];
+    }
+}

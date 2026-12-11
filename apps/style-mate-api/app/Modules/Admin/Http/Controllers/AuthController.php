@@ -28,7 +28,7 @@ class AuthController extends Controller
         $field = isset($param['email']) ? 'email' : 'mobile';
         $manager = Manager::query()->where($field, $param[$field])->first();
 
-        if (! $manager || ! Hash::check($param['password'], $manager->password)) {
+        if (! $manager || $manager->status !== 'active' || ! Hash::check($param['password'], $manager->password)) {
             return [401, '账号或密码错误。'];
         }
 

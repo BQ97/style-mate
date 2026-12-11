@@ -1,0 +1,189 @@
+<?php
+
+use App\Models\AiTask;
+use App\Models\Employee;
+use App\Models\Garment;
+use App\Models\Outfit;
+use App\Models\OutfitItem;
+use App\Models\Store;
+use App\Models\StoreMembership;
+use App\Support\PrivateImageStore;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+
+uses(LazilyRefreshDatabase::class);
+
+test('an active store employee can create and list only their store garments', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    Garment::factory()->create(['category' => 'other', 'store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory()]);
+    Garment::factory()->create(['category' => 'other']);
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', ['category' => 'tops', 'source' => 'manual', 'color' => 'blue', 'store_id' => 999])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.store_id', $store->id);
+
+    $this->assertDatabaseHas('garments', [
+        'id' => $created->json('data.garment.id'),
+        'store_id' => $store->id,
+        'created_by_employee_id' => $employee->id,
+    ]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/wardrobe/items?category=tops')
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.id', $created->json('data.garment.id'));
+});
+
+test('an employee without active membership receives 403 for store wardrobe reads and writes', function () {
+    $employee = Employee::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'status' => 'removed']);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/wardrobe/items')
+        ->assertOk()
+        ->assertJsonPath('ret', 403);
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', ['category' => 'tops', 'source' => 'manual'])
+        ->assertOk()
+        ->assertJsonPath('ret', 403);
+
+    $this->assertDatabaseCount('garments', 0);
+});
+
+test('an employee receives 404 for a garment belonging to another store', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $otherGarment = Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory()]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/wardrobe/items/{$otherGarment->id}")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    $this->actingAs($employee, 'sanctum')
+        ->patchJson("/api/employee/wardrobe/items/{$otherGarment->id}", ['color' => 'red'])
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    expect($otherGarment->fresh()->color)->not->toBe('red');
+});
+
+test('an employee can read and update a garment in their current store without changing ownership', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/wardrobe/items/{$garment->id}")
+        ->assertOk()
+        ->assertJsonPath('data.garment.id', $garment->id);
+
+    $this->actingAs($employee, 'sanctum')
+        ->patchJson("/api/employee/wardrobe/items/{$garment->id}", [
+            'color' => 'blue',
+            'store_id' => 999,
+            'created_by_employee_id' => 999,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.garment.color', 'blue')
+        ->assertJsonPath('data.garment.store_id', $store->id);
+
+    $this->assertDatabaseHas('garments', [
+        'id' => $garment->id,
+        'store_id' => $store->id,
+        'created_by_employee_id' => $employee->id,
+        'color' => 'blue',
+    ]);
+});
+
+test('a store product can be filtered by sale state and price without listing other garments', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $product = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'source' => 'store_product', 'price' => 80, 'sale_status' => 'available']);
+    Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'source' => 'manual']);
+    Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory(), 'source' => 'store_product', 'price' => 80]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/products?min_price=70&max_price=90&sale_status=available')
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.id', $product->id);
+});
+
+test('an employee cannot assign another employee image to a store garment', function () {
+    Storage::fake('local');
+    $employee = Employee::factory()->create();
+    $otherEmployee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $otherEmployee->id, 'garment')['file_ref'];
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', ['category' => 'outerwear', 'source' => 'manual', 'image_ref' => $imageRef])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('garments', 0);
+});
+
+test('deleting a garment preserves the saved outfit item snapshot', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id]);
+    $outfit = Outfit::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'created_by_customer_id' => null]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['category' => 'tops', 'color' => 'blue']]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->deleteJson("/api/employee/wardrobe/items/{$garment->id}")
+        ->assertOk()
+        ->assertJsonPath('data.deleted', true);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/wardrobe/items/{$garment->id}")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    expect($garment->fresh()->trashed())->toBeTrue();
+    expect($outfit->items()->first()->item_snapshot)->toBe(['category' => 'tops', 'color' => 'blue']);
+});
+
+test('a successful recognition task can be confirmed only once by its employee', function () {
+    Storage::fake('local');
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $employee->id, 'garment')['file_ref'];
+    $task = AiTask::factory()->create([
+        'created_by_employee_id' => $employee->id,
+        'created_by_customer_id' => null,
+        'store_id' => $store->id,
+        'status' => 'succeeded',
+        'input' => ['image_ref' => $imageRef],
+        'result' => ['category' => 'outerwear'],
+    ]);
+    $body = ['category' => 'outerwear', 'source' => 'recognition', 'recognition_task_id' => $task->id, 'image_ref' => $imageRef];
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', $body)
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.recognition_task_id', $task->id);
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', $body)
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('garments', 1);
+});

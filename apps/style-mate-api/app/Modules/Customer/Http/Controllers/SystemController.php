@@ -3,22 +3,54 @@
 namespace App\Modules\Customer\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use App\Http\Requests\BasicRequest;
 use App\Http\Requests\Customer\UpdatePreferencesRequest;
 use App\Http\Requests\Customer\UpdateProfileRequest;
+use App\Http\Requests\Shared\DeletePrivateFileRequest;
+use App\Http\Requests\Shared\PreviewFileRequest;
 use App\Http\Requests\Shared\UploadFileRequest;
+use App\Models\Customer;
+use App\Models\CustomerStylePreference;
+use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\OutfitStore;
+use App\Support\PrivateImageStore;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 #[RouteGroup('customer')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'customer'])]
 class SystemController extends Controller
 {
+    #[Delete('system/files', name: 'customer.system.delete-file')]
+    public function deleteFile(DeletePrivateFileRequest $request, PrivateImageStore $images): array
+    {
+        return $images->deleteUpload($request->validated('file_ref'), $request->user());
+    }
+
+    #[Get('system/files/preview', name: 'customer.system.preview-file')]
+    public function previewFile(PreviewFileRequest $request, PrivateImageStore $images, OutfitStore $outfits): array|BinaryFileResponse
+    {
+        $fileRef = $request->validated('file_ref');
+
+        if (! $images->canRead($fileRef, $request->user(), null, $outfits)) {
+            return [404, '图片不存在。'];
+        }
+
+        $response = response()->file(Storage::disk('local')->path($fileRef), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-store');
+
+        return $response;
+    }
+
     /**
      * 上传消费者允许使用的文件，返回私有文件引用。
      *
@@ -26,7 +58,7 @@ class SystemController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{file_ref: string, mime_type: string, size: int}}
      */
     #[Post('system/files', name: 'customer.system.upload-file')]
-    public function uploadFile(UploadFileRequest $request): array
+    public function uploadFile(UploadFileRequest $request, PrivateImageStore $images): array
     {
         $file = $request->file('file');
 
@@ -34,29 +66,7 @@ class SystemController extends Controller
             return [422, '请选择要上传的图片。'];
         }
 
-        if (!$file->isValid()) {
-            return [501, '文件上传失败'];
-        }
-
-        $fileExtension = $file->extension();
-
-        if (!in_array($fileExtension, ['jpg', 'jpeg', 'png'])) {
-            return [501, '只能上传jpg,jpeg,png格式的文件'];
-        }
-
-        if ($file->getSize() >= 10240000) {
-            return [501, '大小不能超过10M'];
-        }
-
-        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()) . '.' . $fileExtension);
-
-        return [200, [
-            'mimeType' => $file->getMimeType(),
-            'size' => Storage::size($path),
-            'lastModified' => Storage::lastModified($path),
-            'visibility' => Storage::getVisibility($path),
-            'url' => $path,
-        ]];
+        return [200, $images->store($file, 'customers', $request->user()->id, $request->validated('purpose'))];
     }
 
     /**
@@ -68,10 +78,7 @@ class SystemController extends Controller
     #[Get('system/profile', name: 'customer.system.profile')]
     public function showProfile(BasicRequest $request): array
     {
-        $param = $request->validated();
-
-        // TODO: 根据 Sanctum 当前认证消费者读取个人资料。
-        return $this->notImplemented();
+        return [200, ['customer' => $request->user()->only(['id', 'name', 'nickname', 'mobile'])]];
     }
 
     /**
@@ -83,10 +90,11 @@ class SystemController extends Controller
     #[Patch('system/profile', name: 'customer.system.update-profile')]
     public function updateProfile(UpdateProfileRequest $request): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
+        $customer->fill($request->validated());
+        $customer->save();
 
-        // TODO: 校验可修改字段并更新当前消费者个人资料。
-        return $this->notImplemented();
+        return [200, ['customer' => $customer->only(['id', 'name', 'nickname'])]];
     }
 
     /**
@@ -98,10 +106,13 @@ class SystemController extends Controller
     #[Get('system/preferences', name: 'customer.system.preferences')]
     public function showPreferences(BasicRequest $request): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
 
-        // TODO: 查询当前消费者主动设置的可选穿搭偏好。
-        return $this->notImplemented();
+        if (! $customer instanceof Customer || $customer->status !== 'active') {
+            return [403, '顾客权限不足。'];
+        }
+
+        return [200, ['preferences' => $this->preferenceData($customer->stylePreference)]];
     }
 
     /**
@@ -113,9 +124,40 @@ class SystemController extends Controller
     #[Patch('system/preferences', name: 'customer.system.update-preferences')]
     public function updatePreferences(UpdatePreferencesRequest $request): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
 
-        // TODO: 校验并保存偏好，允许清空且不将偏好设为使用功能的前置条件。
-        return $this->notImplemented();
+        if (! $customer instanceof Customer || $customer->status !== 'active') {
+            return [403, '顾客权限不足。'];
+        }
+
+        $attributes = $request->validated();
+
+        foreach (['occasions', 'styles', 'preferred_colors', 'avoided_colors', 'seasons', 'size_preferences'] as $field) {
+            if (array_key_exists($field, $attributes) && $attributes[$field] === null) {
+                $attributes[$field] = [];
+            }
+        }
+
+        $preferences = $customer->stylePreference()->firstOrCreate([]);
+        $preferences->fill($attributes);
+        $preferences->save();
+
+        return [200, ['preferences' => $this->preferenceData($preferences->refresh())]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function preferenceData(?CustomerStylePreference $preferences): array
+    {
+        return [
+            'occasions' => $preferences?->occasions ?? [],
+            'styles' => $preferences?->styles ?? [],
+            'preferred_colors' => $preferences?->preferred_colors ?? [],
+            'avoided_colors' => $preferences?->avoided_colors ?? [],
+            'seasons' => $preferences?->seasons ?? [],
+            'budget_max' => $preferences?->budget_max,
+            'size_preferences' => $preferences?->size_preferences ?? [],
+        ];
     }
 }

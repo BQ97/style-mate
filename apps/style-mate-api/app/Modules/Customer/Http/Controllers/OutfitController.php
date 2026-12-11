@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\OutfitFeedbackRequest;
 use App\Http\Requests\Customer\OutfitGenerationRequest;
 use App\Http\Requests\Customer\OutfitIndexRequest;
+use App\Http\Requests\Customer\OutfitStoreRequest;
 use App\Http\Requests\Customer\OutfitUpdateRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
 use App\Routing\Attributes\Delete;
@@ -14,11 +15,27 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\OutfitPlanIssuer;
+use App\Support\OutfitStore;
+use App\Support\VisualTaskIssuer;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('customer')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'customer'])]
 class OutfitController extends Controller
 {
+    /**
+     * Persist a selected personal outfit as an editable draft.
+     *
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    #[Post('outfits', name: 'customer.outfit.store')]
+    public function store(OutfitStoreRequest $request, OutfitStore $outfits): array
+    {
+        return $outfits->create($request->user(), null, $request->validated());
+    }
+
     /**
      * 创建个人搭配方案生成任务。
      *
@@ -26,12 +43,9 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('outfit-generations', name: 'customer.outfit.generate')]
-    public function generate(OutfitGenerationRequest $request): array
+    public function generate(OutfitGenerationRequest $request, OutfitPlanIssuer $plans): array
     {
-        $param = $request->validated();
-
-        // TODO: 校验场景、偏好及候选衣物归属，异步生成实际衣物编号组成的方案。
-        return $this->notImplemented();
+        return $plans->issue($request->user(), null, $request->validated());
     }
 
     /**
@@ -42,12 +56,11 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('outfit-generations/{taskId}', name: 'customer.outfit.generation')]
-    public function showGeneration(int $taskId, RouteParametersRequest $request): array
+    public function showGeneration(int $taskId, RouteParametersRequest $request, OutfitPlanIssuer $plans): array
     {
-        $param = $request->validated();
+        $task = $plans->find($taskId, $request->user(), null);
 
-        // TODO: 校验任务创建者后返回状态和经过衣物归属校验的方案。
-        return $this->notImplemented();
+        return $task === null ? [404, '搭配任务不存在。'] : [200, $plans->present($task)];
     }
 
     /**
@@ -56,12 +69,9 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string}}
      */
     #[Post('outfits/{outfitId}/mannequin-renders', name: 'customer.outfit.render')]
-    public function render(int $outfitId, RouteParametersRequest $request): array
+    public function render(int $outfitId, RouteParametersRequest $request, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
-
-        // TODO: 校验本人方案及衣物图片，异步生成假人展示图并关联方案。
-        return $this->notImplemented();
+        return $visuals->render($request->user(), null, $outfitId);
     }
 
     /**
@@ -70,27 +80,23 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('outfit-renders/{taskId}', name: 'customer.outfit.render-status')]
-    public function showRender(int $taskId, RouteParametersRequest $request): array
+    public function showRender(int $taskId, RouteParametersRequest $request, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $task = $visuals->find($taskId, $request->user(), null, 'mannequin_render');
 
-        // TODO: 限制任务创建者及 input.operation=mannequin_render。
-        return $this->notImplemented();
+        return $task === null ? [404, '展示图任务不存在。'] : [200, $visuals->present($task)];
     }
 
     /**
      * 查询当前消费者保存的搭配方案。
      *
      * @param  OutfitIndexRequest  $request  分页、状态和收藏筛选参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('outfits', name: 'customer.outfit.index')]
-    public function index(OutfitIndexRequest $request): array
+    public function index(OutfitIndexRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
-
-        // TODO: 仅分页查询当前消费者拥有的方案。
-        return $this->notImplemented();
+        return [200, $outfits->page($outfits->visible($request->user(), null), $request->validated())];
     }
 
     /**
@@ -101,12 +107,15 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit: array<string, mixed>, items: list<array<string, mixed>>}}
      */
     #[Get('outfits/{outfitId}', name: 'customer.outfit.show')]
-    public function show(int $outfitId, RouteParametersRequest $request): array
+    public function show(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $outfit = $outfits->visible($request->user(), null)->find($outfitId);
 
-        // TODO: 校验方案属于当前消费者后返回方案和单品快照。
-        return $this->notImplemented();
+        if ($outfit !== null) {
+            Gate::authorize('view', $outfit);
+        }
+
+        return $outfit === null ? [404, '方案不存在。'] : [200, $outfits->present($outfit)];
     }
 
     /**
@@ -117,12 +126,24 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit: array<string, mixed>}}
      */
     #[Patch('outfits/{outfitId}', name: 'customer.outfit.update')]
-    public function update(int $outfitId, OutfitUpdateRequest $request): array
+    public function update(int $outfitId, OutfitUpdateRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $customer = $request->user();
+        $outfit = $outfits->visible($customer, null)->find($outfitId);
 
-        // TODO: 校验方案归属和可修改状态后更新消费者个人副本。
-        return $this->notImplemented();
+        return $outfit === null ? [404, '方案不存在。'] : $outfits->update($outfit, $customer, null, $request->validated());
+    }
+
+    #[Post('outfits/{outfitId}/save', name: 'customer.outfit.save')]
+    public function save(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
+    {
+        $outfit = $outfits->visible($request->user(), null)->find($outfitId);
+
+        if ($outfit !== null) {
+            Gate::authorize('save', $outfit);
+        }
+
+        return $outfit === null ? [404, '方案不存在。'] : $outfits->saveCustomer($outfit);
     }
 
     /**
@@ -133,12 +154,19 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, deleted: bool}}
      */
     #[Delete('outfits/{outfitId}', name: 'customer.outfit.destroy')]
-    public function destroy(int $outfitId, RouteParametersRequest $request): array
+    public function destroy(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $outfit = $outfits->visible($request->user(), null)->find($outfitId);
 
-        // TODO: 校验方案归属并按规则删除个人方案。
-        return $this->notImplemented();
+        if ($outfit === null) {
+            return [404, '方案不存在。'];
+        }
+
+        Gate::authorize('delete', $outfit);
+
+        $outfit->delete();
+
+        return [200, ['outfit_id' => $outfit->id, 'deleted' => true]];
     }
 
     /**

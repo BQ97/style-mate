@@ -14,9 +14,15 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\CurrentStore;
+use App\Support\OutfitPlanIssuer;
+use App\Support\OutfitStore;
+use App\Support\VisualTaskIssuer;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('employee')]
-#[Middleware('auth:sanctum')]
+#[Middleware(['auth:sanctum', 'employee'])]
 class OutfitController extends Controller
 {
     /**
@@ -26,12 +32,16 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}
      */
     #[Post('outfit-generations', name: 'employee.outfit.generate')]
-    public function generate(OutfitGenerationRequest $request): array
+    public function generate(OutfitGenerationRequest $request, CurrentStore $currentStore, OutfitPlanIssuer $plans): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验场景、偏好及候选衣物归属，异步生成实际衣物编号组成的方案。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        return $plans->issue($employee, $storeId, $request->validated());
     }
 
     /**
@@ -42,12 +52,18 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('outfit-generations/{taskId}', name: 'employee.outfit.generation')]
-    public function showGeneration(int $taskId, RouteParametersRequest $request): array
+    public function showGeneration(int $taskId, RouteParametersRequest $request, CurrentStore $currentStore, OutfitPlanIssuer $plans): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验任务创建者后返回状态和经过衣物归属校验的方案。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $task = $plans->find($taskId, $employee, $storeId);
+
+        return $task === null ? [404, '搭配任务不存在。'] : [200, $plans->present($task)];
     }
 
     /**
@@ -56,12 +72,12 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string}}
      */
     #[Post('outfits/{outfitId}/mannequin-renders', name: 'employee.outfit.render')]
-    public function render(int $outfitId, RouteParametersRequest $request): array
+    public function render(int $outfitId, RouteParametersRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 校验方案归属及衣物图片，异步生成假人展示图并关联方案。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : $visuals->render($request->user(), $storeId, $outfitId);
     }
 
     /**
@@ -70,27 +86,33 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}
      */
     #[Get('outfit-renders/{taskId}', name: 'employee.outfit.render-status')]
-    public function showRender(int $taskId, RouteParametersRequest $request): array
+    public function showRender(int $taskId, RouteParametersRequest $request, CurrentStore $currentStore, VisualTaskIssuer $visuals): array
     {
-        $param = $request->validated();
+        $storeId = $currentStore->id($request->user());
 
-        // TODO: 限制任务创建者、门店及 input.operation=mannequin_render。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $task = $visuals->find($taskId, $request->user(), $storeId, 'mannequin_render');
+
+        return $task === null ? [404, '展示图任务不存在。'] : [200, $visuals->present($task)];
     }
 
     /**
      * 查询当前员工可访问的搭配方案。
      *
      * @param  PaginatedRequest  $request  分页查询参数。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{data: list<array<string, mixed>>, pagination: array{current_page: int, per_page: int, total: int, last_page: int}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('outfits', name: 'employee.outfit.index')]
-    public function index(PaginatedRequest $request): array
+    public function index(PaginatedRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 按当前门店和员工权限分页查询搭配方案。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : [200, $outfits->page($outfits->visible($employee, $storeId), $request->validated())];
     }
 
     /**
@@ -100,12 +122,13 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit: array<string, mixed>}}
      */
     #[Post('outfits', name: 'employee.outfit.store')]
-    public function store(OutfitStoreRequest $request): array
+    public function store(OutfitStoreRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验单品归属和方案字段，创建草稿但不创建服务记录。
-        return $this->notImplemented();
+        return $storeId === null ? [403, '当前没有可用门店。']
+            : $outfits->create($employee, $storeId, $request->validated());
     }
 
     /**
@@ -116,12 +139,22 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit: array<string, mixed>, items: list<array<string, mixed>>}}
      */
     #[Get('outfits/{outfitId}', name: 'employee.outfit.show')]
-    public function show(int $outfitId, RouteParametersRequest $request): array
+    public function show(int $outfitId, RouteParametersRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验方案归属及门店权限后返回方案和单品快照。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $outfit = $outfits->visible($employee, $storeId)->find($outfitId);
+
+        if ($outfit !== null) {
+            Gate::authorize('view', $outfit);
+        }
+
+        return $outfit === null ? [404, '方案不存在。'] : [200, $outfits->present($outfit)];
     }
 
     /**
@@ -132,12 +165,18 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit: array<string, mixed>}}
      */
     #[Patch('outfits/{outfitId}', name: 'employee.outfit.update')]
-    public function update(int $outfitId, OutfitUpdateRequest $request): array
+    public function update(int $outfitId, OutfitUpdateRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 校验方案仍为草稿、单品归属和当前员工权限后更新。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $outfit = $outfits->visible($employee, $storeId)->find($outfitId);
+
+        return $outfit === null ? [404, '方案不存在。'] : $outfits->update($outfit, $employee, $storeId, $request->validated());
     }
 
     /**
@@ -148,11 +187,17 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, status: 'saved'}}
      */
     #[Post('outfits/{outfitId}/save', name: 'employee.outfit.save')]
-    public function save(int $outfitId, SaveOutfitRequest $request): array
+    public function save(int $outfitId, SaveOutfitRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
-        // TODO: 幂等地保存方案，并在事务中首次创建服务记录和关联关系。
-        return $this->notImplemented();
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $outfit = $outfits->visible($employee, $storeId)->find($outfitId);
+
+        return $outfit === null ? [404, '方案不存在。'] : $outfits->save($outfit, $employee, $request->validated());
     }
 }

@@ -5,26 +5,31 @@ namespace App\Models;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\AiTask> $aiTasks
+ * @property-read Collection<int, AiTask> $aiTasks
  * @property-read int|null $ai_tasks_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Garment> $garments
+ * @property-read Collection<int, Garment> $garments
  * @property-read int|null $garments_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Outfit> $outfits
+ * @property-read Collection<int, Outfit> $outfits
  * @property-read int|null $outfits_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceClaim> $serviceClaims
+ * @property-read Collection<int, ServiceClaim> $serviceClaims
  * @property-read int|null $service_claims_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \Laravel\Sanctum\PersonalAccessToken> $tokens
+ * @property-read Collection<int, PersonalAccessToken> $tokens
  * @property-read int|null $tokens_count
+ *
  * @method static \Database\Factories\CustomerFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer query()
+ *
  * @mixin \Eloquent
  */
 #[Fillable([
@@ -95,5 +100,15 @@ class Customer extends Authenticatable
     public function outfits(): HasMany
     {
         return $this->hasMany(Outfit::class);
+    }
+
+    /**
+     * Get this customer's optional styling preferences.
+     *
+     * @return HasOne<CustomerStylePreference, $this>
+     */
+    public function stylePreference(): HasOne
+    {
+        return $this->hasOne(CustomerStylePreference::class);
     }
 }

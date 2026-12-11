@@ -2,6 +2,8 @@
 
 use App\Http\Middleware\ApiResponseMiddleware;
 use App\Http\Middleware\EnsureAdministrator;
+use App\Http\Middleware\EnsureCustomer;
+use App\Http\Middleware\EnsureEmployee;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -30,6 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,
             'admin' => EnsureAdministrator::class,
+            'customer' => EnsureCustomer::class,
+            'employee' => EnsureEmployee::class,
         ]);
         $middleware->redirectGuestsTo(fn (Request $request): ?string => $request->is('api/*') ? null : route('login'));
     })

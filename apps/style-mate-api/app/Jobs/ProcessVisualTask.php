@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\AiTask;
+use App\Models\Employee;
+use App\Models\Outfit;
+use App\Support\CurrentStore;
+use App\Support\PrivateImageStore;
+use App\Support\VisualImageGenerator;
+use App\Support\VisualTaskIssuer;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Throwable;
+
+class ProcessVisualTask implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    public int $timeout = 60;
+
+    public bool $failOnTimeout = true;
+
+    /**
+     * Create a queued image task processor.
+     */
+    public function __construct(public int $taskId) {}
+
+    /**
+     * @return list<int>
+     */
+    public function backoff(): array
+    {
+        return [5, 30];
+    }
+
+    public function handle(VisualTaskIssuer $issuer, PrivateImageStore $images, CurrentStore $currentStore, VisualImageGenerator $generator): void
+    {
+        $task = AiTask::query()->find($this->taskId);
+        $operation = $task?->input['operation'] ?? null;
+
+        if ($task === null || ! in_array($operation, ['mannequin_render', 'try_on'], true)
+            || in_array($task->status, ['succeeded', 'failed'], true)) {
+            return;
+        }
+
+        $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
+        $configKey = $operation === 'mannequin_render' ? 'mannequin' : 'try_on';
+
+        $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
+        $ownerType = $task->created_by_employee_id === null ? 'customers' : 'employees';
+
+        if ($actor === null || $actor->status !== 'active'
+            || ($task->created_by_employee_id !== null && $currentStore->id($actor) !== $task->store_id)) {
+            $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
+
+            return;
+        }
+
+        $refs = $task->input['image_refs'] ?? [];
+
+        if (! is_array($refs) || $refs === [] || collect($refs)->contains(fn ($ref): bool => ! is_string($ref) || ! Storage::disk('local')->exists($ref))) {
+            $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
+
+            return;
+        }
+
+        if ($operation === 'try_on' && (! $images->belongsTo($task->input['person_image_ref'] ?? '', $ownerType, $actor->id, 'try_on')
+            || ! $issuer->sourcesAvailable($task, $actor))) {
+            $this->failTask($task, 'source_unavailable', '本人照片已失效。');
+
+            return;
+        }
+
+        $outfit = $operation === 'mannequin_render' ? Outfit::query()->find($task->outfit_id) : null;
+
+        if ($operation === 'mannequin_render' && ($outfit === null || $issuer->fingerprint($outfit) !== ($task->input['fingerprint'] ?? null))) {
+            $this->failTask($task, 'stale_outfit', '方案单品已变化，请重新生成展示图。');
+
+            return;
+        }
+
+        $response = $operation === 'mannequin_render'
+            ? $generator->generateMannequin($refs)
+            : $generator->generateTryOn($task->input['person_image_ref'], $refs);
+        $extension = match ($response->firstImage()->mime()) {
+            'image/jpeg' => 'jpg', 'image/webp' => 'webp', default => 'png',
+        };
+        $imageRef = $response->storeAs("generated/{$configKey}/{$task->id}", Str::uuid().'.'.$extension, disk: 'local');
+
+        if (! is_string($imageRef)) {
+            $this->failTask($task, 'storage_error', '生成图片无法保存，请重试。');
+
+            return;
+        }
+
+        $committed = DB::transaction(function () use ($task, $operation, $issuer, $imageRef, $actor, $images, $ownerType, $currentStore): bool {
+            $current = AiTask::query()->whereKey($task->id)->lockForUpdate()->first();
+
+            if ($current === null || $current->trashed() || $current->status === 'failed') {
+                return false;
+            }
+
+            $activeActor = $actor->fresh();
+
+            if ($activeActor === null || $activeActor->status !== 'active'
+                || ($activeActor instanceof Employee && $currentStore->id($activeActor) !== $current->store_id)) {
+                $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
+
+                return false;
+            }
+
+            if ($operation === 'try_on' && (! $issuer->sourcesAvailable($current, $activeActor)
+                || ! $images->belongsTo($current->input['person_image_ref'] ?? '', $ownerType, $activeActor->id, 'try_on'))) {
+                $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
+
+                return false;
+            }
+
+            if ($operation === 'mannequin_render') {
+                $outfit = Outfit::query()->whereKey($current->outfit_id)->lockForUpdate()->first();
+
+                if ($outfit === null || $issuer->fingerprint($outfit) !== ($current->input['fingerprint'] ?? null)) {
+                    $this->failTask($current, 'stale_outfit', '方案单品已变化，请重新生成展示图。');
+
+                    return false;
+                }
+
+                $outfit->mannequin_image_ref = $imageRef;
+                $outfit->save();
+            }
+
+            $current->update(['status' => 'succeeded', 'result' => ['image_ref' => $imageRef]]);
+
+            return true;
+        });
+
+        if (! $committed) {
+            Storage::disk('local')->delete($imageRef);
+        }
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        AiTask::query()->whereKey($this->taskId)->whereNotIn('status', ['succeeded', 'failed'])->update([
+            'status' => 'failed', 'error_code' => 'provider_error',
+            'error_message' => '图片生成服务暂时不可用，请稍后重试。',
+        ]);
+    }
+
+    private function failTask(AiTask $task, string $code, string $message): void
+    {
+        $task->update(['status' => 'failed', 'error_code' => $code, 'error_message' => $message]);
+    }
+}
