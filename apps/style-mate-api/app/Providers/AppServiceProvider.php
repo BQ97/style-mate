@@ -26,6 +26,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (config('database.default') === 'pgsql') {
+            putenv('PGGSSENCMODE=disable');
+        }
+
         Validator::extend('mobile', function (string $_attribute, mixed $value): bool {
             return is_string($value) && preg_match('/^1[3-9]\d{9}$/', $value) === 1;
         }, '手机号格式错误');
