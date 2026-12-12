@@ -45,15 +45,17 @@ class VisualTaskIssuer
 
         $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
 
-        if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn ($ref): bool => ! is_string($ref) || ! Storage::disk('local')->exists($ref))) {
+        if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))) {
             return [422, '方案衣物缺少可用原图。'];
         }
 
         $fingerprint = $this->fingerprint($outfit);
 
         return $this->queue($actor, $storeId, 'outfit', [
-            'operation' => 'mannequin_render', 'outfit_id' => $outfit->id,
-            'image_refs' => $refs, 'fingerprint' => $fingerprint,
+            'operation' => 'mannequin_render',
+            'outfit_id' => $outfit->id,
+            'image_refs' => $refs,
+            'fingerprint' => $fingerprint,
         ], $outfit->id);
     }
 
@@ -108,17 +110,21 @@ class VisualTaskIssuer
                 return [422, '衣物不属于当前有权衣橱。'];
             }
 
-            $refs = array_map(fn (int $id): ?string => $garments[$id]->image_ref, $garmentIds);
+            $refs = array_map(fn(int $id): ?string => $garments[$id]->image_ref, $garmentIds);
         }
 
-        if ($refs === [] || count($refs) > 4 || in_array(null, $refs, true)
-            || collect($refs)->contains(fn ($ref): bool => ! is_string($ref) || ! Storage::disk('local')->exists($ref))) {
+        if (
+            $refs === [] || count($refs) > 4 || in_array(null, $refs, true)
+            || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))
+        ) {
             return [422, '试穿需要 1 到 4 件带原图的衣物。'];
         }
 
         return $this->queue($actor, $storeId, 'try_on', [
-            'operation' => 'try_on', 'person_image_ref' => $input['person_image_ref'],
-            'image_refs' => $refs, 'outfit_id' => $outfitId,
+            'operation' => 'try_on',
+            'person_image_ref' => $input['person_image_ref'],
+            'image_refs' => $refs,
+            'outfit_id' => $outfitId,
             'garment_ids' => $input['garment_ids'] ?? null,
         ], $outfitId);
     }
@@ -142,8 +148,7 @@ class VisualTaskIssuer
     {
         return $this->owned($actor, $storeId, 'try_on')->with('outfit:id,title,status')
             ->orderByDesc('id')->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
-            ->through(fn (AiTask $task): array => $this->present($task));
-
+            ->through(fn(AiTask $task): array => $this->present($task));
     }
 
     /**
@@ -152,7 +157,9 @@ class VisualTaskIssuer
     public function present(AiTask $task): array
     {
         return [
-            'task_id' => $task->id, 'status' => $task->status, 'is_simulated' => false,
+            'task_id' => $task->id,
+            'status' => $task->status,
+            'is_simulated' => false,
             'outfit_id' => $task->outfit_id,
             'outfit' => $task->outfit?->only(['id', 'title', 'status']),
             'result' => $task->status === 'succeeded' ? $task->result : null,
@@ -177,11 +184,11 @@ class VisualTaskIssuer
         });
 
         if (is_string($imageRef)) {
-            Storage::disk('local')->delete($imageRef);
+            Storage::delete($imageRef);
         }
 
         if ($deletePerson) {
-            Storage::disk('local')->delete($personRef);
+            Storage::delete($personRef);
         }
 
         return [200, ['task_id' => $task->id, 'deleted' => true]];
@@ -189,8 +196,10 @@ class VisualTaskIssuer
 
     public function fingerprint(Outfit $outfit): string
     {
-        return hash('sha256', json_encode($outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
-            $item->garment_id, $item->position, $item->item_snapshot,
+        return hash('sha256', json_encode($outfit->items()->orderBy('position')->get()->map(fn($item): array => [
+            $item->garment_id,
+            $item->position,
+            $item->item_snapshot,
         ])->all(), JSON_THROW_ON_ERROR));
     }
 
@@ -238,7 +247,7 @@ class VisualTaskIssuer
         $available = $query->pluck('image_ref', 'id');
 
         return $available->count() === count($garmentIds)
-            && array_map(fn (int $id): ?string => $available->get($id), $garmentIds) === $refs;
+            && array_map(fn(int $id): ?string => $available->get($id), $garmentIds) === $refs;
     }
 
     /**
@@ -264,7 +273,7 @@ class VisualTaskIssuer
         [$task, $created] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $query = $this->owned($actor, $storeId, $input['operation'])->whereIn('status', ['pending', 'processing']);
-            $existing = $query->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $input);
+            $existing = $query->latest('id')->limit(20)->get()->first(fn(AiTask $task): bool => $task->input === $input);
 
             if ($existing !== null) {
                 return [$existing, false];
@@ -273,8 +282,12 @@ class VisualTaskIssuer
             $task = AiTask::query()->create([
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
-                'store_id' => $storeId, 'outfit_id' => $outfitId,
-                'task_type' => $type, 'status' => 'pending', 'is_simulated' => false, 'input' => $input,
+                'store_id' => $storeId,
+                'outfit_id' => $outfitId,
+                'task_type' => $type,
+                'status' => 'pending',
+                'is_simulated' => false,
+                'input' => $input,
             ]);
 
             return [$task, true];

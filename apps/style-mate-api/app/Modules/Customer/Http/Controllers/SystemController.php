@@ -42,7 +42,7 @@ class SystemController extends Controller
             return [404, '图片不存在。'];
         }
 
-        $response = response()->file(Storage::disk('local')->path($fileRef), [
+        $response = response()->file(Storage::path($fileRef), [
             'X-Content-Type-Options' => 'nosniff',
         ]);
         $response->setPrivate();

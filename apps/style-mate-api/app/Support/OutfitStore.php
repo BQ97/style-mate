@@ -87,11 +87,15 @@ class OutfitStore
             $outfit->fill(Arr::only($input, ['title', 'description', 'conditions']));
 
             if ($items !== null) {
-                $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
-                    $item->garment_id, $item->position, $item->item_snapshot,
+                $previous = $outfit->items()->orderBy('position')->get()->map(fn($item): array => [
+                    $item->garment_id,
+                    $item->position,
+                    $item->item_snapshot,
                 ])->all();
-                $current = collect($items)->map(fn (array $item): array => [
-                    $item['garment_id'], $item['position'], $item['item_snapshot'],
+                $current = collect($items)->map(fn(array $item): array => [
+                    $item['garment_id'],
+                    $item['position'],
+                    $item['item_snapshot'],
                 ])->all();
 
                 if ($previous !== $current) {
@@ -107,7 +111,7 @@ class OutfitStore
         });
 
         if (is_string($staleMannequinRef)) {
-            Storage::disk('local')->delete($staleMannequinRef);
+            Storage::delete($staleMannequinRef);
         }
 
         return [200, $this->present($outfit->refresh())];
@@ -166,8 +170,7 @@ class OutfitStore
 
         return $query->with('items')->orderByDesc('id')
             ->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
-            ->through(fn (Outfit $outfit): array => $this->present($outfit)['outfit']);
-
+            ->through(fn(Outfit $outfit): array => $this->present($outfit)['outfit']);
     }
 
     /**
@@ -179,10 +182,19 @@ class OutfitStore
 
         return [
             'outfit' => $outfit->only([
-                'id', 'store_id', 'customer_id', 'status', 'title', 'description',
-                'conditions', 'service_id', 'mannequin_image_ref', 'created_at', 'updated_at',
+                'id',
+                'store_id',
+                'customer_id',
+                'status',
+                'title',
+                'description',
+                'conditions',
+                'service_id',
+                'mannequin_image_ref',
+                'created_at',
+                'updated_at',
             ]),
-            'items' => $outfit->items->map(fn ($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
+            'items' => $outfit->items->map(fn($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
         ];
     }
 
@@ -195,8 +207,10 @@ class OutfitStore
         $ids = array_column($items, 'garment_id');
         $positions = array_column($items, 'position');
 
-        if (in_array(null, $ids, true) || count(array_unique($ids)) !== count($items)
-            || count(array_unique($positions)) !== count($items)) {
+        if (
+            in_array(null, $ids, true) || count(array_unique($ids)) !== count($items)
+            || count(array_unique($positions)) !== count($items)
+        ) {
             return null;
         }
 
@@ -221,7 +235,7 @@ class OutfitStore
             return null;
         }
 
-        usort($items, fn (array $left, array $right): int => $left['position'] <=> $right['position']);
+        usort($items, fn(array $left, array $right): int => $left['position'] <=> $right['position']);
 
         return array_map(function (array $item) use ($garments): array {
             $garment = $garments[$item['garment_id']];
@@ -230,8 +244,20 @@ class OutfitStore
                 'garment_id' => $garment->id,
                 'position' => $item['position'],
                 'item_snapshot' => $garment->only([
-                    'id', 'image_ref', 'category', 'subcategory', 'color', 'secondary_color',
-                    'pattern', 'seasons', 'occasions', 'source', 'size', 'brand', 'price', 'sale_status',
+                    'id',
+                    'image_ref',
+                    'category',
+                    'subcategory',
+                    'color',
+                    'secondary_color',
+                    'pattern',
+                    'seasons',
+                    'occasions',
+                    'source',
+                    'size',
+                    'brand',
+                    'price',
+                    'sale_status',
                 ]),
             ];
         }, $items);

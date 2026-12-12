@@ -44,8 +44,10 @@ class ProcessVisualTask implements ShouldQueue
         $task = AiTask::query()->find($this->taskId);
         $operation = $task?->input['operation'] ?? null;
 
-        if ($task === null || ! in_array($operation, ['mannequin_render', 'try_on'], true)
-            || in_array($task->status, ['succeeded', 'failed'], true)) {
+        if (
+            $task === null || ! in_array($operation, ['mannequin_render', 'try_on'], true)
+            || in_array($task->status, ['succeeded', 'failed'], true)
+        ) {
             return;
         }
 
@@ -55,8 +57,10 @@ class ProcessVisualTask implements ShouldQueue
         $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
         $ownerType = $task->created_by_employee_id === null ? 'customers' : 'employees';
 
-        if ($actor === null || $actor->status !== 'active'
-            || ($task->created_by_employee_id !== null && $currentStore->id($actor) !== $task->store_id)) {
+        if (
+            $actor === null || $actor->status !== 'active'
+            || ($task->created_by_employee_id !== null && $currentStore->id($actor) !== $task->store_id)
+        ) {
             $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
 
             return;
@@ -64,7 +68,7 @@ class ProcessVisualTask implements ShouldQueue
 
         $refs = $task->input['image_refs'] ?? [];
 
-        if (! is_array($refs) || $refs === [] || collect($refs)->contains(fn ($ref): bool => ! is_string($ref) || ! Storage::disk('local')->exists($ref))) {
+        if (! is_array($refs) || $refs === [] || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))) {
             $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
 
             return;
@@ -89,11 +93,13 @@ class ProcessVisualTask implements ShouldQueue
             ? VisualImageGenerator::generateMannequin($refs)
             : VisualImageGenerator::generateTryOn($task->input['person_image_ref'], $refs);
         $extension = match ($response->firstImage()->mime()) {
-            'image/jpeg' => 'jpg', 'image/webp' => 'webp', default => 'png',
+            'image/jpeg' => 'jpg',
+            'image/webp' => 'webp',
+            default => 'png',
         };
-        $imageRef = "generated/{$configKey}/{$task->id}/".Str::uuid().'.'.$extension;
+        $imageRef = "generated/{$configKey}/{$task->id}/" . Str::uuid() . '.' . $extension;
 
-        if (! Storage::disk('local')->put($imageRef, (string) $response)) {
+        if (! Storage::put($imageRef, (string) $response)) {
             $this->failTask($task, 'storage_error', '生成图片无法保存，请重试。');
 
             return;
@@ -108,8 +114,10 @@ class ProcessVisualTask implements ShouldQueue
 
             $activeActor = $actor->fresh();
 
-            if ($activeActor === null || $activeActor->status !== 'active'
-                || ($activeActor instanceof Employee && $currentStore->id($activeActor) !== $current->store_id)) {
+            if (
+                $activeActor === null || $activeActor->status !== 'active'
+                || ($activeActor instanceof Employee && $currentStore->id($activeActor) !== $current->store_id)
+            ) {
                 $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
 
                 return false;
@@ -141,14 +149,15 @@ class ProcessVisualTask implements ShouldQueue
         });
 
         if (! $committed) {
-            Storage::disk('local')->delete($imageRef);
+            Storage::delete($imageRef);
         }
     }
 
     public function failed(?Throwable $exception): void
     {
         AiTask::query()->whereKey($this->taskId)->whereNotIn('status', ['succeeded', 'failed'])->update([
-            'status' => 'failed', 'error_code' => 'provider_error',
+            'status' => 'failed',
+            'error_code' => 'provider_error',
             'error_message' => '图片生成服务暂时不可用，请稍后重试。',
         ]);
     }

@@ -23,7 +23,7 @@ class PrivateImageStore
     public function store(UploadedFile $file, string $ownerType, int $ownerId, string $purpose): array
     {
         $directory = "{$ownerType}/{$ownerId}/{$purpose}";
-        $path = $file->storeAs($directory, Str::uuid().'.'.$file->extension(), 'local');
+        $path = $file->storeAs($directory, Str::uuid() . '.' . $file->extension());
 
         if ($path === false) {
             throw new RuntimeException('无法保存私有图片。');
@@ -40,14 +40,16 @@ class PrivateImageStore
     {
         $prefix = "{$ownerType}/{$ownerId}/{$purpose}/";
 
-        return preg_match('~^'.preg_quote($prefix, '~').'[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$~', $fileRef) === 1
-            && Storage::disk('local')->exists($fileRef);
+        return preg_match('~^' . preg_quote($prefix, '~') . '[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$~', $fileRef) === 1
+            && Storage::exists($fileRef);
     }
 
     public function canRead(string $fileRef, Employee|Customer $actor, ?int $storeId, OutfitStore $outfits): bool
     {
-        if (! preg_match('~^(?:employees|customers)/[1-9][0-9]*/(?:avatar|garment|try_on)/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$|^generated/(?:mannequin|try_on)/[1-9][0-9]*/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$~', $fileRef)
-            || ! Storage::disk('local')->exists($fileRef)) {
+        if (
+            ! preg_match('~^(?:employees|customers)/[1-9][0-9]*/(?:avatar|garment|try_on)/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$|^generated/(?:mannequin|try_on)/[1-9][0-9]*/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp)$~', $fileRef)
+            || ! Storage::exists($fileRef)
+        ) {
             return false;
         }
 
@@ -59,8 +61,10 @@ class PrivateImageStore
             }
         }
 
-        if ($this->belongsTo($fileRef, $ownerType, $actor->id, 'garment')
-            && ! Garment::withTrashed()->where('image_ref', $fileRef)->exists()) {
+        if (
+            $this->belongsTo($fileRef, $ownerType, $actor->id, 'garment')
+            && ! Garment::withTrashed()->where('image_ref', $fileRef)->exists()
+        ) {
             return true;
         }
 
@@ -96,7 +100,7 @@ class PrivateImageStore
         }
 
         return $outfits->visible($actor, $storeId)
-            ->whereHas('items', fn (Builder $query): Builder => $query->where('item_snapshot->image_ref', $fileRef))
+            ->whereHas('items', fn(Builder $query): Builder => $query->where('item_snapshot->image_ref', $fileRef))
             ->exists();
     }
 
@@ -108,25 +112,25 @@ class PrivateImageStore
         $ownerType = $actor instanceof Employee ? 'employees' : 'customers';
 
         if (! collect(['avatar', 'garment', 'try_on'])->contains(
-            fn (string $purpose): bool => $this->belongsTo($fileRef, $ownerType, $actor->id, $purpose),
+            fn(string $purpose): bool => $this->belongsTo($fileRef, $ownerType, $actor->id, $purpose),
         )) {
             return [404, '图片不存在。'];
         }
 
         $inUse = Garment::query()->where('image_ref', $fileRef)->exists()
-            || Outfit::query()->whereHas('items', fn (Builder $query): Builder => $query->where('item_snapshot->image_ref', $fileRef))->exists()
+            || Outfit::query()->whereHas('items', fn(Builder $query): Builder => $query->where('item_snapshot->image_ref', $fileRef))->exists()
             || AiTask::query()->whereIn('status', ['pending', 'processing'])
-                ->where(function (Builder $query) use ($fileRef): void {
-                    $query->where('input->image_ref', $fileRef)
-                        ->orWhere('input->person_image_ref', $fileRef)
-                        ->orWhereJsonContains('input->image_refs', $fileRef);
-                })->exists();
+            ->where(function (Builder $query) use ($fileRef): void {
+                $query->where('input->image_ref', $fileRef)
+                    ->orWhere('input->person_image_ref', $fileRef)
+                    ->orWhereJsonContains('input->image_refs', $fileRef);
+            })->exists();
 
         if ($inUse) {
             return [409, '图片仍被衣物、方案或运行中任务使用。'];
         }
 
-        Storage::disk('local')->delete($fileRef);
+        Storage::delete($fileRef);
 
         return [200, ['file_ref' => $fileRef, 'deleted' => true]];
     }

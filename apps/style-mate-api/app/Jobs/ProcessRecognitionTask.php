@@ -50,9 +50,11 @@ class ProcessRecognitionTask implements ShouldQueue
         $owner = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
         $imageRef = $task->input['image_ref'] ?? null;
 
-        if ($owner === null || $owner->status !== 'active' || ! is_string($imageRef)
+        if (
+            $owner === null || $owner->status !== 'active' || ! is_string($imageRef)
             || ! $images->belongsTo($imageRef, $ownerType, $owner->id, 'garment')
-            || ($task->created_by_employee_id !== null && $currentStore->id($owner) !== $task->store_id)) {
+            || ($task->created_by_employee_id !== null && $currentStore->id($owner) !== $task->store_id)
+        ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);
 
             return;
@@ -60,7 +62,7 @@ class ProcessRecognitionTask implements ShouldQueue
 
         $response = (new RecognitionAgent)->prompt(
             'Identify the garment in this single image and provide editable attribute candidates.',
-            attachments: [ImageAttachment::fromPath(Storage::disk('local')->path($imageRef))],
+            attachments: [ImageAttachment::fromPath($imageRef)],
             timeout: 45,
         );
 
@@ -74,9 +76,11 @@ class ProcessRecognitionTask implements ShouldQueue
 
         $currentOwner = $owner->fresh();
 
-        if ($currentOwner === null || $currentOwner->status !== 'active'
+        if (
+            $currentOwner === null || $currentOwner->status !== 'active'
             || ! $images->belongsTo($imageRef, $ownerType, $owner->id, 'garment')
-            || ($task->created_by_employee_id !== null && $currentStore->id($currentOwner) !== $task->store_id)) {
+            || ($task->created_by_employee_id !== null && $currentStore->id($currentOwner) !== $task->store_id)
+        ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);
 
             return;
