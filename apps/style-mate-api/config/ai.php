@@ -14,7 +14,7 @@ return [
     */
 
     'default' => env('AI_DEFAULT_PROVIDER', 'deepseek'),
-    'default_for_images' => env('AI_DEFAULT_FOR_IMAGES', 'minimax'),
+    'default_for_images' => env('AI_DEFAULT_FOR_IMAGES', 'custome-image'),
     'default_for_audio' => 'openai',
     'default_for_transcription' => 'openai',
     'default_for_embeddings' => 'openai',
@@ -140,25 +140,15 @@ return [
             'store' => env('OPENAI_STORE', true),
         ],
 
-        'minimax' => [
+        'custome-image' => [
             'driver' => 'openai',
-            'key' => env('MINIMAX_API_KEY'),
-            'url' => env('MINIMAX_URL', 'https://api.minimax.cn/v1'),
+            'key' => env('CUSTOME_IMAGE_API_KEY'),
+            'url' => env('CUSTOME_IMAGE_API_URL'),
             'store' => false,
             'models' => [
-                'text' => [
-                    'default' => 'MiniMax-M4',
-                    'cheapest' => 'MiniMax-M3.1-Flash',
-                    'smartest' => 'MiniMax-M4',
-                ],
                 'image' => [
-                    'default' => 'MiniMax-H3-Image',
+                    'default' => env('CUSTOME_IMAGE_MODEL'),
                 ],
-                'embeddings' => [
-                    'default' => 'MiniMax-M4',
-                    'dimensions' => 1024,
-                ],
-                'transcription' => ['default' => 'MiniMax-M4'],
             ],
         ],
 

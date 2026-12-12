@@ -9,6 +9,7 @@ use App\Support\PrivateImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Files\Image as ImageAttachment;
 use Throwable;
 
@@ -59,7 +60,7 @@ class ProcessRecognitionTask implements ShouldQueue
 
         $response = (new RecognitionAgent)->prompt(
             'Identify the garment in this single image and provide editable attribute candidates.',
-            attachments: [ImageAttachment::fromStorage($imageRef, disk: 'local')],
+            attachments: [ImageAttachment::fromPath(Storage::disk('local')->path($imageRef))],
             timeout: 45,
         );
 

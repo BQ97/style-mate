@@ -39,7 +39,7 @@ class ProcessVisualTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(VisualTaskIssuer $issuer, PrivateImageStore $images, CurrentStore $currentStore, VisualImageGenerator $generator): void
+    public function handle(VisualTaskIssuer $issuer, PrivateImageStore $images, CurrentStore $currentStore): void
     {
         $task = AiTask::query()->find($this->taskId);
         $operation = $task?->input['operation'] ?? null;
@@ -86,14 +86,14 @@ class ProcessVisualTask implements ShouldQueue
         }
 
         $response = $operation === 'mannequin_render'
-            ? $generator->generateMannequin($refs)
-            : $generator->generateTryOn($task->input['person_image_ref'], $refs);
+            ? VisualImageGenerator::generateMannequin($refs)
+            : VisualImageGenerator::generateTryOn($task->input['person_image_ref'], $refs);
         $extension = match ($response->firstImage()->mime()) {
             'image/jpeg' => 'jpg', 'image/webp' => 'webp', default => 'png',
         };
-        $imageRef = $response->storeAs("generated/{$configKey}/{$task->id}", Str::uuid().'.'.$extension, disk: 'local');
+        $imageRef = "generated/{$configKey}/{$task->id}/".Str::uuid().'.'.$extension;
 
-        if (! is_string($imageRef)) {
+        if (! Storage::disk('local')->put($imageRef, (string) $response)) {
             $this->failTask($task, 'storage_error', '生成图片无法保存，请重试。');
 
             return;

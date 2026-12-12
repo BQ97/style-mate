@@ -11,7 +11,6 @@ use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Support\CurrentStore;
 use App\Support\PrivateImageStore;
-use App\Support\VisualImageGenerator;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -49,6 +48,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
 
 test('a mannequin task uses the default image provider and model', function () {
     Storage::fake('local');
+    config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
     $customer = Customer::factory()->create();
     $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('shirt.png'), 'customers', $customer->id, 'garment')['file_ref'];
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
@@ -64,8 +64,8 @@ test('a mannequin task uses the default image provider and model', function () {
         ->assertOk()
         ->assertJsonPath('data.status', 'succeeded');
 
-    Image::assertGenerated(fn ($prompt): bool => $prompt->provider->name() === 'minimax'
-        && $prompt->model === 'MiniMax-H3-Image');
+    Image::assertGenerated(fn ($prompt): bool => $prompt->provider->name() === 'custome-image'
+        && $prompt->model === 'test-image-model');
 });
 
 test('a draft outfit cannot queue a mannequin render', function () {
@@ -126,11 +126,13 @@ test('an employee queues one mannequin task for repeated requests and cannot ren
 
 test('a configured mannequin task stores a private result when the outfit has not changed', function () {
     Storage::fake('local');
+    config()->set('filesystems.default', 'public');
     $customer = Customer::factory()->create();
     $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('shirt.png'), 'customers', $customer->id, 'garment')['file_ref'];
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
-    Image::fake([base64_encode(UploadedFile::fake()->image('generated.png')->getContent())]);
+    $generatedImage = UploadedFile::fake()->image('generated.png')->getContent();
+    Image::fake([base64_encode($generatedImage)]);
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -143,9 +145,11 @@ test('a configured mannequin task stores a private result when the outfit has no
         ->json('data.result.image_ref');
 
     Storage::disk('local')->assertExists($resultRef);
+    expect(Storage::disk('local')->get($resultRef))->toBe($generatedImage);
     expect($outfit->fresh()->mannequin_image_ref)->toBe($resultRef);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin')
-        && $prompt->attachments->pluck('path')->all() === [$imageRef]);
+        && $prompt->attachments->pluck('path')->all() === [$imageRef]
+        && $prompt->attachments->pluck('disk')->all() === ['local']);
 });
 
 test('a late mannequin result cannot overwrite an edited outfit', function () {
@@ -165,7 +169,6 @@ test('a late mannequin result cannot overwrite an edited outfit', function () {
         app(VisualTaskIssuer::class),
         app(PrivateImageStore::class),
         app(CurrentStore::class),
-        app(VisualImageGenerator::class),
     );
 
     expect($outfit->fresh()->mannequin_image_ref)->toBeNull();
@@ -258,6 +261,8 @@ test('an employee queues a private try-on once for their current store garment',
 
 test('a configured try-on task saves a private result and deleting it cleans the person image', function () {
     Storage::fake('local');
+    config()->set('filesystems.default', 'public');
+    config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
     $customer = Customer::factory()->create();
     $images = app(PrivateImageStore::class);
     $personRef = $images->store(UploadedFile::fake()->image('person.png'), 'customers', $customer->id, 'try_on')['file_ref'];
@@ -273,9 +278,13 @@ test('a configured try-on task saves a private result and deleting it cleans the
         ->assertOk()->assertJsonPath('data.status', 'succeeded')->json('data.result.image_ref');
     Storage::disk('local')->assertExists([$resultRef, $personRef]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('person in the first reference photo')
-        && $prompt->provider->name() === 'minimax'
-        && $prompt->model === 'MiniMax-H3-Image'
-        && $prompt->attachments->pluck('path')->all() === [$personRef, $garmentRef]);
+        && $prompt->provider->name() === 'custome-image'
+        && $prompt->model === 'test-image-model'
+        && $prompt->attachments->pluck('path')->all() === [
+            $personRef,
+            $garmentRef,
+        ]
+        && $prompt->attachments->pluck('disk')->all() === ['local', 'local']);
 
     $this->actingAs($customer, 'sanctum')->deleteJson("/api/customer/try-on/tasks/{$taskId}")
         ->assertOk()->assertJsonPath('data.deleted', true);
@@ -297,7 +306,7 @@ test('a try-on task fails when selected garment is removed before queue executio
     Image::fake();
 
     app(ProcessVisualTask::class, ['taskId' => $created->json('data.task_id')])->handle(
-        app(VisualTaskIssuer::class), app(PrivateImageStore::class), app(CurrentStore::class), app(VisualImageGenerator::class),
+        app(VisualTaskIssuer::class), app(PrivateImageStore::class), app(CurrentStore::class),
     );
 
     $this->actingAs($customer, 'sanctum')
