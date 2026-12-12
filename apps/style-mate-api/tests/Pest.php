@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /*
@@ -47,4 +49,15 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+function storeTestImage(UploadedFile $file): string
+{
+    $path = $file->storeAs(date('Ymd'), md5((string) Str::uuid()).'.'.$file->extension());
+
+    if ($path === false) {
+        throw new RuntimeException('Failed to store test image.');
+    }
+
+    return $path;
 }

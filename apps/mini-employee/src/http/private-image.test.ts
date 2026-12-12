@@ -18,6 +18,7 @@ vi.mock('@/store/branch', () => ({
   useBranchStore: () => ({ currentBranch: state.branch ? { id: state.branch } : null }),
 }))
 vi.mock('@/utils/toLoginPage', () => ({ toLoginPage: state.toLoginPage }))
+vi.mock('@/utils', () => ({ getEnvBaseUrl: () => 'https://api.example.com/api' }))
 
 const uniMock = {
   getImageInfo: vi.fn(),
@@ -39,21 +40,23 @@ beforeEach(() => {
 describe('私有图片', () => {
   it('上传前校验图片大小，不发送超限文件', async () => {
     uniMock.getFileInfo.mockImplementation(options => options.success({ size: 10 * 1024 * 1024 + 1 }))
-    await expect(uploadPrivateImage('/tmp/image.png', 'garment')).rejects.toThrow('10 MB')
+    await expect(uploadPrivateImage('/tmp/image.png')).rejects.toThrow('10 MB')
     expect(uniMock.uploadFile).not.toHaveBeenCalled()
   })
 
   it('上传只接受真实文件引用', async () => {
     uniMock.uploadFile.mockImplementation(options => options.success({
       statusCode: 200,
-      data: JSON.stringify({ ret: 200, data: { file_ref: 'private/ref', mime_type: 'image/png', size: 100 } }),
+      data: JSON.stringify({ ret: 200, data: { url: '20261212/image.png', mimeType: 'image/png', size: 100, lastModified: 1, visibility: 'public' } }),
     }))
-    await expect(uploadPrivateImage('/tmp/image.png', 'garment')).resolves.toEqual({
-      file_ref: 'private/ref',
-      mime_type: 'image/png',
+    await expect(uploadPrivateImage('/tmp/image.png')).resolves.toEqual({
+      url: '20261212/image.png',
+      mimeType: 'image/png',
       size: 100,
+      lastModified: 1,
+      visibility: 'public',
     })
-    expect(uniMock.uploadFile.mock.calls[0][0].formData).toEqual({ purpose: 'garment' })
+    expect(uniMock.uploadFile.mock.calls[0][0].url).toBe('/employee/system/upload')
   })
 
   it('拒绝后端错误而不伪造上传成功', async () => {
@@ -61,36 +64,36 @@ describe('私有图片', () => {
       statusCode: 200,
       data: JSON.stringify({ ret: 422, msg: '格式不支持' }),
     }))
-    await expect(uploadPrivateImage('/tmp/image.png', 'try_on')).rejects.toMatchObject({ code: 422, message: '格式不支持' })
+    await expect(uploadPrivateImage('/tmp/image.png')).rejects.toMatchObject({ code: 422, message: '格式不支持' })
   })
 
-  it('授权读取图片且不把私有引用作为 URL', async () => {
-    uniMock.request.mockImplementation(options => options.success({
-      statusCode: 200,
-      data: new Uint8Array([1]).buffer,
-      header: { 'Content-Type': 'image/png' },
-    }))
-    await expect(fetchPrivateImage('private/a b')).resolves.toBe('data:image/png;base64,AQ==')
-    expect(uniMock.request.mock.calls[0][0].url).toBe('/employee/system/files/preview?file_ref=private%2Fa%20b')
+  it('从 API 同域的公开存储读取相对图片路径', async () => {
+    await expect(fetchPrivateImage('20261212/a.png')).resolves.toBe('https://api.example.com/storage/20261212/a.png')
+    expect(uniMock.getImageInfo.mock.calls[0][0].src).toBe('https://api.example.com/storage/20261212/a.png')
+    expect(uniMock.request).not.toHaveBeenCalled()
   })
 
-  it('在门店切换后拒绝晚到的私有图片', async () => {
+  it('在门店切换后拒绝晚到的图片', async () => {
     let response: ((result: object) => void) | undefined
-    uniMock.request.mockImplementation(options => response = options.success)
-    const pending = fetchPrivateImage('private/ref')
+    uniMock.getImageInfo.mockImplementation(options => response = options.success)
+    const pending = fetchPrivateImage('20261212/ref.png')
     state.branch = '2'
-    response?.({ statusCode: 200, data: new Uint8Array([1]).buffer, header: { 'Content-Type': 'image/png' } })
+    response?.({ type: 'png' })
     await expect(pending).rejects.toThrow('门店状态已变化')
   })
 
-  it('识别 HTTP 200 中的业务鉴权失败', async () => {
-    uniMock.request.mockImplementation(options => options.success({
+  it('识别上传响应中的业务鉴权失败', async () => {
+    uniMock.uploadFile.mockImplementation(options => options.success({
       statusCode: 200,
-      data: Uint8Array.from(new TextEncoder().encode(JSON.stringify({ ret: 401, msg: '登录已过期' }))).buffer,
-      header: { 'content-type': 'application/json' },
+      data: JSON.stringify({ ret: 401, msg: '登录已过期' }),
     }))
-    await expect(fetchPrivateImage('private/ref')).rejects.toMatchObject({ type: 'auth', code: 401 })
+    await expect(uploadPrivateImage('/tmp/image.png')).rejects.toMatchObject({ type: 'auth', code: 401 })
     expect(state.clearSession).toHaveBeenCalledOnce()
     expect(state.toLoginPage).toHaveBeenCalledOnce()
+  })
+
+  it('拒绝绝对地址和目录穿越路径', async () => {
+    await expect(fetchPrivateImage('https://example.com/image.png')).rejects.toThrow('图片引用格式无效')
+    await expect(fetchPrivateImage('20261212/../image.png')).rejects.toThrow('图片引用格式无效')
   })
 })

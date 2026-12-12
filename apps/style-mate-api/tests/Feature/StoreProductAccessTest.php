@@ -7,7 +7,6 @@ use App\Models\ServiceClaim;
 use App\Models\ServiceClaimLink;
 use App\Models\ServiceRecord;
 use App\Models\Store;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -16,18 +15,17 @@ use Illuminate\Support\Facades\Storage;
 uses(LazilyRefreshDatabase::class);
 
 test('customer store products require a prior service claim from that store', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $customer = Customer::factory()->create();
     $store = Store::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('product.png'), 'employees', $store->created_by_employee_id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('product.png'));
     $product = Garment::factory()->create([
         'store_id' => $store->id, 'customer_id' => null,
         'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
     ]);
     $generation = ['source' => 'store_products', 'occasion' => 'work', 'garment_ids' => [$product->id]];
-    $tryOnRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('self.png'), 'customers', $customer->id, 'try_on')['file_ref'];
-    $preview = '/api/customer/system/files/preview?'.http_build_query(['file_ref' => $imageRef]);
+    $tryOnRef = storeTestImage(UploadedFile::fake()->image('self.png'));
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $generation)
         ->assertOk()->assertJsonPath('ret', 422);
@@ -37,7 +35,7 @@ test('customer store products require a prior service claim from that store', fu
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
         'garment_ids' => [$product->id], 'person_image_ref' => $tryOnRef,
     ])->assertOk()->assertJsonPath('ret', 422);
-    $this->actingAs($customer, 'sanctum')->get($preview)->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')->assertOk()->assertJsonPath('data.total', 0);
 
     $service = ServiceRecord::factory()->create(['store_id' => $store->id]);
     $link = ServiceClaimLink::factory()->create(['service_id' => $service->id]);
@@ -53,8 +51,8 @@ test('customer store products require a prior service claim from that store', fu
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
         'items' => [['garment_id' => $product->id, 'position' => 0]],
     ])->assertOk()->assertJsonPath('ret', 200);
-    $this->actingAs($customer, 'sanctum')->get($preview)
-        ->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')
+        ->assertOk()->assertJsonPath('data.data.0.image_ref', $imageRef);
 });
 
 test('customer product list includes only available products from claimed stores', function () {

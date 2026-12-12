@@ -21,6 +21,7 @@ class StoreFactory extends Factory
         return [
             'name' => fake()->company(),
             'created_by_employee_id' => Employee::factory(),
+            'manager_employee_id' => fn (array $attributes) => $attributes['created_by_employee_id'],
         ];
     }
 }

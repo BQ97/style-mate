@@ -1,32 +1,30 @@
 <?php
 
 use App\Models\Customer;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
 
-test('a customer uploads a private person image scoped to their account and purpose', function () {
-    Storage::fake('local');
+test('a customer uploads an image and receives its relative storage path', function () {
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $otherCustomer = Customer::factory()->create();
 
     $response = $this->actingAs($customer, 'sanctum')
-        ->post('/api/customer/system/files', [
+        ->post('/api/customer/system/upload', [
             'file' => UploadedFile::fake()->image('self.png'),
-            'purpose' => 'try_on',
         ], ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.mime_type', 'image/png');
+        ->assertJsonPath('data.mimeType', 'image/png');
 
-    $fileRef = $response->json('data.file_ref');
+    $fileRef = $response->json('data.url');
 
-    Storage::disk('local')->assertExists($fileRef);
-    expect(app(PrivateImageStore::class)->belongsTo($fileRef, 'customers', $customer->id, 'try_on'))->toBeTrue()
-        ->and(app(PrivateImageStore::class)->belongsTo($fileRef, 'customers', $otherCustomer->id, 'try_on'))->toBeFalse();
+    Storage::disk('public')->assertExists($fileRef);
+    expect($fileRef)->toMatch('/^\d{8}\/[a-f0-9]{32}\.png$/');
+    expect(Schema::hasTable('private_media_assets'))->toBeFalse();
 });
 
 test('a customer upload rejects an image named as a text file', function () {
@@ -34,9 +32,8 @@ test('a customer upload rejects an image named as a text file', function () {
     $image = UploadedFile::fake()->image('self.png');
 
     $this->actingAs($customer, 'sanctum')
-        ->post('/api/customer/system/files', [
+        ->post('/api/customer/system/upload', [
             'file' => UploadedFile::fake()->createWithContent('self.txt', $image->getContent()),
-            'purpose' => 'try_on',
         ], ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJsonPath('ret', 422)

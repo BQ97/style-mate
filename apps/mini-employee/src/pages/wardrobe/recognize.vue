@@ -312,12 +312,12 @@ async function beginRecognition() {
   taskError.value = ''
   try {
     if (!imageRef.value) {
-      const uploaded = await uploadPrivateImage(localImage.value, 'garment')
+      const uploaded = await uploadPrivateImage(localImage.value)
       if (!isCurrentScope(scope)) {
         synchronizeSessionScope()
         return
       }
-      imageRef.value = uploaded.file_ref
+      imageRef.value = uploaded.url
     }
     const created = await createRecognitionTask(imageRef.value)
     if (!isCurrentScope(scope)) {

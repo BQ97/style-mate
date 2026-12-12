@@ -1,14 +1,15 @@
 import type { HttpError } from '@/http/types'
 import { useBranchStore } from '@/store/branch'
 import { useTokenStore } from '@/store/token'
+import { getEnvBaseUrl } from '@/utils'
 import { toLoginPage } from '@/utils/toLoginPage'
 
-export type ImagePurpose = 'avatar' | 'garment' | 'try_on'
-
 export interface PrivateImageUpload {
-  file_ref: string
-  mime_type: string
+  url: string
+  mimeType: string | null
   size: number
+  lastModified: number
+  visibility: string
 }
 
 interface ApiEnvelope {
@@ -82,7 +83,7 @@ function readFileSize(path: string) {
   })
 }
 
-export async function uploadPrivateImage(path: string, purpose: ImagePurpose): Promise<PrivateImageUpload> {
+export async function uploadPrivateImage(path: string): Promise<PrivateImageUpload> {
   const session = sessionSnapshot()
   assertSession(session)
   const [image, size] = await Promise.all([readImageInfo(path), readFileSize(path)])
@@ -101,10 +102,9 @@ export async function uploadPrivateImage(path: string, purpose: ImagePurpose): P
 
   return new Promise((resolve, reject) => {
     uni.uploadFile({
-      url: '/employee/system/files',
+      url: '/employee/system/upload',
       filePath: path,
       name: 'file',
-      formData: { purpose },
       success: (response) => {
         try {
           assertSession(session)
@@ -114,12 +114,14 @@ export async function uploadPrivateImage(path: string, purpose: ImagePurpose): P
             throw apiError(response.statusCode, envelope)
           const data = envelope?.data
           if (typeof data !== 'object' || data === null
-            || !('file_ref' in data) || typeof data.file_ref !== 'string' || !data.file_ref
-            || !('mime_type' in data) || typeof data.mime_type !== 'string'
-            || !('size' in data) || typeof data.size !== 'number' || data.size <= 0) {
+            || !('url' in data) || typeof data.url !== 'string' || !isRelativeImagePath(data.url)
+            || !('mimeType' in data) || (typeof data.mimeType !== 'string' && data.mimeType !== null)
+            || !('size' in data) || typeof data.size !== 'number' || data.size <= 0
+            || !('lastModified' in data) || typeof data.lastModified !== 'number'
+            || !('visibility' in data) || typeof data.visibility !== 'string') {
             throw new Error('图片上传响应格式无效')
           }
-          resolve({ file_ref: data.file_ref, mime_type: data.mime_type, size: data.size })
+          resolve({ url: data.url, mimeType: typeof data.mimeType === 'string' ? data.mimeType : null, size: data.size, lastModified: data.lastModified, visibility: data.visibility })
         }
         catch (error) {
           reject(error)
@@ -130,41 +132,21 @@ export async function uploadPrivateImage(path: string, purpose: ImagePurpose): P
   })
 }
 
-export function fetchPrivateImage(fileRef: string): Promise<string> {
+function isRelativeImagePath(path: string): boolean {
+  return /^[\w-]+(?:\/[\w.-]+)+$/.test(path)
+    && path.split('/').every(segment => segment !== '.' && segment !== '..')
+}
+
+export async function fetchPrivateImage(fileRef: string): Promise<string> {
   const session = sessionSnapshot()
   assertSession(session)
-  if (!fileRef)
-    throw new Error('图片引用不能为空')
-
-  return new Promise((resolve, reject) => {
-    uni.request({
-      url: `/employee/system/files/preview?file_ref=${encodeURIComponent(fileRef)}`,
-      method: 'GET',
-      responseType: 'arraybuffer',
-      header: { 'Cache-Control': 'no-store' },
-      success: (response) => {
-        try {
-          assertSession(session)
-          const headers = response.header as Record<string, string>
-          const contentType = Object.entries(headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1]?.split(';')[0].trim().toLowerCase()
-          if (response.statusCode < 200 || response.statusCode >= 300)
-            throw apiError(response.statusCode)
-          if (!(response.data instanceof ArrayBuffer))
-            throw new Error('图片响应格式无效')
-          if (contentType === 'application/json') {
-            const bytes = new Uint8Array(response.data)
-            const encoded = Array.from(bytes, byte => `%${byte.toString(16).padStart(2, '0')}`).join('')
-            throw apiError(response.statusCode, parseEnvelope(decodeURIComponent(encoded)))
-          }
-          if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType || ''))
-            throw new Error('图片响应格式无效')
-          resolve(`data:${contentType};base64,${uni.arrayBufferToBase64(response.data)}`)
-        }
-        catch (error) {
-          reject(error)
-        }
-      },
-      fail: () => reject(new Error('图片加载失败，请检查网络后重试')),
-    })
-  })
+  if (!isRelativeImagePath(fileRef))
+    throw new Error('图片引用格式无效')
+  const apiBase = getEnvBaseUrl()
+  if (!/^https?:\/\/[^?#]+\/api\/?$/.test(apiBase))
+    throw new Error('服务地址配置无效')
+  const url = `${apiBase.replace(/\/api\/?$/, '')}/storage/${fileRef}`
+  await readImageInfo(url)
+  assertSession(session)
+  return url
 }

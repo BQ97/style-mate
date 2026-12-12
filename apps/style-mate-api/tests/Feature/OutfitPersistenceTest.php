@@ -111,14 +111,14 @@ test('a draft is private to its creator until saved, then visible to current sto
 });
 
 test('changing draft items invalidates its old mannequin image', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
     $first = Garment::factory()->create(['customer_id' => $customer->id]);
     $second = Garment::factory()->create(['customer_id' => $customer->id]);
     $outfitId = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfits', ['items' => [['garment_id' => $first->id, 'position' => 0]]])
         ->json('data.outfit.id');
-    Storage::disk('local')->put('old/image.png', 'image');
+    Storage::disk('public')->put('old/image.png', 'image');
     Outfit::query()->find($outfitId)->update(['mannequin_image_ref' => 'old/image.png']);
 
     $this->actingAs($customer, 'sanctum')
@@ -127,17 +127,17 @@ test('changing draft items invalidates its old mannequin image', function () {
         ->assertJsonPath('data.outfit.mannequin_image_ref', null)
         ->assertJsonPath('data.items.0.garment_id', $second->id);
 
-    Storage::disk('local')->assertMissing('old/image.png');
+    Storage::disk('public')->assertMissing('old/image.png');
 });
 
 test('changing a draft garment snapshot invalidates its old mannequin image', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'blue']);
     $outfitId = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfits', ['items' => [['garment_id' => $garment->id, 'position' => 0]]])
         ->json('data.outfit.id');
-    Storage::disk('local')->put('old/image.png', 'image');
+    Storage::disk('public')->put('old/image.png', 'image');
     Outfit::query()->find($outfitId)->update(['mannequin_image_ref' => 'old/image.png']);
     $garment->update(['color' => 'red']);
 
@@ -147,5 +147,5 @@ test('changing a draft garment snapshot invalidates its old mannequin image', fu
         ->assertJsonPath('data.outfit.mannequin_image_ref', null)
         ->assertJsonPath('data.items.0.item_snapshot.color', 'red');
 
-    Storage::disk('local')->assertMissing('old/image.png');
+    Storage::disk('public')->assertMissing('old/image.png');
 });

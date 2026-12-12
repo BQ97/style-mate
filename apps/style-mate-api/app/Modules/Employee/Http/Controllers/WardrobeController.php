@@ -17,7 +17,7 @@ use App\Routing\Attributes\RouteGroup;
 use App\Support\CurrentStore;
 use App\Support\GarmentCatalog;
 use App\Support\GarmentRecognition;
-use App\Support\PrivateImageStore;
+
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -52,7 +52,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Post('wardrobe/items', name: 'employee.wardrobe.store')]
-    public function store(StoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, PrivateImageStore $images, GarmentRecognition $recognition): array
+    public function store(StoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, GarmentRecognition $recognition): array
     {
         $employee = $request->user();
         $storeId = $currentStore->id($employee);
@@ -64,7 +64,7 @@ class WardrobeController extends Controller
         $attributes = $request->validated();
         $imageRef = $attributes['image_ref'] ?? null;
 
-        if ($imageRef !== null && ! $images->belongsTo($imageRef, 'employees', $employee->id, 'garment')) {
+        if ($imageRef !== null && ! $images->uploadedImageExists($imageRef)) {
             return [422, '衣物图片引用无效。'];
         }
 
@@ -124,7 +124,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Patch('wardrobe/items/{garmentId}', name: 'employee.wardrobe.update')]
-    public function update(int $garmentId, UpdateStoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, PrivateImageStore $images): array
+    public function update(int $garmentId, UpdateStoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog,): array
     {
         $employee = $request->user();
         $storeId = $currentStore->id($employee);
@@ -143,7 +143,7 @@ class WardrobeController extends Controller
 
         $attributes = Arr::except($request->validated(), ['garmentId']);
 
-        if (isset($attributes['image_ref']) && ! $images->belongsTo($attributes['image_ref'], 'employees', $employee->id, 'garment')) {
+        if (isset($attributes['image_ref']) && ! $images->uploadedImageExists($attributes['image_ref'])) {
             return [422, '衣物图片引用无效。'];
         }
 

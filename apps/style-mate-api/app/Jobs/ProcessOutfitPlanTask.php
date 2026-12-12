@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Ai\Agents\OutfitPlanAgent;
 use App\Models\AiTask;
+use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
 use App\Support\OutfitPlanIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -42,6 +43,11 @@ class ProcessOutfitPlanTask implements ShouldQueue
             return;
         }
 
+        app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $issuer, $currentStore));
+    }
+
+    private function process(AiTask $task, OutfitPlanIssuer $issuer, CurrentStore $currentStore): void
+    {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
         $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
 

@@ -4,12 +4,12 @@ namespace App\Jobs;
 
 use App\Ai\Agents\RecognitionAgent;
 use App\Models\AiTask;
+use Illuminate\Support\Facades\Storage;
+use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
-use App\Support\PrivateImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Files\Image as ImageAttachment;
 use Throwable;
 
@@ -36,7 +36,7 @@ class ProcessRecognitionTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(RecognitionResultMapper $mapper, PrivateImageStore $images, CurrentStore $currentStore): void
+    public function handle(RecognitionResultMapper $mapper, CurrentStore $currentStore): void
     {
         $task = AiTask::query()->find($this->taskId);
 
@@ -44,15 +44,19 @@ class ProcessRecognitionTask implements ShouldQueue
             return;
         }
 
+        app(AiTaskAttemptRecorder::class)->record($task, fn() => $this->process($task, $mapper, $currentStore));
+    }
+
+    private function process(AiTask $task, RecognitionResultMapper $mapper, CurrentStore $currentStore): void
+    {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
 
-        $ownerType = $task->created_by_employee_id === null ? 'customers' : 'employees';
         $owner = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
         $imageRef = $task->input['image_ref'] ?? null;
 
         if (
             $owner === null || $owner->status !== 'active' || ! is_string($imageRef)
-            || ! $images->belongsTo($imageRef, $ownerType, $owner->id, 'garment')
+            || ! Storage::exists($imageRef)
             || ($task->created_by_employee_id !== null && $currentStore->id($owner) !== $task->store_id)
         ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);
@@ -62,7 +66,7 @@ class ProcessRecognitionTask implements ShouldQueue
 
         $response = (new RecognitionAgent)->prompt(
             'Identify the garment in this single image and provide editable attribute candidates.',
-            attachments: [ImageAttachment::fromPath($imageRef)],
+            attachments: [ImageAttachment::fromStorage($imageRef, (string) config('filesystems.default'))],
             timeout: 45,
         );
 
@@ -78,7 +82,7 @@ class ProcessRecognitionTask implements ShouldQueue
 
         if (
             $currentOwner === null || $currentOwner->status !== 'active'
-            || ! $images->belongsTo($imageRef, $ownerType, $owner->id, 'garment')
+            || ! Storage::exists($imageRef)
             || ($task->created_by_employee_id !== null && $currentStore->id($currentOwner) !== $task->store_id)
         ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);

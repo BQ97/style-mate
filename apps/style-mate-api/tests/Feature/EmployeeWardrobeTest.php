@@ -7,7 +7,6 @@ use App\Models\Outfit;
 use App\Models\OutfitItem;
 use App\Models\Store;
 use App\Models\StoreMembership;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -120,20 +119,23 @@ test('a store product can be filtered by sale state and price without listing ot
         ->assertJsonPath('data.data.0.id', $product->id);
 });
 
-test('an employee cannot assign another employee image to a store garment', function () {
-    Storage::fake('local');
+test('an employee can assign another employee image to a store garment', function () {
+    Storage::fake('public');
     $employee = Employee::factory()->create();
     $otherEmployee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $otherEmployee->id, 'garment')['file_ref'];
+    $imageRef = $this->actingAs($otherEmployee, 'sanctum')->post('/api/employee/system/upload', [
+        'file' => UploadedFile::fake()->image('coat.png'),
+    ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', ['category' => 'outerwear', 'source' => 'manual', 'image_ref' => $imageRef])
         ->assertOk()
-        ->assertJsonPath('ret', 422);
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.image_ref', $imageRef);
 
-    $this->assertDatabaseCount('garments', 0);
+    $this->assertDatabaseHas('garments', ['store_id' => $store->id, 'image_ref' => $imageRef]);
 });
 
 test('deleting a garment preserves the saved outfit item snapshot', function () {
@@ -159,11 +161,11 @@ test('deleting a garment preserves the saved outfit item snapshot', function () 
 });
 
 test('a successful recognition task can be confirmed only once by its employee', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $employee->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $task = AiTask::factory()->create([
         'created_by_employee_id' => $employee->id,
         'created_by_customer_id' => null,

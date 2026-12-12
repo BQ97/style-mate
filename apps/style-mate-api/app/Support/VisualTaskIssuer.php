@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 
 class VisualTaskIssuer
 {
-    public function __construct(public OutfitStore $outfits, public PrivateImageStore $images, public AiQueueGuard $queueGuard, public StoreProductAccess $storeProducts) {}
+    public function __construct(public OutfitStore $outfits, public AiQueueGuard $queueGuard, public StoreProductAccess $storeProducts) {}
 
     /**
      * @return array{0: int, 1: string|array<string, mixed>}
@@ -46,7 +46,7 @@ class VisualTaskIssuer
         $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
 
         if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))) {
-            return [422, '方案衣物缺少可用原图。'];
+            return [422, '方案衣物原图不可用，请重新上传。'];
         }
 
         $fingerprint = $this->fingerprint($outfit);
@@ -69,10 +69,8 @@ class VisualTaskIssuer
             return [503, $error];
         }
 
-        $ownerType = $actor instanceof Employee ? 'employees' : 'customers';
-
-        if (! $this->images->belongsTo($input['person_image_ref'], $ownerType, $actor->id, 'try_on')) {
-            return [422, '本人照片引用无效。'];
+        if (! Storage::exists($input['person_image_ref'])) {
+            return [422, '本人照片引用无效或不可用，请重新上传。'];
         }
 
         $outfitId = $input['outfit_id'] ?? null;
@@ -117,7 +115,7 @@ class VisualTaskIssuer
             $refs === [] || count($refs) > 4 || in_array(null, $refs, true)
             || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))
         ) {
-            return [422, '试穿需要 1 到 4 件带原图的衣物。'];
+            return [422, '试穿衣物原图不可用，请重新上传。'];
         }
 
         return $this->queue($actor, $storeId, 'try_on', [
@@ -174,21 +172,13 @@ class VisualTaskIssuer
     public function delete(AiTask $task): array
     {
         $imageRef = $task->result['image_ref'] ?? null;
-        $personRef = $task->input['person_image_ref'] ?? null;
-        $deletePerson = DB::transaction(function () use ($task, $personRef): bool {
+        DB::transaction(function () use ($task): void {
             $locked = AiTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
             $locked->delete();
-
-            return is_string($personRef) && ! AiTask::query()->where('task_type', 'try_on')
-                ->where('input->person_image_ref', $personRef)->exists();
         });
 
         if (is_string($imageRef)) {
             Storage::delete($imageRef);
-        }
-
-        if ($deletePerson) {
-            Storage::delete($personRef);
         }
 
         return [200, ['task_id' => $task->id, 'deleted' => true]];

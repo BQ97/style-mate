@@ -78,6 +78,10 @@ test('an outfit task rejects fabricated garment IDs returned by the agent', func
         ->assertJsonPath('data.result', null);
 
     OutfitPlanAgent::assertPromptedTimes(1);
+    $this->assertDatabaseHas('ai_task_attempts', [
+        'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
+        'status' => 'failed', 'error_code' => 'invalid_model_output',
+    ]);
     OutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->prompt, '请先查询当前任务的可用衣物')
         && str_contains($prompt->prompt, '"场合":"work"')
         && ! str_contains($prompt->prompt, 'candidates'));

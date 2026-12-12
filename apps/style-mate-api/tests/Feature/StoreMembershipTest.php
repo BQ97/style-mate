@@ -136,6 +136,8 @@ test('a manager can hand over the store to an active member and then leave', fun
         ->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($manager, 'sanctum')->postJson("/api/employee/store/manager-transfer/{$successor->id}")
         ->assertOk()->assertJsonPath('data.manager_employee_id', $successor->id);
+    expect($store->fresh()->manager_employee_id)->toBe($successor->id)
+        ->and($store->created_by_employee_id)->toBe($manager->id);
     $this->actingAs($manager, 'sanctum')->getJson('/api/employee/store/members')
         ->assertOk()->assertJsonPath('ret', 403);
     $this->actingAs($successor->refresh(), 'sanctum')->getJson('/api/employee/store/members')

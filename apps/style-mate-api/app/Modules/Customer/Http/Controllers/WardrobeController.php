@@ -16,7 +16,7 @@ use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
 use App\Support\GarmentCatalog;
 use App\Support\GarmentRecognition;
-use App\Support\PrivateImageStore;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -48,13 +48,13 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Post('wardrobe/items', name: 'customer.wardrobe.store')]
-    public function store(StoreGarmentRequest $request, GarmentCatalog $catalog, PrivateImageStore $images, GarmentRecognition $recognition): array
+    public function store(StoreGarmentRequest $request, GarmentCatalog $catalog, GarmentRecognition $recognition): array
     {
         $customer = $request->user();
         $attributes = $request->validated();
         $imageRef = $attributes['image_ref'] ?? null;
 
-        if ($imageRef !== null && ! $images->belongsTo($imageRef, 'customers', $customer->id, 'garment')) {
+        if ($imageRef !== null && ! Storage::exists($imageRef)) {
             return [422, '衣物图片引用无效。'];
         }
 
@@ -99,7 +99,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Patch('wardrobe/items/{garmentId}', name: 'customer.wardrobe.update')]
-    public function update(int $garmentId, UpdateGarmentRequest $request, GarmentCatalog $catalog, PrivateImageStore $images): array
+    public function update(int $garmentId, UpdateGarmentRequest $request, GarmentCatalog $catalog): array
     {
         $customer = $request->user();
         $garment = Garment::query()->where('customer_id', $customer->id)->find($garmentId);
@@ -112,7 +112,7 @@ class WardrobeController extends Controller
 
         $attributes = Arr::except($request->validated(), ['garmentId']);
 
-        if (isset($attributes['image_ref']) && ! $images->belongsTo($attributes['image_ref'], 'customers', $customer->id, 'garment')) {
+        if (isset($attributes['image_ref']) && ! Storage::exists($attributes['image_ref'])) {
             return [422, '衣物图片引用无效。'];
         }
 

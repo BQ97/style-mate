@@ -29,6 +29,10 @@ class OutfitStore
             return $query->where('customer_id', $actor->id);
         }
 
+        if ($storeId === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
         return $query->where('store_id', $storeId)->where(function (Builder $query) use ($actor): void {
             $query->where('status', 'saved')->orWhere('created_by_employee_id', $actor->id);
         });
@@ -87,12 +91,12 @@ class OutfitStore
             $outfit->fill(Arr::only($input, ['title', 'description', 'conditions']));
 
             if ($items !== null) {
-                $previous = $outfit->items()->orderBy('position')->get()->map(fn($item): array => [
+                $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
                     $item->garment_id,
                     $item->position,
                     $item->item_snapshot,
                 ])->all();
-                $current = collect($items)->map(fn(array $item): array => [
+                $current = collect($items)->map(fn (array $item): array => [
                     $item['garment_id'],
                     $item['position'],
                     $item['item_snapshot'],
@@ -170,7 +174,7 @@ class OutfitStore
 
         return $query->with('items')->orderByDesc('id')
             ->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
-            ->through(fn(Outfit $outfit): array => $this->present($outfit)['outfit']);
+            ->through(fn (Outfit $outfit): array => $this->present($outfit)['outfit']);
     }
 
     /**
@@ -194,7 +198,7 @@ class OutfitStore
                 'created_at',
                 'updated_at',
             ]),
-            'items' => $outfit->items->map(fn($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
+            'items' => $outfit->items->map(fn ($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
         ];
     }
 
@@ -235,7 +239,7 @@ class OutfitStore
             return null;
         }
 
-        usort($items, fn(array $left, array $right): int => $left['position'] <=> $right['position']);
+        usort($items, fn (array $left, array $right): int => $left['position'] <=> $right['position']);
 
         return array_map(function (array $item) use ($garments): array {
             $garment = $garments[$item['garment_id']];

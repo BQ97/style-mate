@@ -8,6 +8,7 @@ use App\Models\Outfit;
 use App\Models\ServiceClaim;
 use App\Models\ServiceClaimLink;
 use App\Models\ServiceRecord;
+use App\Models\Store;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
@@ -119,6 +120,7 @@ class ServiceClaimService
             ->with('service.store')->first();
 
         if ($link === null || $link->revoked_at !== null || $link->expires_at->isPast()
+            || $link->service->store?->status !== 'active'
             || $link->service->claim()->exists()) {
             return [404, '领取入口不存在或已失效。'];
         }
@@ -142,6 +144,12 @@ class ServiceClaimService
             }
 
             $service = ServiceRecord::query()->whereKey($link->service_id)->lockForUpdate()->firstOrFail();
+            $store = Store::query()->whereKey($service->store_id)->lockForUpdate()->first();
+
+            if ($store === null || $store->status !== 'active') {
+                return [404, '领取入口不存在或已失效。'];
+            }
+
             $previous = $service->claim()->first();
 
             if ($previous !== null) {

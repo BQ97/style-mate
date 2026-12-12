@@ -3,7 +3,6 @@
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Manager;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -17,20 +16,21 @@ test('admin system routes reject non-admin and disabled accounts', function () {
 
     $this->actingAs($employee, 'sanctum')->getJson('/api/admin/system/profile')
         ->assertOk()->assertJsonPath('ret', 403);
-    $this->actingAs($customer, 'sanctum')->postJson('/api/admin/system/files', [])
+    $this->actingAs($customer, 'sanctum')->postJson('/api/admin/system/upload', [])
         ->assertOk()->assertJsonPath('ret', 403);
     $this->actingAs($disabled, 'sanctum')->getJson('/api/admin/system/profile')
         ->assertOk()->assertJsonPath('ret', 403);
 });
 
-test('active admin uploads a purpose-scoped private image and updates their own profile', function () {
-    Storage::fake('local');
+test('active admin uploads an image and updates their own profile', function () {
+    Storage::fake('public');
     $manager = Manager::factory()->create(['name' => '原名']);
-    $uploaded = $this->actingAs($manager, 'sanctum')->post('/api/admin/system/files', [
-        'file' => UploadedFile::fake()->image('avatar.webp'), 'purpose' => 'avatar',
+    $uploaded = $this->actingAs($manager, 'sanctum')->post('/api/admin/system/upload', [
+        'file' => UploadedFile::fake()->image('avatar.webp'),
     ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ret', 200);
-    $ref = $uploaded->json('data.file_ref');
-    expect(app(PrivateImageStore::class)->belongsTo($ref, 'managers', $manager->id, 'avatar'))->toBeTrue();
+    $ref = $uploaded->json('data.url');
+    Storage::disk('public')->assertExists($ref);
+    expect($ref)->toMatch('/^\d{8}\/[a-f0-9]{32}\.webp$/');
     $this->actingAs($manager, 'sanctum')->getJson('/api/admin/system/profile')
         ->assertOk()->assertJsonPath('data.admin.name', '原名');
     $this->actingAs($manager, 'sanctum')->patchJson('/api/admin/system/profile', ['name' => '新名', 'role' => 'employee'])

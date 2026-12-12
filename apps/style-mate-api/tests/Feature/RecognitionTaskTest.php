@@ -5,6 +5,7 @@ use App\Jobs\ProcessRecognitionTask;
 use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Employee;
+use App\Models\Manager;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Support\CurrentStore;
@@ -12,6 +13,7 @@ use App\Support\PrivateImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Prompts\AgentPrompt;
@@ -19,12 +21,12 @@ use Laravel\Ai\Prompts\AgentPrompt;
 uses(LazilyRefreshDatabase::class);
 
 test('an employee creates one pending queued recognition task for their own image', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $employee->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
 
     $first = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
@@ -48,23 +50,26 @@ test('an employee creates one pending queued recognition task for their own imag
     ]);
 });
 
-test('an employee cannot start recognition with another employee image', function () {
-    Storage::fake('local');
+test('an employee can start recognition with another employee image', function (string $disk) {
+    Storage::fake($disk);
+    config()->set('filesystems.default', $disk);
     Queue::fake();
     $employee = Employee::factory()->create();
     $otherEmployee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $otherEmployee->id, 'garment')['file_ref'];
+    $imageRef = $this->actingAs($otherEmployee, 'sanctum')->post('/api/employee/system/upload', [
+        'file' => UploadedFile::fake()->image('coat.png'),
+    ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
         ->assertOk()
-        ->assertJsonPath('ret', 422);
+        ->assertJsonPath('ret', 200);
 
-    Queue::assertNothingPushed();
-    $this->assertDatabaseCount('ai_tasks', 0);
-});
+    Queue::assertPushed(ProcessRecognitionTask::class);
+    $this->assertDatabaseCount('ai_tasks', 1);
+})->with(['public']);
 
 test('recognition status is visible only to its creator and only for the recognition type', function () {
     $employee = Employee::factory()->create();
@@ -92,11 +97,12 @@ test('recognition status is visible only to its creator and only for the recogni
         ->assertJsonPath('ret', 404);
 });
 
-test('a customer recognition task uses the AI SDK default provider and model', function () {
-    Storage::fake('local');
+test('a customer recognition task uses the AI SDK default provider and model', function (string $disk) {
+    Storage::fake($disk);
+    config()->set('filesystems.default', $disk);
     Queue::fake();
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     RecognitionAgent::fake([[
         'attributes' => [
             'category' => 'tops', 'subcategory' => null, 'color' => 'blue',
@@ -113,11 +119,13 @@ test('a customer recognition task uses the AI SDK default provider and model', f
         ->assertOk()
         ->assertJsonPath('data.status', 'pending');
 
-    app(ProcessRecognitionTask::class, ['taskId' => $created->json('data.task_id')])->handle(
+    $job = app(ProcessRecognitionTask::class, ['taskId' => $created->json('data.task_id')]);
+    $job->handle(
         app(RecognitionResultMapper::class),
         app(PrivateImageStore::class),
         app(CurrentStore::class),
     );
+    $job->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class));
 
     $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/ai-tasks/'.$created->json('data.task_id'))
@@ -126,12 +134,52 @@ test('a customer recognition task uses the AI SDK default provider and model', f
 
     RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->provider->name() === 'deepseek'
         && $prompt->model === 'deepseek-flash');
+    $this->assertDatabaseHas('ai_task_attempts', [
+        'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
+        'status' => 'succeeded', 'error_code' => null,
+    ]);
+    $this->assertDatabaseCount('ai_task_attempts', 1);
+})->with(['public']);
+
+test('recognition execution exceptions leave separate sanitized attempts for queue retries', function () {
+    Storage::fake('public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    RecognitionAgent::fake(fn () => throw new RuntimeException('private provider response'));
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef]);
+    $taskId = $created->json('data.task_id');
+    $job = new ProcessRecognitionTask($taskId);
+
+    foreach ([1, 2] as $number) {
+        expect(fn () => $job->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class)))
+            ->toThrow(RuntimeException::class, 'private provider response');
+        $this->assertDatabaseHas('ai_task_attempts', [
+            'ai_task_id' => $taskId, 'attempt_number' => $number, 'status' => 'failed', 'error_code' => 'execution_error',
+        ]);
+    }
+
+    $job->failed(new RuntimeException('private provider response'));
+    DB::table('ai_task_attempts')->where('ai_task_id', $taskId)->where('attempt_number', 2)->update([
+        'provider' => 'private-provider-details', 'model' => 'private-model-details',
+    ]);
+    $this->actingAs(Manager::factory()->create(), 'sanctum')->getJson("/api/admin/ai-tasks/{$taskId}")
+        ->assertOk()->assertJsonPath('data.task.recorded_attempt_count', 2)
+        ->assertJsonPath('data.task.attempts.0.attempt_number', 2)
+        ->assertJsonPath('data.task.attempts.0.error_code', 'execution_error')
+        ->assertJsonMissingPath('data.task.attempts.0.provider')
+        ->assertJsonMissingPath('data.task.attempts.0.model')
+        ->assertDontSee('private provider response')
+        ->assertDontSee('private-provider-details')
+        ->assertDontSee('private-model-details')
+        ->assertDontSee($imageRef);
+    Queue::assertPushed(ProcessRecognitionTask::class, 1);
 });
 
 test('a configured recognition task stores mapped SDK output without unobservable fields', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     RecognitionAgent::fake([[
         'attributes' => [
             'category' => '上衣', 'subcategory' => null, 'color' => 'blue',
@@ -161,11 +209,11 @@ test('a configured recognition task stores mapped SDK output without unobservabl
 });
 
 test('a recognition task rejects a result when its image disappears during model processing', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     RecognitionAgent::fake(function () use ($imageRef): array {
-        Storage::disk('local')->delete($imageRef);
+        Storage::disk('public')->delete($imageRef);
 
         return [
             'attributes' => [
@@ -194,10 +242,10 @@ test('a recognition task rejects a result when its image disappears during model
 });
 
 test('AI tasks reject queue settings whose retry window is shorter than the job timeout', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     config()->set('queue.default', 'database');
     config()->set('queue.connections.database.retry_after', 60);
 
@@ -209,10 +257,10 @@ test('AI tasks reject queue settings whose retry window is shorter than the job 
 });
 
 test('AI task creation rejects a provider without text generation capability', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     config()->set('ai.default', 'typesafe');
 
     $this->actingAs($customer, 'sanctum')
@@ -225,10 +273,10 @@ test('AI task creation rejects a provider without text generation capability', f
 });
 
 test('production AI tasks reject a synchronous queue connection', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $this->app['env'] = 'production';
     config()->set('queue.default', 'sync');
 

@@ -4,6 +4,7 @@ namespace App\Modules\Admin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\CustomerIndexRequest;
+use App\Http\Requests\Admin\UpdateCustomerRequest;
 use App\Http\Requests\Admin\UpdateCustomerStatusRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
 use App\Models\Customer;
@@ -12,6 +13,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\RouteGroup;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 
 #[RouteGroup('admin')]
 #[Middleware(['auth:sanctum', 'admin'])]
@@ -64,6 +66,26 @@ class CustomerController extends Controller
         ]];
     }
 
+    #[Patch('customers/{customerId}', name: 'admin.customer.update')]
+    public function update(int $customerId, UpdateCustomerRequest $request): array
+    {
+        $fields = $request->safe()->only(['name', 'nickname']);
+        if ($fields === []) {
+            return [422, '请提供要更新的顾客资料。'];
+        }
+
+        return DB::transaction(function () use ($request, $customerId, $fields): array {
+            $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->first();
+            if ($customer === null) {
+                return [404, '顾客不存在。'];
+            }
+            $customer->update($fields);
+            AccountManagementAudit::record($request, 'customer.updated', 'customer', $customer->id, [], ['changed_fields' => array_keys($fields)]);
+
+            return [200, ['customer' => $customer->only(['id', 'name', 'nickname', 'status', 'created_at'])]];
+        });
+    }
+
     /**
      * 启用或禁用顾客账号。
      *
@@ -74,14 +96,20 @@ class CustomerController extends Controller
     #[Patch('customers/{customerId}/status', name: 'admin.customer.update-status')]
     public function updateStatus(int $customerId, UpdateCustomerStatusRequest $request): array
     {
-        $customer = Customer::query()->find($customerId);
+        return DB::transaction(function () use ($request, $customerId): array {
+            $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->first();
+            if ($customer === null) {
+                return [404, '顾客不存在。'];
+            }
+            $oldStatus = $customer->status;
+            $customer->update(['status' => $request->validated('status')]);
+            if ($customer->status === 'disabled') {
+                $customer->tokens()->delete();
+            }
+            AccountManagementAudit::record($request, 'customer.status.updated', 'customer', $customer->id,
+                ['status' => $oldStatus], ['status' => $customer->status]);
 
-        if ($customer === null) {
-            return [404, '顾客不存在。'];
-        }
-
-        $customer->update(['status' => $request->validated('status')]);
-
-        return [200, ['customer_id' => $customer->id, 'status' => $customer->status]];
+            return [200, ['customer_id' => $customer->id, 'status' => $customer->status]];
+        });
     }
 }

@@ -5,9 +5,9 @@ use App\Models\Employee;
 use App\Models\Manager;
 use App\Models\Store;
 use App\Models\StoreMembership;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
@@ -90,43 +90,38 @@ test('employee can update only validated profile fields', function () {
     ]);
 });
 
-test('employee can upload an image to private storage', function () {
-    Storage::fake('local');
+test('employee can upload an image and receive its relative path', function () {
+    Storage::fake('public');
     $employee = Employee::factory()->create();
 
     $response = $this->actingAs($employee, 'sanctum')
-        ->post('/api/employee/system/files', [
+        ->post('/api/employee/system/upload', [
             'file' => UploadedFile::fake()->image('garment.png'),
-            'purpose' => 'garment',
         ], ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.mime_type', 'image/png');
+        ->assertJsonPath('data.mimeType', 'image/png');
 
-    $fileRef = $response->json('data.file_ref');
+    $fileRef = $response->json('data.url');
 
-    expect($fileRef)->toStartWith("employees/{$employee->id}/garment/")
+    expect($fileRef)->toMatch('/^\d{8}\/[a-f0-9]{32}\.png$/')
         ->and($response->json('data.size'))->toBeGreaterThan(0);
 
-    Storage::disk('local')->assertExists($fileRef);
-
-    $otherEmployee = Employee::factory()->create();
-    expect(app(PrivateImageStore::class)->belongsTo($fileRef, 'employees', $employee->id, 'garment'))->toBeTrue()
-        ->and(app(PrivateImageStore::class)->belongsTo($fileRef, 'employees', $otherEmployee->id, 'garment'))->toBeFalse()
-        ->and(app(PrivateImageStore::class)->belongsTo($fileRef, 'employees', $employee->id, 'try_on'))->toBeFalse();
+    Storage::disk('public')->assertExists($fileRef);
+    expect(Schema::hasTable('private_media_assets'))->toBeFalse();
 });
 
-test('employee upload rejects an unsupported purpose', function () {
+test('employee upload does not require a purpose', function () {
+    Storage::fake('public');
     $employee = Employee::factory()->create();
 
     $this->actingAs($employee, 'sanctum')
-        ->post('/api/employee/system/files', [
+        ->post('/api/employee/system/upload', [
             'file' => UploadedFile::fake()->image('garment.png'),
             'purpose' => 'unknown',
         ], ['Accept' => 'application/json'])
         ->assertOk()
-        ->assertJsonPath('ret', 422)
-        ->assertJsonPath('msg', '文件用途不受支持。');
+        ->assertJsonPath('ret', 200);
 });
 
 test('customer account cannot access the employee profile endpoint', function () {
@@ -158,17 +153,17 @@ test('an administrator receives 403 on employee private routes', function () {
 });
 
 test('employee upload accepts a WebP image using the same validation and storage contract', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $employee = Employee::factory()->create();
 
     $response = $this->actingAs($employee, 'sanctum')
-        ->post('/api/employee/system/files', [
+        ->post('/api/employee/system/upload', [
             'file' => UploadedFile::fake()->image('garment.webp'),
             'purpose' => 'garment',
         ], ['Accept' => 'application/json'])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.mime_type', 'image/webp');
+        ->assertJsonPath('data.mimeType', 'image/webp');
 
-    Storage::disk('local')->assertExists($response->json('data.file_ref'));
+    Storage::disk('public')->assertExists($response->json('data.url'));
 });

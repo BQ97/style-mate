@@ -8,10 +8,11 @@ use App\Models\Customer;
 use App\Models\Employee;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class RecognitionTaskIssuer
 {
-    public function __construct(public PrivateImageStore $images, public AiQueueGuard $queueGuard) {}
+    public function __construct(public AiQueueGuard $queueGuard) {}
 
     /**
      * @return array{0: int, 1: string|array{task_id: int, status: string, is_simulated: false}}
@@ -22,10 +23,8 @@ class RecognitionTaskIssuer
             return [503, $error];
         }
 
-        $ownerType = $actor instanceof Employee ? 'employees' : 'customers';
-
-        if (! $this->images->belongsTo($imageRef, $ownerType, $actor->id, 'garment')) {
-            return [422, '待识别图片引用无效。'];
+        if (! Storage::exists($imageRef)) {
+            return [422, '待识别图片引用无效或不可用，请重新上传。'];
         }
 
         [$task, $created] = DB::transaction(function () use ($actor, $storeId, $imageRef): array {

@@ -354,13 +354,13 @@ async function savePiece() {
   saveError.value = ''
   try {
     if (form.localImage && !imageRef.value) {
-      const upload = await uploadPrivateImage(form.localImage, 'garment')
+      const upload = await uploadPrivateImage(form.localImage)
       if (!isSameRecognitionScope(scope, currentPageScope())) {
         resetFormForSessionChange()
         pageScope = currentPageScope()
         return
       }
-      imageRef.value = upload.file_ref
+      imageRef.value = upload.url
     }
 
     const payload: WardrobeItemInput = {

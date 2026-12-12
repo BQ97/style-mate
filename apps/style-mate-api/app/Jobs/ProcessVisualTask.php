@@ -5,8 +5,9 @@ namespace App\Jobs;
 use App\Models\AiTask;
 use App\Models\Employee;
 use App\Models\Outfit;
+use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
-use App\Support\PrivateImageStore;
+
 use App\Support\VisualImageGenerator;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,7 +40,7 @@ class ProcessVisualTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(VisualTaskIssuer $issuer, PrivateImageStore $images, CurrentStore $currentStore): void
+    public function handle(VisualTaskIssuer $issuer, CurrentStore $currentStore): void
     {
         $task = AiTask::query()->find($this->taskId);
         $operation = $task?->input['operation'] ?? null;
@@ -51,11 +52,15 @@ class ProcessVisualTask implements ShouldQueue
             return;
         }
 
+        app(AiTaskAttemptRecorder::class)->record($task, fn() => $this->process($task, $operation, $issuer, $images, $currentStore));
+    }
+
+    private function process(AiTask $task, string $operation, VisualTaskIssuer $issuer, CurrentStore $currentStore): void
+    {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
         $configKey = $operation === 'mannequin_render' ? 'mannequin' : 'try_on';
 
         $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
-        $ownerType = $task->created_by_employee_id === null ? 'customers' : 'employees';
 
         if (
             $actor === null || $actor->status !== 'active'
@@ -74,7 +79,7 @@ class ProcessVisualTask implements ShouldQueue
             return;
         }
 
-        if ($operation === 'try_on' && (! $images->belongsTo($task->input['person_image_ref'] ?? '', $ownerType, $actor->id, 'try_on')
+        if ($operation === 'try_on' && (! $images->uploadedImageExists($task->input['person_image_ref'] ?? '')
             || ! $issuer->sourcesAvailable($task, $actor))) {
             $this->failTask($task, 'source_unavailable', '本人照片已失效。');
 
@@ -105,7 +110,7 @@ class ProcessVisualTask implements ShouldQueue
             return;
         }
 
-        $committed = DB::transaction(function () use ($task, $operation, $issuer, $imageRef, $actor, $images, $ownerType, $currentStore): bool {
+        $committed = DB::transaction(function () use ($task, $operation, $issuer, $imageRef, $actor, $images, $currentStore): bool {
             $current = AiTask::query()->whereKey($task->id)->lockForUpdate()->first();
 
             if ($current === null || $current->trashed() || $current->status === 'failed') {
@@ -119,13 +124,17 @@ class ProcessVisualTask implements ShouldQueue
                 || ($activeActor instanceof Employee && $currentStore->id($activeActor) !== $current->store_id)
             ) {
                 $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
+                $task->status = $current->status;
+                $task->error_code = $current->error_code;
 
                 return false;
             }
 
             if ($operation === 'try_on' && (! $issuer->sourcesAvailable($current, $activeActor)
-                || ! $images->belongsTo($current->input['person_image_ref'] ?? '', $ownerType, $activeActor->id, 'try_on'))) {
+                || ! $images->uploadedImageExists($current->input['person_image_ref'] ?? ''))) {
                 $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
+                $task->status = $current->status;
+                $task->error_code = $current->error_code;
 
                 return false;
             }
@@ -135,6 +144,8 @@ class ProcessVisualTask implements ShouldQueue
 
                 if ($outfit === null || $issuer->fingerprint($outfit) !== ($current->input['fingerprint'] ?? null)) {
                     $this->failTask($current, 'stale_outfit', '方案单品已变化，请重新生成展示图。');
+                    $task->status = $current->status;
+                    $task->error_code = $current->error_code;
 
                     return false;
                 }
@@ -144,6 +155,7 @@ class ProcessVisualTask implements ShouldQueue
             }
 
             $current->update(['status' => 'succeeded', 'result' => ['image_ref' => $imageRef]]);
+            $task->status = 'succeeded';
 
             return true;
         });

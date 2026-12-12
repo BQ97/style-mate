@@ -10,29 +10,67 @@ use App\Models\StoreMembership;
 use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
 
-test('a customer previews only their own uploaded image', function () {
-    Storage::fake('local');
+test('the removed preview endpoint does not expose uploaded images', function () {
+    Storage::fake('public');
     $owner = Customer::factory()->create();
     $other = Customer::factory()->create();
-    $ref = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('person.png'), 'customers', $owner->id, 'try_on')['file_ref'];
+    $ref = storeTestImage(UploadedFile::fake()->image('person.png'));
     $path = '/api/customer/system/files/preview?'.http_build_query(['file_ref' => $ref]);
 
-    $this->get($path)->assertOk()->assertJsonPath('ret', 401);
+    $this->get($path)->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($other, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 404);
-    $this->actingAs($owner, 'sanctum')->get($path)
-        ->assertOk()
-        ->assertHeader('Cache-Control', 'no-store, private')
-        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    $this->actingAs($owner, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($owner, 'sanctum')->get('/api/customer/system/files/preview?file_ref=../.env')
         ->assertOk()->assertJsonPath('ret', 404);
 });
 
-test('store garment previews are shared within one store but never with another store', function () {
-    Storage::fake('local');
+test('uploads do not register an owner and cannot be used after switching disks', function () {
+    config()->set('filesystems.disks.archive', [
+        'driver' => 'local',
+        'root' => storage_path('framework/testing/disks/archive'),
+        'visibility' => 'private',
+    ]);
+    Storage::fake('archive');
+    Storage::fake('public');
+    config()->set('filesystems.default', 'archive');
+    $owner = Customer::factory()->create();
+
+    $response = $this->actingAs($owner, 'sanctum')->post('/api/customer/system/upload', [
+        'file' => UploadedFile::fake()->image('person.png'),
+        'purpose' => 'try_on',
+    ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ret', 200);
+    $fileRef = $response->json('data.url');
+
+    expect(Schema::hasTable('private_media_assets'))->toBeFalse();
+    Storage::disk('archive')->assertExists($fileRef);
+    Storage::disk('public')->assertMissing($fileRef);
+
+    Queue::fake();
+    config()->set('filesystems.default', 'public');
+    expect(app(PrivateImageStore::class)->uploadedImageExists($fileRef))->toBeFalse();
+
+    $garment = Garment::factory()->create(['customer_id' => $owner->id, 'store_id' => null]);
+    $this->actingAs($owner, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $fileRef])
+        ->assertOk()->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '待识别图片引用无效或不可用，请重新上传。');
+    $this->actingAs($owner, 'sanctum')->postJson('/api/customer/try-on/tasks', [
+        'garment_ids' => [$garment->id],
+        'person_image_ref' => $fileRef,
+    ])->assertOk()->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '本人照片引用无效或不可用，请重新上传。');
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('ai_tasks', 0);
+});
+
+test('store garment records are shared within one store but never with another store', function () {
+    Storage::fake('public');
     $store = Store::factory()->create();
     $otherStore = Store::factory()->create();
     $owner = Employee::factory()->create();
@@ -41,56 +79,114 @@ test('store garment previews are shared within one store but never with another 
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $owner->id]);
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $teammate->id]);
     StoreMembership::factory()->create(['store_id' => $otherStore->id, 'employee_id' => $outsider->id]);
-    $ref = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'employees', $owner->id, 'garment')['file_ref'];
-    Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'image_ref' => $ref]);
-    $path = '/api/employee/system/files/preview?'.http_build_query(['file_ref' => $ref]);
+    $ref = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'image_ref' => $ref]);
+    $path = "/api/employee/wardrobe/items/{$garment->id}";
 
-    $this->actingAs($teammate, 'sanctum')->get($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $this->actingAs($teammate, 'sanctum')->get($path)->assertOk()->assertJsonPath('data.garment.image_ref', $ref);
     $this->actingAs($outsider, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 404);
     $owner->memberships()->where('store_id', $store->id)->update(['status' => 'removed']);
-    $this->actingAs($owner, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($owner, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 403);
 });
 
-test('generated try-on images are readable only by the task creator and mannequin images follow outfit visibility', function () {
-    Storage::fake('local');
+test('generated image references follow task and outfit visibility', function () {
+    Storage::fake('public');
     $owner = Customer::factory()->create();
     $other = Customer::factory()->create();
     $tryOnRef = 'generated/try_on/1/12345678-1234-1234-1234-123456789abc.png';
     $mannequinRef = 'generated/mannequin/2/12345678-1234-1234-1234-123456789abc.png';
-    Storage::disk('local')->put($tryOnRef, 'image');
-    Storage::disk('local')->put($mannequinRef, 'image');
-    AiTask::factory()->create([
+    Storage::disk('public')->put($tryOnRef, 'image');
+    Storage::disk('public')->put($mannequinRef, 'image');
+    $task = AiTask::factory()->create([
         'created_by_customer_id' => $owner->id, 'created_by_employee_id' => null,
         'task_type' => 'try_on', 'status' => 'succeeded', 'input' => ['operation' => 'try_on'],
         'result' => ['image_ref' => $tryOnRef],
     ]);
-    Outfit::factory()->create([
+    $outfit = Outfit::factory()->create([
         'customer_id' => $owner->id, 'created_by_customer_id' => $owner->id,
         'mannequin_image_ref' => $mannequinRef,
     ]);
 
-    foreach ([$tryOnRef, $mannequinRef] as $ref) {
-        $path = '/api/customer/system/files/preview?'.http_build_query(['file_ref' => $ref]);
-        $this->actingAs($other, 'sanctum')->get($path)->assertOk()->assertJsonPath('ret', 404);
-        $this->actingAs($owner, 'sanctum')->get($path)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
-    }
+    $this->actingAs($other, 'sanctum')->getJson("/api/customer/try-on/tasks/{$task->id}")->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($owner, 'sanctum')->getJson("/api/customer/try-on/tasks/{$task->id}")->assertOk()->assertJsonPath('data.result.image_ref', $tryOnRef);
+    $this->actingAs($other, 'sanctum')->getJson("/api/customer/outfits/{$outfit->id}")->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($owner, 'sanctum')->getJson("/api/customer/outfits/{$outfit->id}")->assertOk()->assertJsonPath('data.outfit.mannequin_image_ref', $mannequinRef);
 });
 
-test('an uploader can delete an unused image but not one attached to an active garment', function () {
-    Storage::fake('local');
+test('delete requests are refused without removing uploaded images', function () {
+    Storage::fake('public');
     $owner = Customer::factory()->create();
-    $other = Customer::factory()->create();
-    $images = app(PrivateImageStore::class);
-    $unused = $images->store(UploadedFile::fake()->image('unused.png'), 'customers', $owner->id, 'garment')['file_ref'];
-    $used = $images->store(UploadedFile::fake()->image('used.png'), 'customers', $owner->id, 'garment')['file_ref'];
+    $unused = storeTestImage(UploadedFile::fake()->image('unused.png'));
+    $used = storeTestImage(UploadedFile::fake()->image('used.png'));
     Garment::factory()->create(['customer_id' => $owner->id, 'image_ref' => $used]);
+    $employee = Employee::factory()->create();
+    $employeeImage = storeTestImage(UploadedFile::fake()->image('avatar.png'));
 
-    $this->actingAs($other, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $unused])
-        ->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $used])
-        ->assertOk()->assertJsonPath('ret', 409);
+        ->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $unused])
-        ->assertOk()->assertJsonPath('data.deleted', true);
-    Storage::disk('local')->assertExists($used);
-    Storage::disk('local')->assertMissing($unused);
+        ->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($employee, 'sanctum')->deleteJson('/api/employee/system/files', ['file_ref' => $employeeImage])
+        ->assertOk()->assertJsonPath('ret', 404);
+    Storage::disk('public')->assertExists($used);
+    Storage::disk('public')->assertExists($unused);
+    Storage::disk('public')->assertExists($employeeImage);
+});
+
+test('delete requests stay unavailable for images referenced by soft-deleted garments', function () {
+    Storage::fake('public');
+    $owner = Customer::factory()->create();
+    $fileRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    $garment = Garment::factory()->create(['customer_id' => $owner->id, 'image_ref' => $fileRef]);
+    $garment->delete();
+
+    $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $fileRef])
+        ->assertOk()->assertJsonPath('ret', 404);
+
+    Storage::disk('public')->assertExists($fileRef);
+});
+
+test('delete requests stay unavailable for images referenced by completed task history', function () {
+    Storage::fake('public');
+    $owner = Customer::factory()->create();
+    $fileRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    AiTask::factory()->create([
+        'created_by_customer_id' => $owner->id,
+        'created_by_employee_id' => null,
+        'task_type' => 'recognition',
+        'status' => 'succeeded',
+        'input' => ['image_ref' => $fileRef],
+    ]);
+
+    $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $fileRef])
+        ->assertOk()->assertJsonPath('ret', 404);
+
+    Storage::disk('public')->assertExists($fileRef);
+});
+
+test('delete requests leave unregistered legacy images untouched', function () {
+    Storage::fake('public');
+    $owner = Customer::factory()->create();
+    $fileRef = "customers/{$owner->id}/garment/12345678-1234-1234-1234-123456789abc.png";
+    Storage::disk('public')->put($fileRef, 'legacy image');
+
+    $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $fileRef])
+        ->assertOk()->assertJsonPath('ret', 404);
+
+    Storage::disk('public')->assertExists($fileRef);
+});
+
+test('a legacy image on the current disk remains usable without registration', function () {
+    Storage::fake('public');
+    $owner = Customer::factory()->create();
+    $fileRef = "customers/{$owner->id}/garment/12345678-1234-1234-1234-123456789abc.png";
+    Storage::disk('public')->put($fileRef, 'legacy image');
+    $other = Customer::factory()->create();
+    $this->actingAs($other, 'sanctum')->postJson('/api/customer/wardrobe/items', [
+        'category' => 'tops', 'source' => 'manual', 'image_ref' => $fileRef,
+    ])->assertOk()->assertJsonPath('data.garment.image_ref', $fileRef);
+
+    $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $fileRef])
+        ->assertOk()->assertJsonPath('ret', 404);
+    Storage::disk('public')->assertExists($fileRef);
 });

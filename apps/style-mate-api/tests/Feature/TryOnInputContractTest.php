@@ -4,7 +4,6 @@ use App\Models\Customer;
 use App\Models\Garment;
 use App\Models\Outfit;
 use App\Models\OutfitItem;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -13,12 +12,11 @@ use Illuminate\Support\Facades\Storage;
 uses(LazilyRefreshDatabase::class);
 
 test('accepts an outfit as the only try-on source', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     Queue::fake();
     $customer = Customer::factory()->create();
-    $images = app(PrivateImageStore::class);
-    $personRef = $images->store(UploadedFile::fake()->image('person.png'), 'customers', $customer->id, 'try_on')['file_ref'];
-    $garmentRef = $images->store(UploadedFile::fake()->image('shirt.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create([
         'customer_id' => $customer->id,
         'created_by_customer_id' => $customer->id,

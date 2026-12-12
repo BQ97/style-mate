@@ -11,21 +11,21 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
-use App\Support\PrivateImageStore;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 #[RouteGroup('admin')]
 #[Middleware(['auth:sanctum', 'admin'])]
 class SystemController extends Controller
 {
     /**
-     * 上传消费者允许使用的文件，返回私有文件引用。
+     * 上传管理员允许使用的文件。
      *
-     * @param  UploadFileRequest  $request  上传文件及文件用途。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{file_ref: string, mime_type: string, size: int}}
+     * @param  UploadFileRequest  $request  上传文件
+     * @return array{0: int, 1: string}|array{0: int, 1: array{mimeType: string|null, size: int, lastModified: int, visibility: string, url: string}}
      */
-    #[Post('system/files', name: 'admin.system.upload-file')]
-    public function uploadFile(UploadFileRequest $request, PrivateImageStore $images): array
+    #[Post('system/upload', name: 'admin.system.upload-file')]
+    public function uploadFile(UploadFileRequest $request): array
     {
         $file = $request->file('file');
 
@@ -33,7 +33,15 @@ class SystemController extends Controller
             return [422, '请选择要上传的图片。'];
         }
 
-        return [200, $images->store($file, 'managers', $request->user()->id, $request->validated('purpose'))];
+        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()).'.'.$file->getClientOriginalExtension());
+
+        return [200, [
+            'mimeType' => $file->getMimeType(),
+            'size' => Storage::size($path),
+            'lastModified' => Storage::lastModified($path),
+            'visibility' => Storage::getVisibility($path),
+            'url' => $path,
+        ]];
     }
 
     /**
@@ -62,35 +70,5 @@ class SystemController extends Controller
         $manager->save();
 
         return [200, ['admin' => $manager->only(['id', 'name', 'nickname'])]];
-    }
-
-    /**
-     * 查询当前管理员穿搭偏好。
-     *
-     * @param  BasicRequest  $request  当前已认证请求。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{preferences: array<string, mixed>}}
-     */
-    #[Get('system/preferences', name: 'admin.system.preferences')]
-    public function showPreferences(BasicRequest $request): array
-    {
-        $param = $request->validated();
-
-        // TODO: 查询当前管理员主动设置的可选穿搭偏好。
-        return $this->notImplemented();
-    }
-
-    /**
-     * 设置当前管理员穿搭偏好。
-     *
-     * @param  UpdatePreferencesRequest  $request  需要保存的偏好设置字段。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{preferences: array<string, mixed>}}
-     */
-    #[Patch('system/preferences', name: 'admin.system.update-preferences')]
-    public function updatePreferences(UpdatePreferencesRequest $request): array
-    {
-        $param = $request->validated();
-
-        // TODO: 校验并保存偏好，允许清空且不将偏好设为使用功能的前置条件，针对当前管理员。
-        return $this->notImplemented();
     }
 }

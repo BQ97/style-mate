@@ -3,7 +3,6 @@
 use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Garment;
-use App\Support\PrivateImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -100,10 +99,10 @@ test('a customer can update and delete only their own garment', function () {
 });
 
 test('a customer cannot confirm another customer recognition task', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
     $otherCustomer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $task = AiTask::factory()->create([
         'created_by_customer_id' => $otherCustomer->id,
         'status' => 'succeeded',
@@ -125,11 +124,10 @@ test('a customer cannot confirm another customer recognition task', function () 
 });
 
 test('a customer cannot confirm recognition with a different original image', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $images = app(PrivateImageStore::class);
-    $originalRef = $images->store(UploadedFile::fake()->image('original.png'), 'customers', $customer->id, 'garment')['file_ref'];
-    $replacementRef = $images->store(UploadedFile::fake()->image('replacement.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $originalRef = storeTestImage(UploadedFile::fake()->image('original.png'));
+    $replacementRef = storeTestImage(UploadedFile::fake()->image('replacement.png'));
     $task = AiTask::factory()->create([
         'created_by_customer_id' => $customer->id,
         'status' => 'succeeded',
@@ -150,23 +148,26 @@ test('a customer cannot confirm recognition with a different original image', fu
     $this->assertDatabaseCount('garments', 0);
 });
 
-test('a customer cannot use a person photo as a garment image', function () {
-    Storage::fake('local');
+test('a customer can use an uploaded image without checking its former purpose', function () {
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('person.png'), 'customers', $customer->id, 'try_on')['file_ref'];
+    $imageRef = $this->actingAs($customer, 'sanctum')->post('/api/customer/system/upload', [
+        'file' => UploadedFile::fake()->image('person.png'), 'purpose' => 'try_on',
+    ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', ['category' => 'tops', 'source' => 'manual', 'image_ref' => $imageRef])
         ->assertOk()
-        ->assertJsonPath('ret', 422);
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.image_ref', $imageRef);
 
-    $this->assertDatabaseCount('garments', 0);
+    $this->assertDatabaseHas('garments', ['customer_id' => $customer->id, 'image_ref' => $imageRef]);
 });
 
 test('a confirmed recognition task cannot be reused after its garment is deleted', function () {
-    Storage::fake('local');
+    Storage::fake('public');
     $customer = Customer::factory()->create();
-    $imageRef = app(PrivateImageStore::class)->store(UploadedFile::fake()->image('coat.png'), 'customers', $customer->id, 'garment')['file_ref'];
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $task = AiTask::factory()->create([
         'created_by_customer_id' => $customer->id, 'created_by_employee_id' => null,
         'task_type' => 'recognition', 'status' => 'succeeded',

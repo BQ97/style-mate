@@ -39,13 +39,12 @@ class AiTaskController extends Controller
     #[Get('ai-tasks/{taskId}', name: 'admin.ai-task.show')]
     public function show(int $taskId, RouteParametersRequest $request, AiTaskDiagnostics $diagnostics): array
     {
-        $task = AiTask::query()->with(['createdByEmployee:id,name,nickname', 'createdByCustomer:id,name,nickname'])
-            ->find($taskId);
+        $task = AiTask::query()->find($taskId);
 
         if ($task !== null) {
             Gate::authorize('view', $task);
         }
 
-        return $task === null ? [404, '任务不存在。'] : [200, ['task' => $diagnostics->present($task)]];
+        return $task === null ? [404, '任务不存在。'] : [200, ['task' => $diagnostics->presentDetail($task)]];
     }
 }

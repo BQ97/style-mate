@@ -13,7 +13,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 
 uses(LazilyRefreshDatabase::class);
 
-test('admin operations summarize stores, AI task status and claims without claim secrets', function () {
+test('admin operations summarize stores and AI task status without claim secrets', function () {
     $manager = Manager::factory()->create();
     $employee = Employee::factory()->create();
     $customer = Customer::factory()->create();
@@ -29,7 +29,7 @@ test('admin operations summarize stores, AI task status and claims without claim
     $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview')
         ->assertOk()->assertJsonPath('data.stores', 1)
         ->assertJsonPath('data.ai_tasks.failed', 1)
-        ->assertJsonPath('data.service_claims', 1);
+        ->assertJsonMissingPath('data.service_claims');
     $this->actingAs($manager, 'sanctum')->getJson('/api/admin/stores?keyword=Main')
         ->assertOk()->assertJsonPath('data.data.0.active_members_count', 1);
     $this->actingAs($manager, 'sanctum')->getJson("/api/admin/stores/{$store->id}")
@@ -40,4 +40,40 @@ test('admin operations summarize stores, AI task status and claims without claim
     $this->actingAs($manager, 'sanctum')->getJson("/api/admin/service-claims/{$claim->id}")
         ->assertOk()->assertJsonPath('data.customer.id', $customer->id)
         ->assertJsonMissingPath('data.claim.claim_link_id');
+});
+
+test('dashboard reports bounded task metrics without exposing private data', function () {
+    $this->travelTo(now()->startOfSecond());
+    $manager = Manager::factory()->create();
+    $customer = Customer::factory()->create();
+    AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'failed']);
+    AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'succeeded']);
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'task_type' => 'outfit', 'status' => 'pending',
+        'input' => ['operation' => 'plan', 'prompt' => 'private prompt'],
+    ]);
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'task_type' => 'outfit', 'status' => 'failed',
+        'input' => ['operation' => 'mannequin_render', 'image_ref' => 'private image'],
+    ]);
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'task_type' => 'try_on', 'status' => 'succeeded',
+        'created_at' => now()->subDays(31),
+    ]);
+
+    $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview?days=30')
+        ->assertOk()->assertJsonPath('data.operations.recognition.failure_rate', 0.5)
+        ->assertJsonPath('data.operations.plan.pending', 1)
+        ->assertJsonPath('data.operations.mannequin_render.failed', 1)
+        ->assertJsonPath('data.operations.try_on.succeeded', 0)
+        ->assertJsonPath('data.operations.try_on.failure_rate', null)
+        ->assertJsonPath('data.operations.recognition.average_duration_ms', null)
+        ->assertJsonPath('data.operations.recognition.cost', null)
+        ->assertJsonMissing(['prompt' => 'private prompt'])
+        ->assertJsonMissing(['image_ref' => 'private image']);
+
+    $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview?days=366')
+        ->assertOk()->assertJsonPath('ret', 422)->assertJsonPath('msg', '统计天数不能超过365天。');
+    $this->actingAs($customer, 'sanctum')->getJson('/api/admin/dashboard/overview')
+        ->assertOk()->assertJsonPath('ret', 403);
 });
