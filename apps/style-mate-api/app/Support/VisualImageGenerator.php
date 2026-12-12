@@ -14,7 +14,7 @@ class VisualImageGenerator
     public static function generateMannequin(array $garmentRefs): ImageResponse
     {
         return Image::of('Create a full outfit preview on a faceless retail mannequin using every attached garment reference. Preserve colors, silhouette, and the garment combination. Do not depict a real person.')
-            ->attachments(array_map(fn(string $ref): ImageAttachment => ImageAttachment::fromStorage($ref), $garmentRefs))
+            ->attachments(array_map(fn (string $ref): ImageAttachment => ImageAttachment::fromStorage($ref, 'public'), $garmentRefs))
             ->withHeaders([
                 'X-Failover-Enabled' => 'true',
             ])
@@ -33,11 +33,11 @@ class VisualImageGenerator
      */
     public static function generateTryOn(string $personRef, array $garmentRefs): ImageResponse
     {
-        $garmentImages = array_map(fn(string $ref): ImageAttachment => ImageAttachment::fromStorage($ref), $garmentRefs);
+        $garmentImages = array_map(fn (string $ref): ImageAttachment => ImageAttachment::fromStorage($ref, 'public'), $garmentRefs);
 
         return Image::of('Create a virtual try-on preview of the person in the first reference photo wearing the garments in the remaining reference photos. Preserve the person identity and the garments as closely as possible.')
             ->attachments([
-                ImageAttachment::fromStorage($personRef),
+                ImageAttachment::fromStorage($personRef, 'public'),
                 ...$garmentImages,
             ])
             ->withProviderOptions([

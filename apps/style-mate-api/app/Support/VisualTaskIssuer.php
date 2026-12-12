@@ -12,11 +12,16 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 class VisualTaskIssuer
 {
-    public function __construct(public OutfitStore $outfits, public AiQueueGuard $queueGuard, public StoreProductAccess $storeProducts) {}
+    public function __construct(
+        public OutfitStore $outfits,
+        public AiQueueGuard $queueGuard,
+        public StoreProductAccess $storeProducts,
+        public PublicImageStore $images,
+        public ImageReferenceCleaner $imageReferences,
+    ) {}
 
     /**
      * @return array{0: int, 1: string|array<string, mixed>}
@@ -45,7 +50,7 @@ class VisualTaskIssuer
 
         $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
 
-        if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))) {
+        if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn ($ref): bool => ! $this->images->exists($ref))) {
             return [422, '方案衣物原图不可用，请重新上传。'];
         }
 
@@ -56,7 +61,7 @@ class VisualTaskIssuer
             'outfit_id' => $outfit->id,
             'image_refs' => $refs,
             'fingerprint' => $fingerprint,
-        ], $outfit->id);
+        ], $outfit->id, $outfit->taxonomy_version_id ?? $this->outfits->taxonomy->publishedVersionId());
     }
 
     /**
@@ -69,11 +74,12 @@ class VisualTaskIssuer
             return [503, $error];
         }
 
-        if (! Storage::exists($input['person_image_ref'])) {
+        if (! $this->images->exists($input['person_image_ref'])) {
             return [422, '本人照片引用无效或不可用，请重新上传。'];
         }
 
         $outfitId = $input['outfit_id'] ?? null;
+        $taxonomyVersionId = $this->outfits->taxonomy->publishedVersionId();
 
         if ($outfitId !== null) {
             $outfit = $this->outfits->visible($actor, $storeId)->find($outfitId);
@@ -85,6 +91,7 @@ class VisualTaskIssuer
             Gate::forUser($actor)->authorize('view', $outfit);
 
             $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
+            $taxonomyVersionId = $outfit->taxonomy_version_id ?? $taxonomyVersionId;
         } else {
             $garmentIds = $input['garment_ids'];
             $query = Garment::query()->whereKey($garmentIds);
@@ -108,12 +115,12 @@ class VisualTaskIssuer
                 return [422, '衣物不属于当前有权衣橱。'];
             }
 
-            $refs = array_map(fn(int $id): ?string => $garments[$id]->image_ref, $garmentIds);
+            $refs = array_map(fn (int $id): ?string => $garments[$id]->image_ref, $garmentIds);
         }
 
         if (
             $refs === [] || count($refs) > 4 || in_array(null, $refs, true)
-            || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))
+            || collect($refs)->contains(fn ($ref): bool => ! $this->images->exists($ref))
         ) {
             return [422, '试穿衣物原图不可用，请重新上传。'];
         }
@@ -124,7 +131,7 @@ class VisualTaskIssuer
             'image_refs' => $refs,
             'outfit_id' => $outfitId,
             'garment_ids' => $input['garment_ids'] ?? null,
-        ], $outfitId);
+        ], $outfitId, $taxonomyVersionId);
     }
 
     public function find(int $taskId, Employee|Customer $actor, ?int $storeId, string $operation): ?AiTask
@@ -146,7 +153,7 @@ class VisualTaskIssuer
     {
         return $this->owned($actor, $storeId, 'try_on')->with('outfit:id,title,status')
             ->orderByDesc('id')->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
-            ->through(fn(AiTask $task): array => $this->present($task));
+            ->through(fn (AiTask $task): array => $this->present($task));
     }
 
     /**
@@ -177,16 +184,14 @@ class VisualTaskIssuer
             $locked->delete();
         });
 
-        if (is_string($imageRef)) {
-            Storage::delete($imageRef);
-        }
+        $this->imageReferences->deleteIfUnreferenced(is_string($imageRef) ? $imageRef : null);
 
         return [200, ['task_id' => $task->id, 'deleted' => true]];
     }
 
     public function fingerprint(Outfit $outfit): string
     {
-        return hash('sha256', json_encode($outfit->items()->orderBy('position')->get()->map(fn($item): array => [
+        return hash('sha256', json_encode($outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
             $item->garment_id,
             $item->position,
             $item->item_snapshot,
@@ -237,7 +242,7 @@ class VisualTaskIssuer
         $available = $query->pluck('image_ref', 'id');
 
         return $available->count() === count($garmentIds)
-            && array_map(fn(int $id): ?string => $available->get($id), $garmentIds) === $refs;
+            && array_map(fn (int $id): ?string => $available->get($id), $garmentIds) === $refs;
     }
 
     /**
@@ -258,12 +263,18 @@ class VisualTaskIssuer
      * @param  array<string, mixed>  $input
      * @return array{0: int, 1: array<string, mixed>}
      */
-    private function queue(Employee|Customer $actor, ?int $storeId, string $type, array $input, ?int $outfitId): array
+    private function queue(Employee|Customer $actor, ?int $storeId, string $type, array $input, ?int $outfitId, ?int $taxonomyVersionId): array
     {
-        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId): array {
+        if ($taxonomyVersionId === null) {
+            return [503, '衣物分类规则尚未发布，请稍后重试。'];
+        }
+
+        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
-            $query = $this->owned($actor, $storeId, $input['operation'])->whereIn('status', ['pending', 'processing']);
-            $existing = $query->latest('id')->limit(20)->get()->first(fn(AiTask $task): bool => $task->input === $input);
+            $query = $this->owned($actor, $storeId, $input['operation'])
+                ->where('taxonomy_version_id', $taxonomyVersionId)
+                ->whereIn('status', ['pending', 'processing']);
+            $existing = $query->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $input);
 
             if ($existing !== null) {
                 return [$existing, false];
@@ -274,7 +285,9 @@ class VisualTaskIssuer
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'store_id' => $storeId,
                 'outfit_id' => $outfitId,
+                'taxonomy_version_id' => $taxonomyVersionId,
                 'task_type' => $type,
+                'operation' => $input['operation'],
                 'status' => 'pending',
                 'is_simulated' => false,
                 'input' => $input,

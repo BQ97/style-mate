@@ -12,11 +12,14 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 class OutfitStore
 {
-    public function __construct(public StoreProductAccess $storeProducts) {}
+    public function __construct(
+        public StoreProductAccess $storeProducts,
+        public ImageReferenceCleaner $imageReferences,
+        public GarmentTaxonomy $taxonomy,
+    ) {}
 
     /**
      * @return Builder<Outfit>
@@ -44,19 +47,21 @@ class OutfitStore
      */
     public function create(Employee|Customer $actor, ?int $storeId, array $input): array
     {
-        $items = $this->validatedItems($actor, $storeId, $input['items']);
+        $taxonomyVersionId = $this->taxonomy->publishedVersionId();
+        $items = $taxonomyVersionId === null ? null : $this->validatedItems($actor, $storeId, $input['items']);
 
         if ($items === null) {
             return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
         }
 
-        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items): Outfit {
+        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items, $taxonomyVersionId): Outfit {
             $outfit = Outfit::query()->create([
                 ...Arr::only($input, ['title', 'description', 'conditions']),
                 'store_id' => $storeId,
                 'customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
+                'taxonomy_version_id' => $taxonomyVersionId,
                 'status' => 'draft',
             ]);
             $outfit->items()->createMany($items);
@@ -76,9 +81,11 @@ class OutfitStore
         Gate::forUser($actor)->authorize('update', $outfit);
 
         $items = null;
+        $taxonomyVersionId = $outfit->taxonomy_version_id;
 
         if (isset($input['items'])) {
-            $items = $this->validatedItems($actor, $storeId, $input['items']);
+            $taxonomyVersionId = $this->taxonomy->publishedVersionId();
+            $items = $taxonomyVersionId === null ? null : $this->validatedItems($actor, $storeId, $input['items']);
 
             if ($items === null) {
                 return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
@@ -87,10 +94,11 @@ class OutfitStore
 
         $staleMannequinRef = null;
 
-        DB::transaction(function () use ($outfit, $input, $items, &$staleMannequinRef): void {
+        DB::transaction(function () use ($outfit, $input, $items, $taxonomyVersionId, &$staleMannequinRef): void {
             $outfit->fill(Arr::only($input, ['title', 'description', 'conditions']));
 
             if ($items !== null) {
+                $outfit->taxonomy_version_id = $taxonomyVersionId;
                 $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
                     $item->garment_id,
                     $item->position,
@@ -114,9 +122,7 @@ class OutfitStore
             $outfit->save();
         });
 
-        if (is_string($staleMannequinRef)) {
-            Storage::delete($staleMannequinRef);
-        }
+        $this->imageReferences->deleteIfUnreferenced($staleMannequinRef);
 
         return [200, $this->present($outfit->refresh())];
     }
@@ -237,6 +243,13 @@ class OutfitStore
 
         if ($garments->count() !== count($items)) {
             return null;
+        }
+
+        foreach ($garments as $garment) {
+            if ($garment->taxonomy_version_id !== null
+                && ! $this->taxonomy->acceptsGarmentAttributes($garment->toArray(), $garment->taxonomy_version_id)) {
+                return null;
+            }
         }
 
         usort($items, fn (array $left, array $right): int => $left['position'] <=> $right['position']);

@@ -12,7 +12,7 @@ use App\Models\OutfitItem;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Support\CurrentStore;
-use App\Support\PrivateImageStore;
+use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -63,7 +63,7 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     $recognition = $this->actingAs($actor, 'sanctum')
         ->postJson("/api/{$role}/wardrobe/recognition-tasks", ['image_ref' => $garmentRef])
         ->assertOk()->assertJsonPath('ret', 200)->json('data.task_id');
-    (new ProcessRecognitionTask($recognition))->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class));
+    (new ProcessRecognitionTask($recognition))->handle(app(RecognitionResultMapper::class), app(PublicImageStore::class), app(CurrentStore::class));
     expect(AiTask::findOrFail($recognition)->input['image_ref'])->toBe($garmentRef);
     expect(AiTask::findOrFail($recognition)->status)->toBe('succeeded');
     RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->first()->path === $garmentRef
@@ -73,7 +73,7 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     $tryOn = $this->actingAs($actor, 'sanctum')
         ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId], 'person_image_ref' => $personRef])
         ->assertOk()->assertJsonPath('ret', 200)->json('data.task_id');
-    (new ProcessVisualTask($tryOn))->handle(app(VisualTaskIssuer::class), app(PrivateImageStore::class), app(CurrentStore::class));
+    (new ProcessVisualTask($tryOn))->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class));
     $task = AiTask::findOrFail($tryOn);
     expect($task->status)->toBe('succeeded')
         ->and($task->input['person_image_ref'])->toBe($personRef)
@@ -247,7 +247,7 @@ test('a late mannequin result cannot overwrite an edited outfit', function () {
 
     app(ProcessVisualTask::class, ['taskId' => $created->json('data.task_id')])->handle(
         app(VisualTaskIssuer::class),
-        app(PrivateImageStore::class),
+        app(PublicImageStore::class),
         app(CurrentStore::class),
     );
 
@@ -394,7 +394,7 @@ test('a try-on task fails when selected garment is removed before queue executio
     Image::fake();
 
     app(ProcessVisualTask::class, ['taskId' => $created->json('data.task_id')])->handle(
-        app(VisualTaskIssuer::class), app(PrivateImageStore::class), app(CurrentStore::class),
+        app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class),
     );
 
     $this->actingAs($customer, 'sanctum')

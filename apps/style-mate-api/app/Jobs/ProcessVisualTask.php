@@ -7,21 +7,21 @@ use App\Models\Employee;
 use App\Models\Outfit;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
-
+use App\Support\PublicImageStore;
 use App\Support\VisualImageGenerator;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Laravel\Ai\Responses\ImageResponse;
 use Throwable;
 
 class ProcessVisualTask implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 4;
 
     public int $timeout = 60;
 
@@ -40,7 +40,7 @@ class ProcessVisualTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(VisualTaskIssuer $issuer, CurrentStore $currentStore): void
+    public function handle(VisualTaskIssuer $issuer, PublicImageStore $images, CurrentStore $currentStore): void
     {
         $task = AiTask::query()->find($this->taskId);
         $operation = $task?->input['operation'] ?? null;
@@ -52,10 +52,10 @@ class ProcessVisualTask implements ShouldQueue
             return;
         }
 
-        app(AiTaskAttemptRecorder::class)->record($task, fn() => $this->process($task, $operation, $issuer, $images, $currentStore));
+        app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $operation, $issuer, $images, $currentStore));
     }
 
-    private function process(AiTask $task, string $operation, VisualTaskIssuer $issuer, CurrentStore $currentStore): void
+    private function process(AiTask $task, string $operation, VisualTaskIssuer $issuer, PublicImageStore $images, CurrentStore $currentStore): ?ImageResponse
     {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
         $configKey = $operation === 'mannequin_render' ? 'mannequin' : 'try_on';
@@ -68,22 +68,22 @@ class ProcessVisualTask implements ShouldQueue
         ) {
             $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
 
-            return;
+            return null;
         }
 
         $refs = $task->input['image_refs'] ?? [];
 
-        if (! is_array($refs) || $refs === [] || collect($refs)->contains(fn($ref): bool => ! is_string($ref) || ! Storage::exists($ref))) {
+        if (! is_array($refs) || $refs === [] || collect($refs)->contains(fn ($ref): bool => ! $images->exists($ref))) {
             $this->failTask($task, 'source_unavailable', '图片素材或访问权限已失效。');
 
-            return;
+            return null;
         }
 
         if ($operation === 'try_on' && (! $images->uploadedImageExists($task->input['person_image_ref'] ?? '')
             || ! $issuer->sourcesAvailable($task, $actor))) {
             $this->failTask($task, 'source_unavailable', '本人照片已失效。');
 
-            return;
+            return null;
         }
 
         $outfit = $operation === 'mannequin_render' ? Outfit::query()->find($task->outfit_id) : null;
@@ -91,7 +91,7 @@ class ProcessVisualTask implements ShouldQueue
         if ($operation === 'mannequin_render' && ($outfit === null || $issuer->fingerprint($outfit) !== ($task->input['fingerprint'] ?? null))) {
             $this->failTask($task, 'stale_outfit', '方案单品已变化，请重新生成展示图。');
 
-            return;
+            return null;
         }
 
         $response = $operation === 'mannequin_render'
@@ -102,12 +102,12 @@ class ProcessVisualTask implements ShouldQueue
             'image/webp' => 'webp',
             default => 'png',
         };
-        $imageRef = "generated/{$configKey}/{$task->id}/" . Str::uuid() . '.' . $extension;
+        $imageRef = "generated/{$configKey}/{$task->id}/".Str::uuid().'.'.$extension;
 
-        if (! Storage::put($imageRef, (string) $response)) {
+        if (! $images->put($imageRef, (string) $response)) {
             $this->failTask($task, 'storage_error', '生成图片无法保存，请重试。');
 
-            return;
+            return $response;
         }
 
         $committed = DB::transaction(function () use ($task, $operation, $issuer, $imageRef, $actor, $images, $currentStore): bool {
@@ -161,8 +161,10 @@ class ProcessVisualTask implements ShouldQueue
         });
 
         if (! $committed) {
-            Storage::delete($imageRef);
+            $images->delete($imageRef);
         }
+
+        return $response;
     }
 
     public function failed(?Throwable $exception): void

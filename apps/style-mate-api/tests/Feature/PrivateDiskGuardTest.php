@@ -10,7 +10,7 @@ use App\Models\Garment;
 use App\Models\Manager;
 use App\Models\Outfit;
 use App\Support\CurrentStore;
-use App\Support\PrivateImageStore;
+use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -32,16 +32,17 @@ test('the public named disk accepts uploads with private visibility configured',
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     Storage::disk('public')->assertExists($fileRef);
-    expect(app(PrivateImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
+    expect(app(PublicImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
 });
 
-test('a configured local disk alias accepts uploads and keeps the configured disk reference', function () {
+test('uploads always use the public disk when a different default disk is configured', function () {
     config()->set('filesystems.disks.media_alias', [
         'driver' => 'local',
         'root' => storage_path('framework/testing/disks/media-alias'),
         'visibility' => 'public',
     ]);
     Storage::fake('media_alias');
+    Storage::fake('public');
     config()->set('filesystems.default', 'media_alias');
     $customer = Customer::factory()->create();
 
@@ -49,8 +50,9 @@ test('a configured local disk alias accepts uploads and keeps the configured dis
         'file' => UploadedFile::fake()->image('photo.png'),
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
-    Storage::disk('media_alias')->assertExists($fileRef);
-    expect(app(PrivateImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
+    Storage::disk('public')->assertExists($fileRef);
+    Storage::disk('media_alias')->assertMissing($fileRef);
+    expect(app(PublicImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
 });
 
 test('an image on the public disk can be used by another user', function () {
@@ -81,7 +83,7 @@ test('an image on an old disk is unavailable to current-disk image operations', 
     config()->set('filesystems.default', 'local');
     config()->set('filesystems.disks.archive.visibility', 'public');
 
-    expect(app(PrivateImageStore::class)->uploadedImageExists($fileRef))->toBeFalse();
+    expect(app(PublicImageStore::class)->uploadedImageExists($fileRef))->toBeFalse();
     Storage::disk('archive')->assertExists($fileRef);
 });
 
@@ -132,8 +134,9 @@ test('direct image storage accepts a public visibility disk', function () {
     Storage::disk('exposed')->assertExists($fileRef);
 });
 
-test('a configured private default disk stores uploads at the returned relative path', function () {
+test('uploads remain on the public disk when the configured default is private', function () {
     Storage::fake('local');
+    Storage::fake('public');
     config()->set('filesystems.disks.archive', [
         'driver' => 'local',
         'root' => Storage::disk('local')->path(''),
@@ -147,8 +150,9 @@ test('a configured private default disk stores uploads at the returned relative 
     ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('ret', 200);
     $ref = $response->json('data.url');
 
-    expect(app(PrivateImageStore::class)->uploadedImageExists($ref))->toBeTrue();
-    Storage::disk('local')->assertExists($ref);
+    expect(app(PublicImageStore::class)->uploadedImageExists($ref))->toBeTrue();
+    Storage::disk('public')->assertExists($ref);
+    Storage::disk('local')->assertMissing($ref);
     expect(config('filesystems.default'))->toBe('archive');
 });
 
@@ -204,7 +208,7 @@ test('a visual task stores its generated image on the public disk', function () 
     $generated = base64_encode(UploadedFile::fake()->image('generated.png')->getContent());
     Image::fake([$generated]);
 
-    (new ProcessVisualTask($task->id))->handle($issuer, app(PrivateImageStore::class), app(CurrentStore::class));
+    (new ProcessVisualTask($task->id))->handle($issuer, app(PublicImageStore::class), app(CurrentStore::class));
 
     $task->refresh();
     expect($task->status)->toBe('succeeded')
@@ -229,7 +233,7 @@ test('queued recognition and visual tasks can use images on a public disk', func
         ],
     ]]);
     $customer = Customer::factory()->create();
-    $images = app(PrivateImageStore::class);
+    $images = app(PublicImageStore::class);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
@@ -253,7 +257,7 @@ test('queued recognition and visual tasks can use images on a public disk', func
         ]);
 
         if ($operation === 'recognition') {
-            (new ProcessRecognitionTask($task->id))->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class));
+            (new ProcessRecognitionTask($task->id))->handle(app(RecognitionResultMapper::class), app(PublicImageStore::class), app(CurrentStore::class));
         } else {
             (new ProcessVisualTask($task->id))->handle($issuer, $images, app(CurrentStore::class));
         }

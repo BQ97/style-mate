@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Employee;
 
 use App\Http\Requests\Shared\OutfitGenerationRequest as BaseOutfitGenerationRequest;
+use App\Support\GarmentTaxonomy;
 
 class OutfitGenerationRequest extends BaseOutfitGenerationRequest
 {
@@ -11,9 +12,9 @@ class OutfitGenerationRequest extends BaseOutfitGenerationRequest
      *
      * @return array<string, array<int, string>>
      */
-    public function rules(): array
+    public function rules(GarmentTaxonomy $taxonomy): array
     {
-        return array_merge(parent::rules(), [
+        return array_merge(parent::rules($taxonomy), [
             'source' => ['required', 'in:store_wardrobe,store_products,mixed'],
         ]);
     }

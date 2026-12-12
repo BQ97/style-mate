@@ -38,7 +38,7 @@ test('AI configuration reports runtime settings without credentials or unverifie
         ->assertJsonPath('data.operations.mannequin_render.model', 'image-model')
         ->assertJsonPath('data.operations.try_on.state', 'unverified')
         ->assertJsonPath('data.operations.plan.job_timeout_seconds', 60)
-        ->assertJsonPath('data.operations.plan.max_attempts', 3)
+        ->assertJsonPath('data.operations.plan.max_attempts', 4)
         ->assertJsonPath('data.quota.enforced', false)
         ->assertJsonPath('data.quota.limits', null)
         ->assertDontSee('secret-text-key')->assertDontSee('secret-image-key')

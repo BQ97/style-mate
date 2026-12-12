@@ -1,5 +1,7 @@
 <?php
 
+use App\Jobs\ProcessRecognitionTask;
+use App\Jobs\ProcessVisualTask;
 use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -7,7 +9,7 @@ use App\Models\Garment;
 use App\Models\Outfit;
 use App\Models\Store;
 use App\Models\StoreMembership;
-use App\Support\PrivateImageStore;
+use App\Support\PublicImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -30,7 +32,7 @@ test('the removed preview endpoint does not expose uploaded images', function ()
         ->assertOk()->assertJsonPath('ret', 404);
 });
 
-test('uploads do not register an owner and cannot be used after switching disks', function () {
+test('uploads use the fixed public disk regardless of the configured default', function () {
     config()->set('filesystems.disks.archive', [
         'driver' => 'local',
         'root' => storage_path('framework/testing/disks/archive'),
@@ -48,25 +50,26 @@ test('uploads do not register an owner and cannot be used after switching disks'
     $fileRef = $response->json('data.url');
 
     expect(Schema::hasTable('private_media_assets'))->toBeFalse();
-    Storage::disk('archive')->assertExists($fileRef);
-    Storage::disk('public')->assertMissing($fileRef);
+    Storage::disk('archive')->assertMissing($fileRef);
+    Storage::disk('public')->assertExists($fileRef);
 
     Queue::fake();
-    config()->set('filesystems.default', 'public');
-    expect(app(PrivateImageStore::class)->uploadedImageExists($fileRef))->toBeFalse();
+    config()->set('filesystems.default', 'archive');
+    expect(app(PublicImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
 
-    $garment = Garment::factory()->create(['customer_id' => $owner->id, 'store_id' => null]);
+    $garment = Garment::factory()->create(['customer_id' => $owner->id, 'store_id' => null, 'image_ref' => $fileRef]);
     $this->actingAs($owner, 'sanctum')
         ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $fileRef])
-        ->assertOk()->assertJsonPath('ret', 422)
-        ->assertJsonPath('msg', '待识别图片引用无效或不可用，请重新上传。');
+        ->assertOk()->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.status', 'pending');
     $this->actingAs($owner, 'sanctum')->postJson('/api/customer/try-on/tasks', [
         'garment_ids' => [$garment->id],
         'person_image_ref' => $fileRef,
-    ])->assertOk()->assertJsonPath('ret', 422)
-        ->assertJsonPath('msg', '本人照片引用无效或不可用，请重新上传。');
-    Queue::assertNothingPushed();
-    $this->assertDatabaseCount('ai_tasks', 0);
+    ])->assertOk()->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.status', 'pending');
+    Queue::assertPushed(ProcessRecognitionTask::class);
+    Queue::assertPushed(ProcessVisualTask::class);
+    $this->assertDatabaseCount('ai_tasks', 2);
 });
 
 test('store garment records are shared within one store but never with another store', function () {

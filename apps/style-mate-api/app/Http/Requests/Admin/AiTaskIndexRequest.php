@@ -17,7 +17,7 @@ class AiTaskIndexRequest extends PaginatedRequest
             'store_id' => ['sometimes', 'integer', 'min:1'],
             'status' => ['sometimes', 'in:pending,processing,succeeded,failed'],
             'task_type' => ['sometimes', 'in:recognition,try_on,outfit'],
-            'operation' => ['sometimes', 'in:plan,mannequin_render,try_on'],
+            'operation' => ['sometimes', 'in:recognition,plan,mannequin_render,try_on'],
             'created_by_employee_id' => ['sometimes', 'integer', 'min:1'],
             'created_by_customer_id' => ['sometimes', 'integer', 'min:1'],
             'created_from' => ['sometimes', 'date_format:Y-m-d'],

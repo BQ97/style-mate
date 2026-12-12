@@ -14,7 +14,11 @@ use Illuminate\Support\Facades\Gate;
 
 class OutfitPlanIssuer
 {
-    public function __construct(public AiQueueGuard $queueGuard, public StoreProductAccess $storeProducts) {}
+    public function __construct(
+        public AiQueueGuard $queueGuard,
+        public StoreProductAccess $storeProducts,
+        public GarmentTaxonomy $taxonomy,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $input
@@ -26,17 +30,24 @@ class OutfitPlanIssuer
             return [503, $error];
         }
 
+        $taxonomyVersionId = $this->taxonomy->publishedVersionId();
+
+        if ($taxonomyVersionId === null) {
+            return [503, '衣物分类规则尚未发布，请稍后重试。'];
+        }
+
         $garments = $this->candidates($actor, $storeId, $input);
 
         if ($garments->isEmpty() || (isset($input['garment_ids']) && $garments->count() !== count($input['garment_ids']))) {
             return [422, '没有符合条件且有权使用的衣物。'];
         }
 
-        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $input, $garments): array {
+        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $input, $garments, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $taskInput = [
                 ...$input,
                 'operation' => 'plan',
+                'taxonomy_version_id' => $taxonomyVersionId,
                 'candidate_ids' => $garments->pluck('id')->all(),
             ];
             $tasks = AiTask::query()->where('task_type', 'outfit')
@@ -60,7 +71,9 @@ class OutfitPlanIssuer
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'store_id' => $storeId,
+                'taxonomy_version_id' => $taxonomyVersionId,
                 'task_type' => 'outfit',
+                'operation' => 'plan',
                 'status' => 'pending',
                 'is_simulated' => false,
                 'input' => $taskInput,
@@ -131,7 +144,10 @@ class OutfitPlanIssuer
             });
         }
 
-        return $query->orderBy('id')->limit(20)->get();
+        return $query->orderBy('id')->limit(20)->get()
+            ->filter(fn (Garment $garment): bool => $garment->taxonomy_version_id === null
+                || $this->taxonomy->acceptsGarmentAttributes($garment->toArray(), $garment->taxonomy_version_id))
+            ->values();
     }
 
     public function find(int $taskId, Employee|Customer $actor, ?int $storeId): ?AiTask

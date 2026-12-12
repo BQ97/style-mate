@@ -4,6 +4,7 @@ use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Manager;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -108,4 +109,42 @@ test('admin task diagnostics report storage changes without exposing raw errors'
         ->assertOk()->assertJsonPath('data.task.error_code', 'storage_changed')
         ->assertJsonPath('data.task.error_message', '图片存储配置已变更。')
         ->assertDontSee('private storage detail');
+});
+
+test('admin task details expose available attempt metadata without raw task payloads', function () {
+    $manager = Manager::factory()->create();
+    $task = AiTask::factory()->create([
+        'task_type' => 'recognition',
+        'input' => ['operation' => 'recognition', 'image_ref' => 'private/input.png'],
+        'result' => ['attributes' => ['category' => 'tops'], 'image_ref' => 'private/result.png'],
+    ]);
+    $startedAt = now()->subSeconds(3);
+
+    DB::table('ai_task_attempts')->insert([
+        'ai_task_id' => $task->id,
+        'attempt_number' => 1,
+        'status' => 'succeeded',
+        'provider' => 'deepseek',
+        'model' => 'deepseek-flash',
+        'started_at' => $startedAt,
+        'completed_at' => now(),
+        'input_tokens' => 120,
+        'output_tokens' => 35,
+        'cost_amount' => '0.125000',
+        'cost_currency' => 'USD',
+        'created_at' => $startedAt,
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($manager, 'sanctum')->getJson("/api/admin/ai-tasks/{$task->id}")
+        ->assertOk()->assertJsonPath('data.task.recorded_attempt_count', 1)
+        ->assertJsonPath('data.task.attempts.0.provider', 'deepseek')
+        ->assertJsonPath('data.task.attempts.0.model', 'deepseek-flash')
+        ->assertJsonPath('data.task.attempts.0.input_tokens', 120)
+        ->assertJsonPath('data.task.attempts.0.output_tokens', 35)
+        ->assertJsonPath('data.task.attempts.0.cost_amount', 0.125)
+        ->assertJsonPath('data.task.attempts.0.cost_currency', 'USD')
+        ->assertJsonMissing(['image_ref' => 'private/input.png'])
+        ->assertJsonMissing(['image_ref' => 'private/result.png'])
+        ->assertJsonMissing(['category' => 'tops']);
 });

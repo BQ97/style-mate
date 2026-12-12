@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\BasicRequest;
+use App\Support\GarmentTaxonomy;
 
 class UpdateGarmentRequest extends BasicRequest
 {
@@ -11,19 +12,19 @@ class UpdateGarmentRequest extends BasicRequest
      *
      * @return array<string, array<int, string>>
      */
-    public function rules(): array
+    public function rules(GarmentTaxonomy $taxonomy): array
     {
         return array_merge($this->routeParameterRules(), [
             'image_ref' => ['sometimes', 'nullable', 'string', 'max:2048'],
-            'category' => ['sometimes', 'required', 'string', 'max:50'],
-            'subcategory' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'color' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'secondary_color' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'pattern' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'category' => ['sometimes', 'required', 'string', 'max:50', ...$taxonomy->validationRule('category')],
+            'subcategory' => ['sometimes', 'nullable', 'string', 'max:100', ...$taxonomy->validationRule('subcategory', $this->input('category'))],
+            'color' => ['sometimes', 'nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
+            'secondary_color' => ['sometimes', 'nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
+            'pattern' => ['sometimes', 'nullable', 'string', 'max:100', ...$taxonomy->validationRule('pattern')],
             'seasons' => ['sometimes', 'array'],
-            'seasons.*' => ['string', 'max:50'],
+            'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'occasions' => ['sometimes', 'array'],
-            'occasions.*' => ['string', 'max:100'],
+            'occasions.*' => ['string', 'max:100', ...$taxonomy->validationRule('occasion')],
             'size' => ['sometimes', 'nullable', 'string', 'max:50'],
             'brand' => ['sometimes', 'nullable', 'string', 'max:100'],
             'price' => ['sometimes', 'nullable', 'numeric', 'min:0'],

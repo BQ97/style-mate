@@ -4,20 +4,21 @@ namespace App\Jobs;
 
 use App\Ai\Agents\RecognitionAgent;
 use App\Models\AiTask;
-use Illuminate\Support\Facades\Storage;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
+use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Laravel\Ai\Files\Image as ImageAttachment;
+use Laravel\Ai\Responses\AgentResponse;
 use Throwable;
 
 class ProcessRecognitionTask implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 4;
 
     public int $timeout = 60;
 
@@ -36,7 +37,7 @@ class ProcessRecognitionTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(RecognitionResultMapper $mapper, CurrentStore $currentStore): void
+    public function handle(RecognitionResultMapper $mapper, PublicImageStore $images, CurrentStore $currentStore): void
     {
         $task = AiTask::query()->find($this->taskId);
 
@@ -44,10 +45,10 @@ class ProcessRecognitionTask implements ShouldQueue
             return;
         }
 
-        app(AiTaskAttemptRecorder::class)->record($task, fn() => $this->process($task, $mapper, $currentStore));
+        app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $mapper, $images, $currentStore));
     }
 
-    private function process(AiTask $task, RecognitionResultMapper $mapper, CurrentStore $currentStore): void
+    private function process(AiTask $task, RecognitionResultMapper $mapper, PublicImageStore $images, CurrentStore $currentStore): ?AgentResponse
     {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
 
@@ -56,41 +57,43 @@ class ProcessRecognitionTask implements ShouldQueue
 
         if (
             $owner === null || $owner->status !== 'active' || ! is_string($imageRef)
-            || ! Storage::exists($imageRef)
+            || ! $images->exists($imageRef)
             || ($task->created_by_employee_id !== null && $currentStore->id($owner) !== $task->store_id)
         ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);
 
-            return;
+            return null;
         }
 
         $response = (new RecognitionAgent)->prompt(
             'Identify the garment in this single image and provide editable attribute candidates.',
-            attachments: [ImageAttachment::fromStorage($imageRef, (string) config('filesystems.default'))],
+            attachments: [ImageAttachment::fromStorage($imageRef, 'public')],
             timeout: 45,
         );
 
-        $result = $mapper->map($response->toArray());
+        $result = $mapper->map($response->toArray(), $task->taxonomy_version_id);
 
         if ($result === null) {
             $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '识别结果无法使用，请重试或手动录入。']);
 
-            return;
+            return $response;
         }
 
         $currentOwner = $owner->fresh();
 
         if (
             $currentOwner === null || $currentOwner->status !== 'active'
-            || ! Storage::exists($imageRef)
+            || ! $images->exists($imageRef)
             || ($task->created_by_employee_id !== null && $currentStore->id($currentOwner) !== $task->store_id)
         ) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '识别图片或访问权限已失效。']);
 
-            return;
+            return $response;
         }
 
         $task->update(['status' => 'succeeded', 'result' => $result, 'error_code' => null, 'error_message' => null]);
+
+        return $response;
     }
 
     public function failed(?Throwable $exception): void

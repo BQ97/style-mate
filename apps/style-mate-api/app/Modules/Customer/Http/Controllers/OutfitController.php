@@ -15,6 +15,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\ImageReferenceCleaner;
 use App\Support\OutfitPlanIssuer;
 use App\Support\OutfitStore;
 use App\Support\VisualTaskIssuer;
@@ -154,7 +155,7 @@ class OutfitController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, deleted: bool}}
      */
     #[Delete('outfits/{outfitId}', name: 'customer.outfit.destroy')]
-    public function destroy(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
+    public function destroy(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits, ImageReferenceCleaner $imageReferences): array
     {
         $outfit = $outfits->visible($request->user(), null)->find($outfitId);
 
@@ -164,7 +165,9 @@ class OutfitController extends Controller
 
         Gate::authorize('delete', $outfit);
 
+        $imageRef = $outfit->mannequin_image_ref;
         $outfit->delete();
+        $imageReferences->deleteIfUnreferenced($imageRef);
 
         return [200, ['outfit_id' => $outfit->id, 'deleted' => true]];
     }

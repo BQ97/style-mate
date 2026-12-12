@@ -4,16 +4,24 @@ namespace App\Support;
 
 class RecognitionResultMapper
 {
+    public function __construct(public GarmentTaxonomy $taxonomy) {}
+
     /**
      * @param  array<string, mixed>  $response
      * @return array{attributes: array<string, mixed>, confidence: array<string, float>, needs_review: bool}|null
      */
-    public function map(array $response): ?array
+    public function map(array $response, ?int $versionId = null): ?array
     {
         $rawAttributes = $response['attributes'] ?? null;
         $rawConfidence = $response['confidence'] ?? null;
 
         if (! is_array($rawAttributes) || ! is_array($rawConfidence)) {
+            return null;
+        }
+
+        $codes = $this->taxonomy->codes($versionId);
+
+        if ($codes['category'] === []) {
             return null;
         }
 
@@ -43,7 +51,36 @@ class RecognitionResultMapper
             'other' => 'other', '其他' => 'other',
         ];
         $attributes['category'] = $categories[$category] ?? null;
-        $needsReview = $attributes['category'] === null;
+        $needsReview = $attributes['category'] === null
+            || ! in_array($attributes['category'], $codes['category'], true);
+
+        if ($needsReview) {
+            $attributes['category'] = null;
+        }
+
+        $subcategory = $attributes['subcategory'];
+        $allowedSubcategories = $codes['subcategory'][$attributes['category']] ?? [];
+
+        if ($subcategory !== null && $allowedSubcategories !== [] && ! in_array($subcategory, $allowedSubcategories, true)) {
+            $attributes['subcategory'] = null;
+            $needsReview = true;
+        }
+
+        foreach (['color', 'secondary_color', 'pattern'] as $field) {
+            $value = $attributes[$field];
+
+            if ($value === null) {
+                continue;
+            }
+
+            $attributes[$field] = strtolower($value);
+            $type = $field === 'pattern' ? 'pattern' : 'color';
+
+            if (! in_array($attributes[$field], $codes[$type], true)) {
+                $attributes[$field] = null;
+                $needsReview = true;
+            }
+        }
 
         foreach (['seasons' => 4, 'occasions' => 20] as $field => $limit) {
             $values = $rawAttributes[$field] ?? null;
@@ -72,7 +109,7 @@ class RecognitionResultMapper
         foreach ($attributes['seasons'] as $season) {
             $mapped = $seasonMap[strtolower($season)] ?? null;
 
-            if ($mapped !== null) {
+            if ($mapped !== null && in_array($mapped, $codes['season'], true)) {
                 $mappedSeasons[] = $mapped;
             } else {
                 $needsReview = true;
@@ -82,6 +119,22 @@ class RecognitionResultMapper
         $mappedSeasons = array_values(array_unique($mappedSeasons));
         $needsReview = $needsReview || count($mappedSeasons) !== count($attributes['seasons']);
         $attributes['seasons'] = $mappedSeasons;
+
+        $mappedOccasions = [];
+
+        foreach ($attributes['occasions'] as $occasion) {
+            $mapped = strtolower($occasion);
+
+            if (in_array($mapped, $codes['occasion'], true)) {
+                $mappedOccasions[] = $mapped;
+            } else {
+                $needsReview = true;
+            }
+        }
+
+        $mappedOccasions = array_values(array_unique($mappedOccasions));
+        $needsReview = $needsReview || count($mappedOccasions) !== count($attributes['occasions']);
+        $attributes['occasions'] = $mappedOccasions;
 
         foreach (array_keys($limits + ['seasons' => 0, 'occasions' => 0]) as $field) {
             $score = $rawConfidence[$field] ?? null;

@@ -10,6 +10,7 @@ use App\Models\ServiceRecord;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -46,31 +47,46 @@ test('dashboard reports bounded task metrics without exposing private data', fun
     $this->travelTo(now()->startOfSecond());
     $manager = Manager::factory()->create();
     $customer = Customer::factory()->create();
-    AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'failed']);
-    AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'succeeded']);
+    $recognitionFailed = AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'failed']);
+    $recognitionSucceeded = AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'recognition', 'status' => 'succeeded']);
     AiTask::factory()->create([
         'created_by_customer_id' => $customer->id, 'task_type' => 'outfit', 'status' => 'pending',
-        'input' => ['operation' => 'plan', 'prompt' => 'private prompt'],
+        'operation' => 'plan', 'input' => ['operation' => 'plan', 'prompt' => 'private prompt'],
     ]);
     AiTask::factory()->create([
         'created_by_customer_id' => $customer->id, 'task_type' => 'outfit', 'status' => 'failed',
-        'input' => ['operation' => 'mannequin_render', 'image_ref' => 'private image'],
+        'operation' => 'mannequin_render', 'input' => ['operation' => 'mannequin_render', 'image_ref' => 'private image'],
     ]);
     AiTask::factory()->create([
         'created_by_customer_id' => $customer->id, 'task_type' => 'try_on', 'status' => 'succeeded',
         'created_at' => now()->subDays(31),
     ]);
+    $startedAt = now()->subSeconds(2);
+    DB::table('ai_task_attempts')->insert([
+        [
+            'ai_task_id' => $recognitionFailed->id, 'attempt_number' => 1, 'status' => 'failed',
+            'started_at' => $startedAt, 'completed_at' => now(), 'cost_amount' => '0.250000',
+            'cost_currency' => 'USD', 'created_at' => $startedAt, 'updated_at' => now(),
+        ],
+        [
+            'ai_task_id' => $recognitionSucceeded->id, 'attempt_number' => 1, 'status' => 'succeeded',
+            'cost_amount' => null, 'cost_currency' => null,
+            'started_at' => $startedAt, 'completed_at' => now(), 'created_at' => $startedAt, 'updated_at' => now(),
+        ],
+    ]);
 
-    $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview?days=30')
+    $response = $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview?days=30')
         ->assertOk()->assertJsonPath('data.operations.recognition.failure_rate', 0.5)
         ->assertJsonPath('data.operations.plan.pending', 1)
         ->assertJsonPath('data.operations.mannequin_render.failed', 1)
         ->assertJsonPath('data.operations.try_on.succeeded', 0)
         ->assertJsonPath('data.operations.try_on.failure_rate', null)
-        ->assertJsonPath('data.operations.recognition.average_duration_ms', null)
         ->assertJsonPath('data.operations.recognition.cost', null)
         ->assertJsonMissing(['prompt' => 'private prompt'])
         ->assertJsonMissing(['image_ref' => 'private image']);
+    expect($response->json('data.operations.recognition.average_duration_ms'))
+        ->toBeGreaterThan(1900)
+        ->toBeLessThan(2100);
 
     $this->actingAs($manager, 'sanctum')->getJson('/api/admin/dashboard/overview?days=366')
         ->assertOk()->assertJsonPath('ret', 422)->assertJsonPath('msg', '统计天数不能超过365天。');

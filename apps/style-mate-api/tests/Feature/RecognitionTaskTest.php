@@ -9,7 +9,7 @@ use App\Models\Manager;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Support\CurrentStore;
-use App\Support\PrivateImageStore;
+use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -122,10 +122,10 @@ test('a customer recognition task uses the AI SDK default provider and model', f
     $job = app(ProcessRecognitionTask::class, ['taskId' => $created->json('data.task_id')]);
     $job->handle(
         app(RecognitionResultMapper::class),
-        app(PrivateImageStore::class),
+        app(PublicImageStore::class),
         app(CurrentStore::class),
     );
-    $job->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class));
+    $job->handle(app(RecognitionResultMapper::class), app(PublicImageStore::class), app(CurrentStore::class));
 
     $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/ai-tasks/'.$created->json('data.task_id'))
@@ -137,6 +137,7 @@ test('a customer recognition task uses the AI SDK default provider and model', f
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
+        'provider' => 'deepseek', 'model' => 'deepseek-flash',
     ]);
     $this->assertDatabaseCount('ai_task_attempts', 1);
 })->with(['public']);
@@ -152,7 +153,7 @@ test('recognition execution exceptions leave separate sanitized attempts for que
     $job = new ProcessRecognitionTask($taskId);
 
     foreach ([1, 2] as $number) {
-        expect(fn () => $job->handle(app(RecognitionResultMapper::class), app(PrivateImageStore::class), app(CurrentStore::class)))
+        expect(fn () => $job->handle(app(RecognitionResultMapper::class), app(PublicImageStore::class), app(CurrentStore::class)))
             ->toThrow(RuntimeException::class, 'private provider response');
         $this->assertDatabaseHas('ai_task_attempts', [
             'ai_task_id' => $taskId, 'attempt_number' => $number, 'status' => 'failed', 'error_code' => 'execution_error',
@@ -167,11 +168,9 @@ test('recognition execution exceptions leave separate sanitized attempts for que
         ->assertOk()->assertJsonPath('data.task.recorded_attempt_count', 2)
         ->assertJsonPath('data.task.attempts.0.attempt_number', 2)
         ->assertJsonPath('data.task.attempts.0.error_code', 'execution_error')
-        ->assertJsonMissingPath('data.task.attempts.0.provider')
-        ->assertJsonMissingPath('data.task.attempts.0.model')
+        ->assertJsonPath('data.task.attempts.0.provider', 'private-provider-details')
+        ->assertJsonPath('data.task.attempts.0.model', 'private-model-details')
         ->assertDontSee('private provider response')
-        ->assertDontSee('private-provider-details')
-        ->assertDontSee('private-model-details')
         ->assertDontSee($imageRef);
     Queue::assertPushed(ProcessRecognitionTask::class, 1);
 });

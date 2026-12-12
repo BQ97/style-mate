@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\BasicRequest;
+use App\Support\GarmentTaxonomy;
 
 class StoreGarmentRequest extends BasicRequest
 {
@@ -11,20 +12,20 @@ class StoreGarmentRequest extends BasicRequest
      *
      * @return array<string, array<int, string>>
      */
-    public function rules(): array
+    public function rules(GarmentTaxonomy $taxonomy): array
     {
         return [
             'image_ref' => ['nullable', 'string', 'max:2048'],
             'recognition_task_id' => ['required_if:source,recognition', 'prohibited_unless:source,recognition', 'integer', 'min:1', 'exists:ai_tasks,id'],
-            'category' => ['required', 'string', 'max:50'],
-            'subcategory' => ['nullable', 'string', 'max:100'],
-            'color' => ['nullable', 'string', 'max:50'],
-            'secondary_color' => ['nullable', 'string', 'max:50'],
-            'pattern' => ['nullable', 'string', 'max:100'],
+            'category' => ['required', 'string', 'max:50', ...$taxonomy->validationRule('category')],
+            'subcategory' => ['nullable', 'string', 'max:100', ...$taxonomy->validationRule('subcategory', $this->input('category'))],
+            'color' => ['nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
+            'secondary_color' => ['nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
+            'pattern' => ['nullable', 'string', 'max:100', ...$taxonomy->validationRule('pattern')],
             'seasons' => ['sometimes', 'array'],
-            'seasons.*' => ['string', 'max:50'],
+            'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'occasions' => ['sometimes', 'array'],
-            'occasions.*' => ['string', 'max:100'],
+            'occasions.*' => ['string', 'max:100', ...$taxonomy->validationRule('occasion')],
             'source' => ['required', 'in:manual,recognition'],
             'size' => ['nullable', 'string', 'max:50'],
             'brand' => ['nullable', 'string', 'max:100'],

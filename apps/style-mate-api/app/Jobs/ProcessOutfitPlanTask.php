@@ -9,13 +9,14 @@ use App\Support\CurrentStore;
 use App\Support\OutfitPlanIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Laravel\Ai\Responses\AgentResponse;
 use Throwable;
 
 class ProcessOutfitPlanTask implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 4;
 
     public int $timeout = 60;
 
@@ -46,7 +47,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
         app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $issuer, $currentStore));
     }
 
-    private function process(AiTask $task, OutfitPlanIssuer $issuer, CurrentStore $currentStore): void
+    private function process(AiTask $task, OutfitPlanIssuer $issuer, CurrentStore $currentStore): ?AgentResponse
     {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
         $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
@@ -55,7 +56,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             || ($task->created_by_employee_id !== null && $currentStore->id($actor) !== $task->store_id)) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '衣物来源或访问权限已失效。']);
 
-            return;
+            return null;
         }
 
         $input = $task->input;
@@ -66,7 +67,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
         if ($authorizedIds === [] || $authorizedIds !== $originalIds) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '衣物来源或访问权限已失效。']);
 
-            return;
+            return null;
         }
 
         $preferences = $task->created_by_customer_id === null ? null : $actor->stylePreference;
@@ -81,14 +82,15 @@ class ProcessOutfitPlanTask implements ShouldQueue
             '预算上限' => $budgetMax,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
 
-        $response = (new OutfitPlanAgent($task->id))->prompt($prompt, timeout: 45)->toArray();
-        $items = $response['items'] ?? null;
+        $response = (new OutfitPlanAgent($task->id))->prompt($prompt, timeout: 45);
+        $output = $response->toArray();
+        $items = $output['items'] ?? null;
 
-        if (! is_array($items) || count($items) < 1 || count($items) > 4 || ! is_string($response['description'] ?? null)
-            || mb_strlen($response['description']) > 2000) {
+        if (! is_array($items) || count($items) < 1 || count($items) > 4 || ! is_string($output['description'] ?? null)
+            || mb_strlen($output['description']) > 2000) {
             $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果无法使用，请重试。']);
 
-            return;
+            return $response;
         }
 
         $selectedIds = [];
@@ -102,7 +104,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
                 || in_array($item['garment_id'], $selectedIds, true) || in_array($item['position'], $positions, true)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果无法使用，请重试。']);
 
-                return;
+                return $response;
             }
 
             $selectedIds[] = $item['garment_id'];
@@ -112,7 +114,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             if (in_array($garment->color, $excludedColors, true)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果包含已排除颜色。']);
 
-                return;
+                return $response;
             }
 
             $totalPrice += (float) $garment->price;
@@ -121,7 +123,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
         if ($budgetMax !== null && $totalPrice > (float) $budgetMax) {
             $task->update(['status' => 'failed', 'error_code' => 'budget_exceeded', 'error_message' => '生成方案超出预算。']);
 
-            return;
+            return $response;
         }
 
         $activeActor = $actor->fresh();
@@ -133,14 +135,16 @@ class ProcessOutfitPlanTask implements ShouldQueue
             || $freshIds !== $originalIds) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '衣物来源或访问权限已失效。']);
 
-            return;
+            return $response;
         }
 
         usort($items, fn (array $left, array $right): int => $left['position'] <=> $right['position']);
         $task->update(['status' => 'succeeded', 'result' => [
             'items' => $items,
-            'description' => trim($response['description']),
+            'description' => trim($output['description']),
         ]]);
+
+        return $response;
     }
 
     public function failed(?Throwable $exception): void

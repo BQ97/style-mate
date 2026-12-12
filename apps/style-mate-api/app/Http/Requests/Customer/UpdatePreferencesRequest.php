@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\BasicRequest;
+use App\Support\GarmentTaxonomy;
 
 class UpdatePreferencesRequest extends BasicRequest
 {
@@ -11,19 +12,19 @@ class UpdatePreferencesRequest extends BasicRequest
      *
      * @return array<string, array<int, string>>
      */
-    public function rules(): array
+    public function rules(GarmentTaxonomy $taxonomy): array
     {
         return [
             'occasions' => ['sometimes', 'nullable', 'array', 'max:20'],
-            'occasions.*' => ['string', 'max:100'],
+            'occasions.*' => ['string', 'max:100', ...$taxonomy->validationRule('occasion')],
             'styles' => ['sometimes', 'nullable', 'array', 'max:20'],
             'styles.*' => ['string', 'max:100'],
             'preferred_colors' => ['sometimes', 'nullable', 'array', 'max:20'],
-            'preferred_colors.*' => ['string', 'max:50'],
+            'preferred_colors.*' => ['string', 'max:50', ...$taxonomy->validationRule('color')],
             'avoided_colors' => ['sometimes', 'nullable', 'array', 'max:20'],
-            'avoided_colors.*' => ['string', 'max:50'],
+            'avoided_colors.*' => ['string', 'max:50', ...$taxonomy->validationRule('color')],
             'seasons' => ['sometimes', 'nullable', 'array', 'max:4'],
-            'seasons.*' => ['string', 'max:50'],
+            'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'budget_max' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999999999.99'],
             'size_preferences' => ['sometimes', 'nullable', 'array', 'max:20'],
             'size_preferences.*' => ['string', 'max:50'],

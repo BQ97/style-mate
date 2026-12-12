@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'store_id',
     'customer_id',
     'created_by_employee_id',
+    'taxonomy_version_id',
     'image_ref',
     'recognition_task_id',
     'category',

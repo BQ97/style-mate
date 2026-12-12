@@ -7,6 +7,7 @@ use App\Http\Requests\Employee\GarmentIndexRequest;
 use App\Http\Requests\Employee\StoreGarmentRequest;
 use App\Http\Requests\Employee\UpdateStoreGarmentRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Models\AiTask;
 use App\Models\Garment;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
@@ -17,7 +18,9 @@ use App\Routing\Attributes\RouteGroup;
 use App\Support\CurrentStore;
 use App\Support\GarmentCatalog;
 use App\Support\GarmentRecognition;
-
+use App\Support\GarmentTaxonomy;
+use App\Support\ImageReferenceCleaner;
+use App\Support\PublicImageStore;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -52,7 +55,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Post('wardrobe/items', name: 'employee.wardrobe.store')]
-    public function store(StoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, GarmentRecognition $recognition): array
+    public function store(StoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, GarmentRecognition $recognition, PublicImageStore $images, GarmentTaxonomy $taxonomy): array
     {
         $employee = $request->user();
         $storeId = $currentStore->id($employee);
@@ -63,6 +66,11 @@ class WardrobeController extends Controller
 
         $attributes = $request->validated();
         $imageRef = $attributes['image_ref'] ?? null;
+        $taxonomyVersionId = $taxonomy->publishedVersionId();
+
+        if ($taxonomyVersionId === null || ! $taxonomy->acceptsGarmentAttributes($attributes, $taxonomyVersionId)) {
+            return [422, '衣物分类或标签不符合当前已发布规则。'];
+        }
 
         if ($imageRef !== null && ! $images->uploadedImageExists($imageRef)) {
             return [422, '衣物图片引用无效。'];
@@ -76,15 +84,27 @@ class WardrobeController extends Controller
             $attributes['sale_status'] ??= 'unknown';
         }
 
-        return DB::transaction(function () use ($attributes, $imageRef, $employee, $storeId, $recognition, $catalog): array {
+        return DB::transaction(function () use ($attributes, $imageRef, $employee, $storeId, $recognition, $catalog, $taxonomy, $taxonomyVersionId): array {
+            $garmentTaxonomyVersionId = $taxonomyVersionId;
+
             if ($attributes['source'] === 'recognition' && ($imageRef === null || ! $recognition->eligible($attributes['recognition_task_id'], $imageRef, $employee, $storeId))) {
                 return [422, '识别任务不可用于创建该衣物。'];
+            }
+
+            if ($attributes['source'] === 'recognition') {
+                $recognitionTask = AiTask::query()->find($attributes['recognition_task_id']);
+                $garmentTaxonomyVersionId = $recognitionTask?->taxonomy_version_id ?? $taxonomyVersionId;
+
+                if (! $taxonomy->acceptsGarmentAttributes($attributes, $garmentTaxonomyVersionId)) {
+                    return [422, '识别结果不符合其分类规则版本。'];
+                }
             }
 
             $garment = Garment::query()->create([
                 ...$attributes,
                 'store_id' => $storeId,
                 'created_by_employee_id' => $employee->id,
+                'taxonomy_version_id' => $garmentTaxonomyVersionId,
             ]);
 
             return [200, ['garment' => $catalog->present($garment)]];
@@ -124,7 +144,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}
      */
     #[Patch('wardrobe/items/{garmentId}', name: 'employee.wardrobe.update')]
-    public function update(int $garmentId, UpdateStoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog,): array
+    public function update(int $garmentId, UpdateStoreGarmentRequest $request, CurrentStore $currentStore, GarmentCatalog $catalog, PublicImageStore $images, ImageReferenceCleaner $imageReferences, GarmentTaxonomy $taxonomy): array
     {
         $employee = $request->user();
         $storeId = $currentStore->id($employee);
@@ -147,12 +167,27 @@ class WardrobeController extends Controller
             return [422, '衣物图片引用无效。'];
         }
 
+        $previousImageRef = array_key_exists('image_ref', $attributes) ? $garment->image_ref : null;
+        $taxonomyFields = ['category', 'subcategory', 'color', 'secondary_color', 'pattern', 'seasons', 'occasions'];
+
+        if (array_intersect($taxonomyFields, array_keys($attributes)) !== []) {
+            $taxonomyVersionId = $taxonomy->publishedVersionId();
+            $mergedAttributes = array_merge($garment->only($taxonomyFields), Arr::only($attributes, $taxonomyFields));
+
+            if ($taxonomyVersionId === null || ! $taxonomy->acceptsGarmentAttributes($mergedAttributes, $taxonomyVersionId)) {
+                return [422, '衣物分类或标签不符合当前已发布规则。'];
+            }
+
+            $attributes['taxonomy_version_id'] = $taxonomyVersionId;
+        }
+
         if ($garment->source !== 'store_product' && (array_key_exists('price', $attributes) || array_key_exists('sale_status', $attributes))) {
             return [422, '价格和可售状态仅适用于门店商品。'];
         }
 
         $garment->fill($attributes);
         $garment->save();
+        $imageReferences->deleteIfUnreferenced($previousImageRef === $garment->image_ref ? null : $previousImageRef);
 
         return [200, ['garment' => $catalog->present($garment)]];
     }
@@ -165,7 +200,7 @@ class WardrobeController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{garment_id: int, deleted: bool}}
      */
     #[Delete('wardrobe/items/{garmentId}', name: 'employee.wardrobe.destroy')]
-    public function destroy(int $garmentId, RouteParametersRequest $request, CurrentStore $currentStore): array
+    public function destroy(int $garmentId, RouteParametersRequest $request, CurrentStore $currentStore, ImageReferenceCleaner $imageReferences): array
     {
         $storeId = $currentStore->id($request->user());
 
@@ -181,7 +216,9 @@ class WardrobeController extends Controller
 
         Gate::authorize('delete', $garment);
 
+        $imageRef = $garment->image_ref;
         $garment->delete();
+        $imageReferences->deleteIfUnreferenced($imageRef);
 
         return [200, ['garment_id' => $garmentId, 'deleted' => true]];
     }

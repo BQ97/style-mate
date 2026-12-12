@@ -8,11 +8,14 @@ use App\Models\Customer;
 use App\Models\Employee;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 class RecognitionTaskIssuer
 {
-    public function __construct(public AiQueueGuard $queueGuard) {}
+    public function __construct(
+        public AiQueueGuard $queueGuard,
+        public PublicImageStore $images,
+        public GarmentTaxonomy $taxonomy,
+    ) {}
 
     /**
      * @return array{0: int, 1: string|array{task_id: int, status: string, is_simulated: false}}
@@ -23,15 +26,22 @@ class RecognitionTaskIssuer
             return [503, $error];
         }
 
-        if (! Storage::exists($imageRef)) {
+        $taxonomyVersionId = $this->taxonomy->publishedVersionId();
+
+        if ($taxonomyVersionId === null) {
+            return [503, '衣物分类规则尚未发布，请稍后重试。'];
+        }
+
+        if (! $this->images->exists($imageRef)) {
             return [422, '待识别图片引用无效或不可用，请重新上传。'];
         }
 
-        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $imageRef): array {
+        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $imageRef, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
 
             $tasks = AiTask::query()->where('task_type', 'recognition')
                 ->where('store_id', $storeId)
+                ->where('taxonomy_version_id', $taxonomyVersionId)
                 ->where('input->image_ref', $imageRef)
                 ->whereIn('status', ['pending', 'processing']);
 
@@ -51,7 +61,9 @@ class RecognitionTaskIssuer
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'store_id' => $storeId,
+                'taxonomy_version_id' => $taxonomyVersionId,
                 'task_type' => 'recognition',
+                'operation' => 'recognition',
                 'status' => 'pending',
                 'is_simulated' => false,
                 'input' => ['image_ref' => $imageRef],

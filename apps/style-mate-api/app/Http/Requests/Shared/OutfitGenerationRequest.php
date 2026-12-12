@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Shared;
 
 use App\Http\Requests\BasicRequest;
+use App\Support\GarmentTaxonomy;
 
 class OutfitGenerationRequest extends BasicRequest
 {
@@ -11,19 +12,19 @@ class OutfitGenerationRequest extends BasicRequest
      *
      * @return array<string, array<int, string>>
      */
-    public function rules(): array
+    public function rules(GarmentTaxonomy $taxonomy): array
     {
         return array_merge($this->routeParameterRules(), [
             'source' => ['required', 'in:personal_wardrobe,store_wardrobe,store_products,mixed'],
-            'occasion' => ['required', 'string', 'max:100'],
+            'occasion' => ['required', 'string', 'max:100', ...$taxonomy->validationRule('occasion')],
             'style' => ['nullable', 'string', 'max:100'],
             'budget_max' => ['nullable', 'numeric', 'min:0'],
             'seasons' => ['sometimes', 'array'],
-            'seasons.*' => ['string', 'max:50'],
+            'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'preferred_colors' => ['sometimes', 'array'],
-            'preferred_colors.*' => ['string', 'max:50'],
+            'preferred_colors.*' => ['string', 'max:50', ...$taxonomy->validationRule('color')],
             'excluded_colors' => ['sometimes', 'array'],
-            'excluded_colors.*' => ['string', 'max:50'],
+            'excluded_colors.*' => ['string', 'max:50', ...$taxonomy->validationRule('color')],
             'garment_ids' => ['sometimes', 'array', 'max:20'],
             'garment_ids.*' => ['integer', 'min:1', 'distinct', 'exists:garments,id'],
         ]);

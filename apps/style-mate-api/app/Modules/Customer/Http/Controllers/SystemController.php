@@ -14,6 +14,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\PublicImageStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -28,7 +29,7 @@ class SystemController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{mimeType: string|null, size: int, lastModified: int, visibility: string, url: string}}
      */
     #[Post('system/upload', name: 'customer.system.upload-file')]
-    public function uploadFile(UploadFileRequest $request): array
+    public function uploadFile(UploadFileRequest $request, PublicImageStore $images): array
     {
         $file = $request->file('file');
 
@@ -36,13 +37,17 @@ class SystemController extends Controller
             return [422, '请选择要上传的图片。'];
         }
 
-        $path = $file->storeAs(date('Ymd'), md5_file($file->getRealPath()).'.'.$file->getClientOriginalExtension());
+        $path = $images->store($file, date('Ymd'), md5_file($file->getRealPath()).'.'.$file->getClientOriginalExtension());
+
+        if (! is_string($path)) {
+            return [500, '图片保存失败。'];
+        }
 
         return [200, [
             'mimeType' => $file->getMimeType(),
-            'size' => Storage::size($path),
-            'lastModified' => Storage::lastModified($path),
-            'visibility' => Storage::getVisibility($path),
+            'size' => Storage::disk('public')->size($path),
+            'lastModified' => Storage::disk('public')->lastModified($path),
+            'visibility' => Storage::disk('public')->getVisibility($path),
             'url' => $path,
         ]];
     }

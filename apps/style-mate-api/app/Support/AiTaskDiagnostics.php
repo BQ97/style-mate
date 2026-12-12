@@ -29,7 +29,10 @@ class AiTaskDiagnostics
         }
 
         if (isset($filters['operation'])) {
-            $query->where('input->operation', $filters['operation']);
+            $query->where(function ($query) use ($filters): void {
+                $query->where('operation', $filters['operation'])
+                    ->orWhere('input->operation', $filters['operation']);
+            });
         }
 
         if (isset($filters['created_from'])) {
@@ -50,7 +53,7 @@ class AiTaskDiagnostics
      */
     public function present(AiTask $task): array
     {
-        $operation = $task->input['operation'] ?? null;
+        $operation = $task->operation ?? $task->input['operation'] ?? null;
         $errorMessage = match ($task->error_code) {
             'source_unavailable' => '任务素材或访问权限已失效。',
             'invalid_model_output' => '模型输出无法使用。',
@@ -60,6 +63,7 @@ class AiTaskDiagnostics
             'storage_changed' => '图片存储配置已变更。',
             'unsafe_storage' => '私有图片存储配置不安全。',
             'provider_error' => 'AI 服务暂时不可用。',
+            'execution_error' => '任务执行失败。',
             default => $task->status === 'failed' ? '任务执行失败。' : null,
         };
 
@@ -67,7 +71,7 @@ class AiTaskDiagnostics
             ...$task->only(['id', 'store_id', 'outfit_id', 'task_type', 'status', 'is_simulated', 'created_at', 'updated_at']),
             'error_code' => $this->safeErrorCode($task->error_code),
             'error_message' => $errorMessage,
-            'operation' => in_array($operation, ['plan', 'mannequin_render', 'try_on'], true) ? $operation : null,
+            'operation' => in_array($operation, ['recognition', 'plan', 'mannequin_render', 'try_on'], true) ? $operation : null,
             'creator' => $task->created_by_employee_id !== null
                 ? ['type' => 'employee', 'id' => $task->created_by_employee_id]
                 : ['type' => 'customer', 'id' => $task->created_by_customer_id],
@@ -85,7 +89,10 @@ class AiTaskDiagnostics
             ...$this->present($task),
             'recorded_attempt_count' => (clone $attempts)->count(),
             'attempts' => $attempts->orderByDesc('attempt_number')->limit(20)
-                ->get(['attempt_number', 'status', 'started_at', 'completed_at', 'error_code'])
+                ->get([
+                    'attempt_number', 'status', 'provider', 'model', 'started_at', 'completed_at',
+                    'input_tokens', 'output_tokens', 'cost_amount', 'cost_currency', 'error_code',
+                ])
                 ->map(function (object $attempt): array {
                     $started = Carbon::parse($attempt->started_at);
                     $completed = $attempt->completed_at === null ? null : Carbon::parse($attempt->completed_at);
@@ -93,10 +100,16 @@ class AiTaskDiagnostics
                     return [
                         'attempt_number' => $attempt->attempt_number,
                         'status' => $attempt->status,
+                        'provider' => $attempt->provider,
+                        'model' => $attempt->model,
                         'started_at' => $attempt->started_at,
                         'completed_at' => $attempt->completed_at,
                         'duration_seconds_approx' => $completed !== null && $completed->greaterThanOrEqualTo($started)
                             ? (int) $started->diffInSeconds($completed) : null,
+                        'input_tokens' => $attempt->input_tokens,
+                        'output_tokens' => $attempt->output_tokens,
+                        'cost_amount' => $attempt->cost_amount,
+                        'cost_currency' => $attempt->cost_currency,
                         'error_code' => $this->safeErrorCode($attempt->error_code),
                     ];
                 })->all(),

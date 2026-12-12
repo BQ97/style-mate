@@ -36,6 +36,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'customer_id',
     'created_by_employee_id',
     'created_by_customer_id',
+    'taxonomy_version_id',
     'service_id',
     'status',
     'title',

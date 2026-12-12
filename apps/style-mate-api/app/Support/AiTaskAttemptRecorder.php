@@ -4,6 +4,8 @@ namespace App\Support;
 
 use App\Models\AiTask;
 use Illuminate\Support\Facades\DB;
+use Laravel\Ai\Responses\AgentResponse;
+use Laravel\Ai\Responses\ImageResponse;
 use Throwable;
 
 class AiTaskAttemptRecorder
@@ -27,7 +29,11 @@ class AiTaskAttemptRecorder
         });
 
         try {
-            $execute();
+            $response = $execute();
+
+            if ($response instanceof AgentResponse || $response instanceof ImageResponse) {
+                $this->recordResponseMetadata($attemptId, $response);
+            }
         } catch (Throwable $exception) {
             $this->finish($attemptId, 'failed', 'execution_error');
 
@@ -37,6 +43,17 @@ class AiTaskAttemptRecorder
         if (in_array($task->status, ['succeeded', 'failed'], true)) {
             $this->finish($attemptId, $task->status, $task->status === 'failed' ? $task->error_code : null);
         }
+    }
+
+    private function recordResponseMetadata(int $attemptId, AgentResponse|ImageResponse $response): void
+    {
+        DB::table('ai_task_attempts')->where('id', $attemptId)->update([
+            'provider' => $response->meta->provider,
+            'model' => $response->meta->model,
+            'input_tokens' => $response->usage->inputTokens > 0 ? $response->usage->inputTokens : null,
+            'output_tokens' => $response->usage->outputTokens > 0 ? $response->usage->outputTokens : null,
+            'updated_at' => now(),
+        ]);
     }
 
     private function finish(int $attemptId, string $status, ?string $errorCode): void
