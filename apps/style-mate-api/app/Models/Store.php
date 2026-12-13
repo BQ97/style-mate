@@ -9,13 +9,25 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 /**
+ * @property int $id 门店唯一标识
+ * @property string $name 门店名称
+ * @property int|null $created_by_employee_id 原有员工创建者记录
+ * @property Carbon|null $created_at 记录创建时间
+ * @property Carbon|null $updated_at 记录最后更新时间
+ * @property string $status 门店状态
+ * @property int|null $manager_employee_id 当前店长员工账号 ID
+ * @property int|null $created_by_manager_id 创建门店的管理员账号 ID
  * @property-read Employee|null $createdByEmployee
+ * @property-read Manager|null $createdByManager
  * @property-read Collection<int, Garment> $garments
  * @property-read int|null $garments_count
  * @property-read Collection<int, StoreInvitation> $invitations
  * @property-read int|null $invitations_count
+ * @property-read Employee|null $managerEmployee
  * @property-read Collection<int, StoreMembership> $memberships
  * @property-read int|null $memberships_count
  * @property-read Collection<int, Outfit> $outfits
@@ -27,6 +39,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Store newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Store newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Store query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereCreatedByEmployeeId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereCreatedByManagerId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereManagerEmployeeId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereName($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereStatus($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Store whereUpdatedAt($value)
  *
  * @mixin \Eloquent
  */
@@ -60,6 +80,14 @@ class Store extends Model
     public function managerEmployee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'manager_employee_id');
+    }
+
+    /**
+     * @return HasOne<StoreSubscription, $this>
+     */
+    public function subscription(): HasOne
+    {
+        return $this->hasOne(StoreSubscription::class);
     }
 
     /**

@@ -10,10 +10,24 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\PersonalAccessToken;
 
 /**
+ * @property int $id
+ * @property string|null $name
+ * @property string|null $nickname
+ * @property string $mobile
+ * @property Carbon|null $last_login_at
+ * @property string|null $mini_appid
+ * @property string|null $mini_openid
+ * @property string|null $serv_appid
+ * @property string|null $serv_openid
+ * @property string|null $unionid
+ * @property string $status
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  * @property-read Collection<int, AiTask> $aiTasks
  * @property-read int|null $ai_tasks_count
  * @property-read Collection<int, Garment> $garments
@@ -22,6 +36,7 @@ use Laravel\Sanctum\PersonalAccessToken;
  * @property-read int|null $outfits_count
  * @property-read Collection<int, ServiceClaim> $serviceClaims
  * @property-read int|null $service_claims_count
+ * @property-read CustomerStylePreference|null $stylePreference
  * @property-read Collection<int, PersonalAccessToken> $tokens
  * @property-read int|null $tokens_count
  *
@@ -29,6 +44,19 @@ use Laravel\Sanctum\PersonalAccessToken;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereLastLoginAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereMiniAppid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereMiniOpenid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereMobile($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereName($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereNickname($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereServAppid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereServOpenid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereStatus($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereUnionid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereUpdatedAt($value)
  *
  * @mixin \Eloquent
  */

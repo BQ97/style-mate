@@ -43,7 +43,7 @@ class CustomerController extends Controller
         return [200, $query->orderByDesc('id')
             ->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
             ->through(fn (Customer $customer): array => $customer->only([
-                'id', 'name', 'nickname', 'status', 'created_at',
+                'id', 'name', 'nickname', 'mobile', 'last_login_at', 'status', 'created_at',
             ]))];
 
     }

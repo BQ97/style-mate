@@ -5,30 +5,63 @@ namespace App\Models;
 use Database\Factories\EmployeeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\AiTask> $aiTasks
+ * @property int $id
+ * @property string|null $name
+ * @property string|null $nickname
+ * @property string $mobile
+ * @property Carbon|null $last_login_at
+ * @property string|null $mini_appid
+ * @property string|null $mini_openid
+ * @property string|null $serv_appid
+ * @property string|null $serv_openid
+ * @property string|null $unionid
+ * @property string $role
+ * @property string $status
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property-read Collection<int, AiTask> $aiTasks
  * @property-read int|null $ai_tasks_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Garment> $garmentsCreated
+ * @property-read Collection<int, Garment> $garmentsCreated
  * @property-read int|null $garments_created_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\StoreInvitation> $invitationsCreated
+ * @property-read Collection<int, StoreInvitation> $invitationsCreated
  * @property-read int|null $invitations_created_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\StoreMembership> $memberships
+ * @property-read Collection<int, StoreMembership> $memberships
  * @property-read int|null $memberships_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceRecord> $serviceRecords
+ * @property-read Collection<int, ServiceRecord> $serviceRecords
  * @property-read int|null $service_records_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\Store> $storesCreated
+ * @property-read Collection<int, Store> $storesCreated
  * @property-read int|null $stores_created_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \Laravel\Sanctum\PersonalAccessToken> $tokens
+ * @property-read Collection<int, PersonalAccessToken> $tokens
  * @property-read int|null $tokens_count
+ *
  * @method static \Database\Factories\EmployeeFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereLastLoginAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereMiniAppid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereMiniOpenid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereMobile($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereName($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereNickname($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereRole($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereServAppid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereServOpenid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereStatus($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereUnionid($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Employee whereUpdatedAt($value)
+ *
  * @mixin \Eloquent
  */
 #[Fillable([

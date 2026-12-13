@@ -4,6 +4,7 @@ use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Garment;
+use App\Models\Manager;
 use App\Models\Outfit;
 use App\Models\OutfitItem;
 use App\Models\Store;
@@ -133,3 +134,32 @@ test('employee task creation needs an active subscription while recognition rema
     $this->actingAs($employee, 'sanctum')->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()->assertJsonPath('ret', 403);
 });
+
+test('disabling a subscribed store blocks paid task creation for both store roles', function (string $role) {
+    Queue::fake();
+    Storage::fake('public');
+    $admin = Manager::factory()->create();
+    $employee = Employee::factory()->create(['role' => $role]);
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id, 'expires_at' => now()->addDay()]);
+    $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $imageRef]);
+    $outfit = Outfit::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    $plan = ['source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id]];
+    $tryOn = ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef];
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/stores/{$store->id}/status", ['status' => 'disabled'])->assertJsonPath('ret', 200);
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', $plan)->assertJsonPath('ret', 403);
+    $this->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])->assertJsonPath('ret', 403);
+    $this->postJson('/api/employee/try-on/tasks', $tryOn)->assertJsonPath('ret', 403);
+    expect(AiTask::query()->count())->toBe(0);
+    Queue::assertNothingPushed();
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/stores/{$store->id}/status", ['status' => 'active'])->assertJsonPath('ret', 200);
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', $plan)->assertJsonPath('ret', 200);
+    $this->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])->assertJsonPath('ret', 200);
+    $this->postJson('/api/employee/try-on/tasks', $tryOn)->assertJsonPath('ret', 200);
+})->with(['store_manager', 'employee']);

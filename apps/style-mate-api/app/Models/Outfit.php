@@ -10,8 +10,26 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
+ * @property int $id 搭配方案唯一标识
+ * @property int|null $store_id 所属门店 ID；消费者方案为空
+ * @property int|null $customer_id 方案所属消费者账号 ID；门店方案为空
+ * @property int|null $created_by_employee_id 创建方案的员工账号 ID
+ * @property int|null $created_by_customer_id 创建方案的消费者账号 ID
+ * @property int|null $service_id 关联的门店服务记录 ID；草稿或个人方案为空
+ * @property string $status 搭配方案状态
+ * @property string|null $title 搭配方案标题
+ * @property array<array-key, mixed> $conditions 生成搭配时使用的条件
+ * @property string|null $description 搭配说明
+ * @property int|null $claim_id 关联的消费者领取记录 ID；未领取时为空
+ * @property Carbon|null $deleted_at 软删除时间
+ * @property Carbon|null $created_at 方案创建时间
+ * @property Carbon|null $updated_at 方案最后更新时间
+ * @property string|null $mannequin_image_ref
+ * @property int|null $taxonomy_version_id
+ * @property Carbon|null $favorited_at 顾客收藏时间；未收藏时为空
  * @property-read ServiceClaim|null $claim
  * @property-read Customer|null $createdByCustomer
  * @property-read Employee|null $createdByEmployee
@@ -26,6 +44,23 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit onlyTrashed()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereClaimId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereConditions($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereCreatedByCustomerId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereCreatedByEmployeeId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereCustomerId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereDeletedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereDescription($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereFavoritedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereMannequinImageRef($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereServiceId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereStatus($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereStoreId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereTaxonomyVersionId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereTitle($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit whereUpdatedAt($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withTrashed(bool $withTrashed = true)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Outfit withoutTrashed()
  *

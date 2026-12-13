@@ -10,6 +10,7 @@ use App\Models\Garment;
 use App\Models\Outfit;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -201,28 +202,40 @@ class VisualTaskIssuer
 
     public function sourcesAvailable(AiTask $task, Employee|Customer $actor): bool
     {
+        return $this->tryOnGarmentAttributes($task, $actor) !== null;
+    }
+
+    /**
+     * @return list<array{category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>|null
+     */
+    public function tryOnGarmentAttributes(AiTask $task, Employee|Customer $actor): ?array
+    {
         $refs = $task->input['image_refs'] ?? null;
 
         if (! is_array($refs) || $refs === []) {
-            return false;
+            return null;
         }
 
+        $attributeFields = ['category', 'subcategory', 'color', 'pattern'];
         $outfitId = $task->input['outfit_id'] ?? null;
 
         if ($outfitId !== null) {
             $outfit = $this->outfits->visible($actor, $task->store_id)->find($outfitId);
+            $snapshots = $outfit?->items->pluck('item_snapshot');
 
-            return $outfit !== null && $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all() === $refs;
+            return $snapshots?->pluck('image_ref')->all() === $refs
+                ? $snapshots->map(fn (array $snapshot): array => Arr::only($snapshot, $attributeFields))->all()
+                : null;
         }
 
         $garmentIds = $task->input['garment_ids'] ?? null;
 
         if (! is_array($garmentIds) || $garmentIds === []) {
-            return false;
+            return null;
         }
 
         if (count($garmentIds) > 4 || count(array_unique($garmentIds)) !== count($garmentIds)) {
-            return false;
+            return null;
         }
 
         $query = Garment::query()->whereKey($garmentIds);
@@ -240,10 +253,14 @@ class VisualTaskIssuer
             });
         }
 
-        $available = $query->pluck('image_ref', 'id');
+        $available = $query->get(['id', 'image_ref', ...$attributeFields])->keyBy('id');
 
-        return $available->count() === count($garmentIds)
-            && array_map(fn (int $id): ?string => $available->get($id), $garmentIds) === $refs;
+        if ($available->count() !== count($garmentIds)
+            || array_map(fn (int $id): ?string => $available->get($id)?->image_ref, $garmentIds) !== $refs) {
+            return null;
+        }
+
+        return array_map(fn (int $id): array => $available[$id]->only($attributeFields), $garmentIds);
     }
 
     /**

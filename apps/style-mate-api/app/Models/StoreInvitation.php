@@ -8,15 +8,36 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
- * @property-read \App\Models\Employee|null $createdByEmployee
- * @property-read \App\Models\Store|null $store
- * @property-read \App\Models\Employee|null $usedByEmployee
+ * @property int $id 门店邀请唯一标识
+ * @property int $store_id 受邀加入的门店 ID
+ * @property int $created_by_employee_id 创建邀请的员工账号 ID
+ * @property string $token_hash 邀请令牌的 SHA-256 十六进制摘要
+ * @property Carbon $expires_at 邀请失效时间
+ * @property Carbon|null $revoked_at 邀请撤销时间
+ * @property int|null $used_by_employee_id 接受邀请的员工账号 ID
+ * @property Carbon|null $used_at 邀请使用时间
+ * @property Carbon $created_at 邀请创建时间
+ * @property-read Employee $createdByEmployee
+ * @property-read Store $store
+ * @property-read Employee|null $usedByEmployee
+ *
  * @method static \Database\Factories\StoreInvitationFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereCreatedByEmployeeId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereExpiresAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereRevokedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereStoreId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereTokenHash($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereUsedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|StoreInvitation whereUsedByEmployeeId($value)
+ *
  * @mixin \Eloquent
  */
 #[Fillable([

@@ -14,7 +14,7 @@ class StoreIndexRequest extends PaginatedRequest
     public function rules(): array
     {
         return array_merge(parent::rules(), [
-            'keyword' => ['sometimes', 'string', 'max:100'],
+            'keyword' => ['sometimes', 'nullable', 'string', 'max:100'],
         ]);
     }
 }

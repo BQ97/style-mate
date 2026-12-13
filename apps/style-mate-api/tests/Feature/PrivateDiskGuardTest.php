@@ -272,5 +272,5 @@ test('queued recognition and visual tasks can use images on a public disk', func
 
     RecognitionAgent::assertPromptedTimes(1);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin'));
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('person in the first reference photo'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Edit the left-hand photograph into a single virtual try-on photo'));
 });

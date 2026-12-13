@@ -12,6 +12,8 @@ use App\Models\ServiceRecord;
 use App\Models\Store;
 use App\Models\StoreInvitation;
 use App\Models\StoreMembership;
+use App\Models\StoreSubscription;
+use App\Models\SubscriptionPlan;
 use App\Support\OutfitStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +45,138 @@ test('admin creates an unassigned store and can later appoint a manager without 
     $this->assertDatabaseHas('stores', [
         'id' => $storeId, 'created_by_employee_id' => null, 'created_by_manager_id' => $admin->id, 'manager_employee_id' => $employee->id,
     ]);
+});
+
+test('admin creates a store with a manager employee and returns only manager display fields', function () {
+    $admin = Manager::factory()->create();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/stores', [
+        'name' => '新店',
+        'manager_name' => '李店长',
+        'manager_mobile' => '13800001111',
+    ])->assertOk()->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.store.manager.name', '李店长')
+        ->assertJsonPath('data.store.manager.mobile', '13800001111')
+        ->assertJsonPath('data.store.created_by_manager_id', $admin->id)
+        ->assertJsonMissingPath('data.store.manager.password');
+
+    $store = Store::query()->where('name', '新店')->sole();
+    $manager = Employee::query()->where('mobile', '13800001111')->sole();
+    expect($store->manager_employee_id)->toBe($manager->id)
+        ->and($manager->role)->toBe('store_manager');
+    $this->assertDatabaseHas('store_memberships', [
+        'store_id' => $store->id,
+        'employee_id' => $manager->id,
+        'name' => '李店长',
+        'status' => 'active',
+    ]);
+});
+
+test('admin can create and update store manager employee data without losing store creator or membership history', function () {
+    $admin = Manager::factory()->create();
+    $creator = Employee::factory()->create(['name' => '门店创建员工']);
+    $store = Store::factory()->create([
+        'name' => '原门店',
+        'created_by_employee_id' => $creator->id,
+        'created_by_manager_id' => null,
+        'manager_employee_id' => null,
+    ]);
+    $membership = StoreMembership::factory()->create([
+        'store_id' => $store->id,
+        'employee_id' => $creator->id,
+        'name' => '门店创建员工',
+        'status' => 'active',
+    ]);
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/stores/{$store->id}", [
+        'manager_name' => '张店长',
+        'manager_mobile' => '13800001234',
+    ])->assertOk()->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.store.manager.name', '张店长')
+        ->assertJsonPath('data.store.manager.mobile', '13800001234')
+        ->assertJsonPath('data.store.created_by_employee_id', $creator->id);
+
+    $manager = Employee::query()->where('mobile', '13800001234')->sole();
+    expect($manager->name)->toBe('张店长')
+        ->and($manager->role)->toBe('store_manager');
+    $this->assertDatabaseHas('store_memberships', [
+        'store_id' => $store->id,
+        'employee_id' => $manager->id,
+        'status' => 'active',
+    ]);
+    $this->assertDatabaseHas('store_memberships', ['id' => $membership->id, 'status' => 'active']);
+
+    $this->patchJson("/api/admin/stores/{$store->id}", [
+        'manager_name' => '张店长新名',
+        'manager_mobile' => '13800005678',
+    ])->assertOk()->assertJsonPath('data.store.manager.name', '张店长新名')
+        ->assertJsonPath('data.store.manager.mobile', '13800005678')
+        ->assertJsonPath('data.store.created_by_employee_id', $creator->id);
+
+    $manager->refresh();
+    expect($manager->name)->toBe('张店长新名')
+        ->and($manager->mobile)->toBe('13800005678')
+        ->and($store->fresh()->created_by_employee_id)->toBe($creator->id);
+
+    $this->getJson("/api/admin/stores/{$store->id}")
+        ->assertOk()->assertJsonPath('data.store.manager.name', '张店长新名')
+        ->assertJsonPath('data.store.manager.mobile', '13800005678');
+    $this->getJson('/api/admin/stores')
+        ->assertOk()->assertJsonPath('data.data.0.manager.name', '张店长新名')
+        ->assertJsonPath('data.data.0.manager.mobile', '13800005678');
+});
+
+test('admin store list includes the store id and current subscription plan and expiration', function () {
+    $admin = Manager::factory()->create();
+    $store = Store::factory()->create();
+    $plan = SubscriptionPlan::factory()->create(['name' => '基础套餐']);
+    StoreSubscription::factory()->create([
+        'store_id' => $store->id,
+        'subscription_plan_id' => $plan->id,
+        'plan_snapshot' => ['name' => '基础套餐'],
+        'expires_at' => '2027-01-12 12:00:00',
+    ]);
+
+    $this->actingAs($admin, 'sanctum')->getJson('/api/admin/stores')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.id', $store->id)
+        ->assertJsonPath('data.data.0.subscription.plan', '基础套餐')
+        ->assertJsonPath('data.data.0.subscription.expires_at', '2027-01-12T12:00:00.000000Z');
+});
+
+test('admin store manager data validates mobile pairs and rejects conflicting employee associations', function () {
+    $admin = Manager::factory()->create();
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/stores', [
+        'name' => '门店',
+        'manager_name' => '缺手机号',
+    ])->assertOk()->assertJsonPath('ret', 422);
+    $this->postJson('/api/admin/stores', [
+        'name' => '门店',
+        'manager_name' => '店长',
+        'manager_mobile' => 'abc',
+    ])->assertOk()->assertJsonPath('ret', 422);
+
+    $otherStore = Store::factory()->create();
+    $existingManager = Employee::factory()->create([
+        'name' => '已关联店长',
+        'mobile' => '13800009999',
+        'role' => 'store_manager',
+        'status' => 'active',
+    ]);
+    $otherStore->update(['manager_employee_id' => $existingManager->id]);
+    StoreMembership::factory()->create([
+        'store_id' => $otherStore->id,
+        'employee_id' => $existingManager->id,
+        'status' => 'active',
+    ]);
+
+    $this->postJson('/api/admin/stores', [
+        'name' => '冲突门店',
+        'manager_name' => '已关联店长',
+        'manager_mobile' => '13800009999',
+    ])->assertOk()->assertJsonPath('ret', 409);
+    expect(Store::query()->where('name', '冲突门店')->exists())->toBeFalse();
 });
 
 test('store creation rejects unauthorized callers and forged ownership', function () {

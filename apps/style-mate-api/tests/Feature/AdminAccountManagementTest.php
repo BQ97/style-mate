@@ -9,8 +9,94 @@ use App\Models\StoreMembership;
 use App\Support\WechatMiniProgramAuthenticator;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 uses(LazilyRefreshDatabase::class);
+
+test('super admin can manage manager accounts with minimal output and audit records', function () {
+    $admin = Manager::factory()->create(['role' => 'super_admin']);
+
+    $this->actingAs($admin, 'sanctum')->getJson('/api/admin/managers')
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonMissingPath('data.data.0.password');
+
+    $create = $this->actingAs($admin, 'sanctum')->postJson('/api/admin/managers', [
+        'name' => 'Second Admin',
+        'nickname' => 'Second',
+        'email' => 'second@example.com',
+        'mobile' => '13800009999',
+        'password' => 'password-123',
+        'role' => 'admin',
+    ])->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.manager.email', 'second@example.com')
+        ->assertJsonMissingPath('data.manager.password');
+
+    $managerId = $create->json('data.manager.id');
+    $manager = Manager::query()->findOrFail($managerId);
+
+    $this->actingAs($admin, 'sanctum')->getJson("/api/admin/managers/{$managerId}")
+        ->assertOk()
+        ->assertJsonPath('data.manager.role', 'admin')
+        ->assertJsonMissingPath('data.manager.password');
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$managerId}", [
+        'name' => 'Updated Admin',
+        'password' => 'new-password-123',
+    ])->assertOk()
+        ->assertJsonPath('data.manager.name', 'Updated Admin')
+        ->assertJsonMissingPath('data.manager.password');
+
+    expect($manager->fresh()->name)->toBe('Updated Admin')
+        ->and(Hash::check('new-password-123', $manager->fresh()->password))->toBeTrue()
+        ->and($manager->fresh()->tokens()->count())->toBe(0);
+
+    $managerToken = $manager->fresh()->createToken('manager')->plainTextToken;
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$managerId}/status", ['status' => 'disabled'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'disabled');
+    expect($manager->fresh()->status)->toBe('disabled')
+        ->and($manager->fresh()->tokens()->count())->toBe(0);
+    auth()->forgetGuards();
+    $this->withToken($managerToken)->getJson('/api/admin/auth/profile')
+        ->assertOk()->assertJsonPath('ret', 401);
+
+    $this->actingAs($admin, 'sanctum')->deleteJson("/api/admin/managers/{$managerId}")
+        ->assertOk()
+        ->assertJsonPath('data.deleted', true);
+    expect(Manager::query()->find($managerId))->toBeNull();
+
+    expect(DB::table('admin_audit_logs')->where('subject_type', 'manager')->count())->toBe(4);
+});
+
+test('manager account endpoints reject unauthorized actors and protect the last super admin and current session', function () {
+    $admin = Manager::factory()->create(['role' => 'super_admin']);
+    $employee = Employee::factory()->create();
+    $disabled = Manager::factory()->create(['role' => 'admin', 'status' => 'disabled']);
+
+    $this->getJson('/api/admin/managers')->assertOk()->assertJsonPath('ret', 401);
+    $this->actingAs($employee, 'sanctum')->getJson('/api/admin/managers')
+        ->assertOk()->assertJsonPath('ret', 403);
+    $this->actingAs($disabled, 'sanctum')->getJson('/api/admin/managers')
+        ->assertOk()->assertJsonPath('ret', 403);
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$admin->id}/status", ['status' => 'disabled'])
+        ->assertOk()->assertJsonPath('ret', 409);
+    $this->actingAs($admin, 'sanctum')->deleteJson("/api/admin/managers/{$admin->id}")
+        ->assertOk()->assertJsonPath('ret', 409);
+
+    $this->actingAs($admin, 'sanctum')->postJson('/api/admin/managers', [
+        'email' => $admin->email,
+        'mobile' => '13800008888',
+        'password' => 'password-123',
+    ])->assertOk()->assertJsonPath('ret', 422);
+
+    $lastAdmin = Manager::factory()->create(['role' => 'super_admin']);
+    $admin->update(['status' => 'disabled']);
+    $this->actingAs($lastAdmin, 'sanctum')->patchJson("/api/admin/managers/{$lastAdmin->id}/status", ['status' => 'disabled'])
+        ->assertOk()->assertJsonPath('ret', 409);
+});
 
 test('admin precreates employee without credentials and verified WeChat login binds that account', function () {
     $manager = Manager::factory()->create();

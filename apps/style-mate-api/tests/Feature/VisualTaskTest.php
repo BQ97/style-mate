@@ -21,6 +21,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Ai\Files\Base64Image;
 use Laravel\Ai\Image;
 use Laravel\Ai\Prompts\AgentPrompt;
 
@@ -232,8 +233,8 @@ test('a configured mannequin task stores its result when the outfit has not chan
         'status' => 'succeeded', 'error_code' => null,
     ]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin')
-        && $prompt->attachments->pluck('path')->all() === [$imageRef]
-        && $prompt->attachments->pluck('disk')->map(fn ($attachmentDisk) => $attachmentDisk ?? config('filesystems.default'))->all() === [$disk]);
+        && $prompt->attachments->count() === 1
+        && $prompt->attachments->first() instanceof Base64Image);
 })->with(['public']);
 
 test('a late mannequin result cannot overwrite an edited outfit', function () {
@@ -358,7 +359,10 @@ test('a configured try-on task deletes its result but retains the shared uploade
     $customer = Customer::factory()->create();
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
-    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
+    $garment = Garment::factory()->create([
+        'customer_id' => $customer->id, 'image_ref' => $garmentRef,
+        'category' => 'tops', 'subcategory' => 'hoodie', 'color' => 'white',
+    ]);
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
@@ -371,20 +375,45 @@ test('a configured try-on task deletes its result but retains the shared uploade
         'ai_task_id' => $taskId, 'attempt_number' => 1, 'status' => 'succeeded', 'error_code' => null,
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('person in the first reference photo')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('white hoodie from the centered right-hand reference')
         && $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'
-        && $prompt->attachments->pluck('path')->all() === [
-            $personRef,
-            $garmentRef,
-        ]
-        && $prompt->attachments->pluck('disk')->map(fn ($attachmentDisk) => $attachmentDisk ?? config('filesystems.default'))->all() === [$disk, $disk]);
+        && $prompt->attachments->count() === 1
+        && $prompt->attachments->first() instanceof Base64Image);
 
     $this->actingAs($customer, 'sanctum')->deleteJson("/api/customer/try-on/tasks/{$taskId}")
         ->assertOk()->assertJsonPath('data.deleted', true);
     Storage::disk($disk)->assertMissing($resultRef);
     Storage::disk($disk)->assertExists($personRef);
 })->with(['public']);
+
+test('a try-on from an outfit uses its saved garment attributes in outfit order', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $topRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+    $bottomRef = storeTestImage(UploadedFile::fake()->image('bottom.png'));
+    $outfit = Outfit::factory()->create([
+        'customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved',
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id, 'position' => 1,
+        'item_snapshot' => ['image_ref' => $topRef, 'category' => 'tops', 'color' => 'white'],
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id, 'position' => 0,
+        'item_snapshot' => ['image_ref' => $bottomRef, 'subcategory' => 'flared_jeans', 'color' => 'black'],
+    ]);
+    Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
+        'outfit_id' => $outfit->id, 'person_image_ref' => $personRef,
+    ])->assertOk();
+
+    $this->getJson('/api/customer/try-on/tasks/'.$created->json('data.task_id'))
+        ->assertOk()->assertJsonPath('data.status', 'succeeded');
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('black flared jeans from the upper-right reference and the white top from the lower-right reference'));
+});
 
 test('a try-on task fails when selected garment is removed before queue execution', function () {
     Storage::fake('public');

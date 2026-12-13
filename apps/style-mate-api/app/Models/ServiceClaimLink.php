@@ -5,20 +5,38 @@ namespace App\Models;
 use Database\Factories\ServiceClaimLinkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
- * @property-read \Illuminate\Database\Eloquent\Collection<int, \App\Models\ServiceClaim> $claims
+ * @property int $id 服务领取入口唯一标识
+ * @property int $service_id 关联的门店服务记录 ID
+ * @property int $created_by_employee_id 创建领取入口的员工账号 ID
+ * @property string $token_hash 领取令牌的 SHA-256 十六进制摘要
+ * @property Carbon $expires_at 领取入口失效时间
+ * @property Carbon|null $revoked_at 领取入口撤销时间
+ * @property Carbon $created_at 领取入口创建时间
+ * @property-read Collection<int, ServiceClaim> $claims
  * @property-read int|null $claims_count
- * @property-read \App\Models\Employee|null $createdByEmployee
- * @property-read \App\Models\ServiceRecord|null $service
+ * @property-read Employee $createdByEmployee
+ * @property-read ServiceRecord $service
+ *
  * @method static \Database\Factories\ServiceClaimLinkFactory factory($count = null, $state = [])
  * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink newModelQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink newQuery()
  * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink query()
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereCreatedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereCreatedByEmployeeId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereExpiresAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereRevokedAt($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereServiceId($value)
+ * @method static \Illuminate\Database\Eloquent\Builder<static>|ServiceClaimLink whereTokenHash($value)
+ *
  * @mixin \Eloquent
  */
 #[Fillable([
