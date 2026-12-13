@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'taxonomy_version_id',
     'service_id',
     'status',
+    'favorited_at',
     'title',
     'conditions',
     'description',
@@ -129,6 +130,7 @@ class Outfit extends Model
     {
         return [
             'conditions' => 'array',
+            'favorited_at' => 'datetime',
             'deleted_at' => 'datetime',
         ];
     }

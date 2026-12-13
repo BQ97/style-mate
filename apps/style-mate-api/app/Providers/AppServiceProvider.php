@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Support\MockPaymentGateway;
 use App\Support\Paginator;
+use App\Support\PaymentGateway;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
@@ -11,6 +13,7 @@ class AppServiceProvider extends ServiceProvider
 {
     public array $bindings = [
         LengthAwarePaginator::class => Paginator::class,
+        PaymentGateway::class => MockPaymentGateway::class,
     ];
 
     /**

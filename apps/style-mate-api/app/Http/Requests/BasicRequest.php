@@ -117,7 +117,6 @@ class BasicRequest extends FormRequest
             'customer_phone' => '顾客手机号',
             'needs' => '顾客需求',
             'confirmed' => '领取确认',
-            'feedback' => '搭配反馈',
             'min_price' => '最低价格',
             'max_price' => '最高价格',
             'status' => '状态',

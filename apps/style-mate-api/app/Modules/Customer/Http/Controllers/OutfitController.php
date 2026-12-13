@@ -3,7 +3,6 @@
 namespace App\Modules\Customer\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Customer\OutfitFeedbackRequest;
 use App\Http\Requests\Customer\OutfitGenerationRequest;
 use App\Http\Requests\Customer\OutfitIndexRequest;
 use App\Http\Requests\Customer\OutfitStoreRequest;
@@ -20,6 +19,7 @@ use App\Support\OutfitPlanIssuer;
 use App\Support\OutfitStore;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('customer')]
@@ -166,6 +166,8 @@ class OutfitController extends Controller
         Gate::authorize('delete', $outfit);
 
         $imageRef = $outfit->mannequin_image_ref;
+        $outfit->favorited_at = null;
+        $outfit->save();
         $outfit->delete();
         $imageReferences->deleteIfUnreferenced($imageRef);
 
@@ -177,30 +179,40 @@ class OutfitController extends Controller
      *
      * @param  int  $outfitId  要收藏的个人搭配方案编号。
      * @param  RouteParametersRequest  $request  路径参数校验结果。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, favorited: bool}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, favorited: bool, favorited_at: Carbon|null}}
      */
     #[Post('outfits/{outfitId}/favorites', name: 'customer.outfit.favorite')]
-    public function favorite(int $outfitId, RouteParametersRequest $request): array
+    public function favorite(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $outfit = $outfits->visible($request->user(), null)->find($outfitId);
 
-        // TODO: 校验方案归属并幂等记录收藏状态。
-        return $this->notImplemented();
+        if ($outfit === null) {
+            return [404, '方案不存在。'];
+        }
+
+        Gate::authorize('view', $outfit);
+
+        return $outfits->favoriteCustomer($outfit);
     }
 
     /**
-     * 提交个人搭配反馈。
+     * 取消收藏个人搭配方案。
      *
-     * @param  int  $outfitId  提交反馈的搭配方案编号。
-     * @param  OutfitFeedbackRequest  $request  反馈内容和反馈类型。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, feedback: string}}
+     * @param  int  $outfitId  要取消收藏的个人搭配方案编号。
+     * @param  RouteParametersRequest  $request  路径参数校验结果。
+     * @return array{0: int, 1: string}|array{0: int, 1: array{outfit_id: int, favorited: bool, favorited_at: Carbon|null}}
      */
-    #[Post('outfits/{outfitId}/feedback', name: 'customer.outfit.feedback')]
-    public function feedback(int $outfitId, OutfitFeedbackRequest $request): array
+    #[Delete('outfits/{outfitId}/favorites', name: 'customer.outfit.unfavorite')]
+    public function unfavorite(int $outfitId, RouteParametersRequest $request, OutfitStore $outfits): array
     {
-        $param = $request->validated();
+        $outfit = $outfits->visible($request->user(), null)->find($outfitId);
 
-        // TODO: 校验反馈类型和方案归属，记录可后续修改或清除的反馈。
-        return $this->notImplemented();
+        if ($outfit === null) {
+            return [404, '方案不存在。'];
+        }
+
+        Gate::authorize('view', $outfit);
+
+        return $outfits->unfavoriteCustomer($outfit);
     }
 }

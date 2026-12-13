@@ -21,6 +21,7 @@ class VisualTaskIssuer
         public StoreProductAccess $storeProducts,
         public PublicImageStore $images,
         public ImageReferenceCleaner $imageReferences,
+        public AiTaskEntitlement $entitlement,
     ) {}
 
     /**
@@ -269,7 +270,7 @@ class VisualTaskIssuer
             return [503, '衣物分类规则尚未发布，请稍后重试。'];
         }
 
-        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId, $taxonomyVersionId): array {
+        [$task, $created, $entitlementError] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $query = $this->owned($actor, $storeId, $input['operation'])
                 ->where('taxonomy_version_id', $taxonomyVersionId)
@@ -277,7 +278,11 @@ class VisualTaskIssuer
             $existing = $query->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $input);
 
             if ($existing !== null) {
-                return [$existing, false];
+                return [$existing, false, null];
+            }
+
+            if (($entitlementError = $this->entitlement->creationError($actor, $storeId, $input['operation'])) !== null) {
+                return [null, false, $entitlementError];
             }
 
             $task = AiTask::query()->create([
@@ -293,8 +298,12 @@ class VisualTaskIssuer
                 'input' => $input,
             ]);
 
-            return [$task, true];
+            return [$task, true, null];
         });
+
+        if ($entitlementError !== null) {
+            return $entitlementError;
+        }
 
         if ($created) {
             ProcessVisualTask::dispatch($task->id);

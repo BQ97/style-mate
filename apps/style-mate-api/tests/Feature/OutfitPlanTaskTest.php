@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\Garment;
 use App\Models\Store;
 use App\Models\StoreMembership;
+use App\Models\StoreSubscription;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Ai\Prompts\AgentPrompt;
@@ -19,6 +20,7 @@ test('an employee queues an outfit task only for current store candidates', func
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id]);
 
     $created = $this->actingAs($employee, 'sanctum')

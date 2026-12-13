@@ -18,6 +18,7 @@ class OutfitPlanIssuer
         public AiQueueGuard $queueGuard,
         public StoreProductAccess $storeProducts,
         public GarmentTaxonomy $taxonomy,
+        public AiTaskEntitlement $entitlement,
     ) {}
 
     /**
@@ -42,7 +43,7 @@ class OutfitPlanIssuer
             return [422, '没有符合条件且有权使用的衣物。'];
         }
 
-        [$task, $created] = DB::transaction(function () use ($actor, $storeId, $input, $garments, $taxonomyVersionId): array {
+        [$task, $created, $entitlementError] = DB::transaction(function () use ($actor, $storeId, $input, $garments, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $taskInput = [
                 ...$input,
@@ -64,7 +65,11 @@ class OutfitPlanIssuer
             $existing = $tasks->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $taskInput);
 
             if ($existing !== null) {
-                return [$existing, false];
+                return [$existing, false, null];
+            }
+
+            if (($entitlementError = $this->entitlement->creationError($actor, $storeId, 'plan')) !== null) {
+                return [null, false, $entitlementError];
             }
 
             $task = AiTask::query()->create([
@@ -79,8 +84,12 @@ class OutfitPlanIssuer
                 'input' => $taskInput,
             ]);
 
-            return [$task, true];
+            return [$task, true, null];
         });
+
+        if ($entitlementError !== null) {
+            return $entitlementError;
+        }
 
         if ($created) {
             ProcessOutfitPlanTask::dispatch($task->id);

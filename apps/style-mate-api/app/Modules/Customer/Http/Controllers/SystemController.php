@@ -14,6 +14,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\AiTaskEntitlement;
 use App\Support\PublicImageStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -62,6 +63,15 @@ class SystemController extends Controller
     public function showProfile(BasicRequest $request): array
     {
         return [200, ['customer' => $request->user()->only(['id', 'name', 'nickname', 'mobile'])]];
+    }
+
+    /**
+     * @return array{0: int, 1: array{limit: int, used: int, remaining: int, resets_at: string}}
+     */
+    #[Get('system/daily-usage', name: 'customer.system.daily-usage')]
+    public function dailyUsage(BasicRequest $request, AiTaskEntitlement $entitlement): array
+    {
+        return [200, $entitlement->customerUsage($request->user())];
     }
 
     /**

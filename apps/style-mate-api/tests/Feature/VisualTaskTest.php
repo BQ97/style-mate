@@ -11,6 +11,7 @@ use App\Models\Outfit;
 use App\Models\OutfitItem;
 use App\Models\Store;
 use App\Models\StoreMembership;
+use App\Models\StoreSubscription;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
@@ -33,7 +34,9 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     $actor = $role === 'customer' ? Customer::factory()->create() : Employee::factory()->create();
 
     if ($role === 'employee') {
-        StoreMembership::factory()->create(['employee_id' => $actor->id, 'store_id' => Store::factory()->create()->id]);
+        $store = Store::factory()->create();
+        StoreMembership::factory()->create(['employee_id' => $actor->id, 'store_id' => $store->id]);
+        StoreSubscription::factory()->create(['store_id' => $store->id]);
     }
 
     $uploads = [];
@@ -183,6 +186,7 @@ test('an employee queues one mannequin task for repeated requests and cannot ren
     $store = Store::factory()->create();
     $otherStore = Store::factory()->create();
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $employee->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
@@ -310,6 +314,7 @@ test('an employee can use another employees uploaded photo for try-on', function
     $otherEmployee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
     $personRef = $this->actingAs($otherEmployee, 'sanctum')->post('/api/employee/system/upload', [
         'file' => UploadedFile::fake()->image('person.png'),
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
@@ -330,6 +335,7 @@ test('an employee queues a private try-on once for their current store garment',
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $employee->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garmentRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $garment = Garment::factory()->create([

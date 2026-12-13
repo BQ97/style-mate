@@ -10,6 +10,7 @@ use App\Models\ServiceRecord;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -168,6 +169,26 @@ class OutfitStore
     }
 
     /**
+     * Ensure a customer's saved outfit is favorited.
+     *
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    public function favoriteCustomer(Outfit $outfit): array
+    {
+        return $this->setCustomerFavorite($outfit, true);
+    }
+
+    /**
+     * Ensure a customer's saved outfit is not favorited.
+     *
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    public function unfavoriteCustomer(Outfit $outfit): array
+    {
+        return $this->setCustomerFavorite($outfit, false);
+    }
+
+    /**
      * @param  Builder<Outfit>  $query
      * @param  array<string, mixed>  $filters
      * @return LengthAwarePaginator<int, array<string, mixed>>
@@ -176,6 +197,12 @@ class OutfitStore
     {
         if (isset($filters['status'])) {
             $query->where('status', $filters['status']);
+        }
+
+        if (array_key_exists('favorited', $filters)) {
+            $filters['favorited']
+                ? $query->whereNotNull('favorited_at')
+                : $query->whereNull('favorited_at');
         }
 
         return $query->with('items')->orderByDesc('id')
@@ -191,19 +218,23 @@ class OutfitStore
         $outfit->loadMissing('items');
 
         return [
-            'outfit' => $outfit->only([
-                'id',
-                'store_id',
-                'customer_id',
-                'status',
-                'title',
-                'description',
-                'conditions',
-                'service_id',
-                'mannequin_image_ref',
-                'created_at',
-                'updated_at',
-            ]),
+            'outfit' => [
+                ...$outfit->only([
+                    'id',
+                    'store_id',
+                    'customer_id',
+                    'status',
+                    'title',
+                    'description',
+                    'conditions',
+                    'service_id',
+                    'mannequin_image_ref',
+                    'favorited_at',
+                    'created_at',
+                    'updated_at',
+                ]),
+                'favorited' => $outfit->favorited_at !== null,
+            ],
             'items' => $outfit->items->map(fn ($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
         ];
     }
@@ -278,5 +309,50 @@ class OutfitStore
                 ]),
             ];
         }, $items);
+    }
+
+    /**
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    private function setCustomerFavorite(Outfit $outfit, bool $favorited): array
+    {
+        if ($outfit->status !== 'saved') {
+            return [422, '草稿方案不可收藏。'];
+        }
+
+        $draft = false;
+
+        DB::transaction(function () use ($outfit, $favorited, &$draft): void {
+            $locked = Outfit::query()->whereKey($outfit->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'saved') {
+                $draft = true;
+
+                return;
+            }
+
+            $locked->favorited_at = $favorited
+                ? ($locked->favorited_at ?? now())
+                : null;
+            $locked->save();
+        });
+
+        if ($draft) {
+            return [422, '草稿方案不可收藏。'];
+        }
+
+        return [200, $this->favoriteData($outfit->refresh())];
+    }
+
+    /**
+     * @return array{outfit_id: int, favorited: bool, favorited_at: Carbon|null}
+     */
+    private function favoriteData(Outfit $outfit): array
+    {
+        return [
+            'favorited' => $outfit->favorited_at !== null,
+            'outfit_id' => $outfit->id,
+            'favorited_at' => $outfit->favorited_at,
+        ];
     }
 }

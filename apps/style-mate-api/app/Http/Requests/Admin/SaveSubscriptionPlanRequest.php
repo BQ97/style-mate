@@ -17,6 +17,7 @@ class SaveSubscriptionPlanRequest extends BasicRequest
             'name' => [$required, 'string', 'max:100'],
             'description' => ['sometimes', 'nullable', 'string', 'max:10000'],
             'duration_label' => [$required, 'string', 'max:100'],
+            'duration_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:3650'],
             'benefits' => ['sometimes', 'array', 'list', 'max:100'],
             'benefits.*' => ['required', 'string', 'max:500'],
             'display_price' => ['sometimes', 'numeric', 'min:0', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],

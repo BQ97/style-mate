@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
 class SubscriptionPlanController extends Controller
 {
     private const AUDITED_FIELDS = [
-        'code', 'name', 'description', 'duration_label', 'benefits', 'display_price',
+        'code', 'name', 'description', 'duration_label', 'duration_days', 'benefits', 'display_price',
         'currency', 'sort_order', 'status', 'published_at',
     ];
 
