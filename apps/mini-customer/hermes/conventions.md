@@ -18,11 +18,18 @@
 ## 3. 样式(UnoCSS)
 
 - 优先原子类,减少自定义 CSS;常用快捷方式:`center`(flex 居中)
-- 主题色用 `text-primary` / `bg-primary`(uno.config.ts theme 定义,含 wot-ui 联动变量)
+- 主题色用 `text-primary` / `bg-primary`(uno.config.ts theme 定义,对应 Wot UI `--wot-primary-6`)
 - 安全区用自定义规则:`p-safe` / `pt-safe` / `pb-safe`(刘海屏/底部横条)
 - 小字号:`text-2xs`(20rpx)/ `text-3xs`(18rpx)
 - **动态拼接的图标类名必须加入 uno.config.ts 的 safelist**,否则不生成样式
 - 本地 SVG 放 `src/static/my-icons/`,用 `i-my-icons-图标名` 调用
+
+### 客户端共享主题
+
+- 唯一共享基线位于 `src/themes/styles/sage.scss`,由 `src/App.vue` 的 `@use` 挂载;不另建暗色主题或修改 Wot UI 内置主题文件。
+- 主色沿用现有鼠尾草绿 `#435b49`,页面背景、表面、文字、边框、控件色及间距/圆角分别使用 `--style-mate-*` tokens;全局页面背景和文字从该基线读取。
+- 新页面优先用 `text-primary` / `bg-primary` 及 `--style-mate-*` tokens;仅在页面确需不同尺寸或布局时增加局部样式。现有页面的布局和局部组件值不因基线接入而清理或重排。
+- Wot 语义颜色固定定义并同时挂载到 `page`、`.wot-theme-sage` 和 `.wd-root-portal` 范围，确保页面与弹层使用一致的颜色。UnoCSS 与 uni-app primary 颜色均回退到同一品牌主色。
 
 ## 4. 状态管理
 

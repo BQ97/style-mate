@@ -49,5 +49,5 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss">
-
+@use './themes/styles/sage.scss' as sage;
 </style>

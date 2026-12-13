@@ -1,0 +1,137 @@
+@mixin sage-theme-vars {
+  /* Style Mate sage palette */
+  /* Primary */
+  --wot-primary-1: #f7f8f5ff;
+  --wot-primary-2: #e2ebe1ff;
+  --wot-primary-3: #c6d1c3ff;
+  --wot-primary-4: #9eaf9fff;
+  --wot-primary-5: #71876fff;
+  --wot-primary-6: #435b49ff;
+  --wot-primary-7: #354a38ff;
+  --wot-primary-8: #2b3d2eff;
+  --wot-primary-9: #203024ff;
+  --wot-primary-10: #17231aff;
+
+  /* Danger */
+  --wot-danger-main: #f14646ff;
+  --wot-danger-hover: #fb7c7cff;
+  --wot-danger-clicked: #dc2c2cff;
+  --wot-danger-disabled: #ffc9c9ff;
+  --wot-danger-particular: #ffe3e3ff;
+  --wot-danger-surface: #fff5f5ff;
+
+  /* Success */
+  --wot-success-main: #12b886ff;
+  --wot-success-hover: #59cdaaff;
+  --wot-success-clicked: #0f956cff;
+  --wot-success-disabled: #b8eadbff;
+  --wot-success-particular: #e7f8f3ff;
+  --wot-success-surface: #f3fbf9ff;
+
+  /* Warning */
+  --wot-warning-main: #f57f00ff;
+  --wot-warning-hover: #ffa94dff;
+  --wot-warning-clicked: #d05706ff;
+  --wot-warning-disabled: #ffd8a8ff;
+  --wot-warning-particular: #ffe8ccff;
+  --wot-warning-surface: #fff6ebff;
+
+  /* Text */
+  --wot-text-main: #252b25ff;
+  --wot-text-secondary: #68756aff;
+  --wot-text-auxiliary: #818a81ff;
+  --wot-text-disabled: #c9cbd4ff;
+  --wot-text-placeholder: #9aa39aff;
+  --wot-text-white: #ffffffff;
+
+  /* Icon */
+  --wot-icon-main: #252b25ff;
+  --wot-icon-secondary: #68756aff;
+  --wot-icon-auxiliary: #818a81ff;
+  --wot-icon-disabled: #c9cbd4ff;
+  --wot-icon-placeholder: #9aa39aff;
+  --wot-icon-white: #ffffffff;
+
+  /* Border */
+  --wot-border-extra-strong: #98a098ff;
+  --wot-border-strong: #c6d1c3ff;
+  --wot-border-main: #e9ede9ff;
+  --wot-border-light: #f0f1ecff;
+  --wot-border-white: #ffffffff;
+  --wot-border-zero: transparent;
+
+  /* Filled */
+  --wot-filled-extra-strong: #c6d1c3ff;
+  --wot-filled-strong: #e9ede9ff;
+  --wot-filled-content: #f2f3eeff;
+  --wot-filled-bottom: #f1f1f1ff;
+  --wot-filled-oppo: #ffffffff;
+  --wot-filled-zero: transparent;
+
+  /* Divider */
+  --wot-divider-main: #00000014;
+  --wot-divider-light: #0000000a;
+  --wot-divider-strong: #00000026;
+  --wot-divider-white: #ffffffff;
+
+  /* Feedback */
+  --wot-feedback-hover: #0000000a;
+  --wot-feedback-active: #00000014;
+  --wot-feedback-accent: #435b4914;
+
+  /* Opacity filled */
+  --wot-opacfilled-tooltip-toast-cover: #000000bf;
+  --wot-opacfilled-main-cover: #0000008c;
+  --wot-opacfilled-light-cover: #0000004d;
+
+  /* Picker view mask */
+  --wot-picker-view-mask-start-color: #ffffffd9;
+  --wot-picker-view-mask-end-color: #ffffff33;
+
+  /* Classify application */
+  --wot-classifyapplication-yellow-background: #fffaf1ff;
+  --wot-classifyapplication-yellow-border: #fdd78cff;
+  --wot-classifyapplication-yellow-content: #faad14ff;
+  --wot-classifyapplication-cyan-background: #f4fbfdff;
+  --wot-classifyapplication-cyan-border: #bdeaf1ff;
+  --wot-classifyapplication-cyan-content: #22b8cfff;
+  --wot-classifyapplication-purple-background: #f9f8ffff;
+  --wot-classifyapplication-purple-border: #d0bfffff;
+  --wot-classifyapplication-purple-content: #8059f3ff;
+  --wot-classifyapplication-grape-background: #fbf6fdff;
+  --wot-classifyapplication-grape-border: #eebefaff;
+  --wot-classifyapplication-grape-content: #ae3ec9ff;
+  --wot-classifyapplication-pink-background: #fff0f6ff;
+  --wot-classifyapplication-pink-border: #fcc2d7ff;
+  --wot-classifyapplication-pink-content: #ff357cff;
+
+  /* Shared application tokens */
+  --style-mate-primary: #435b49;
+  --style-mate-primary-active: #354a38;
+  --style-mate-page-background: #f1f1f1;
+  --style-mate-surface: #ffffff;
+  --style-mate-text-primary: #252b25;
+  --style-mate-text-secondary: #68756a;
+  --style-mate-text-muted: #818a81;
+  --style-mate-border: #e9ede9;
+  --style-mate-control-background: #f2f3ee;
+  --style-mate-control-selected: #e2ebe1;
+  --style-mate-space-1: 8rpx;
+  --style-mate-space-2: 16rpx;
+  --style-mate-space-3: 24rpx;
+  --style-mate-space-4: 32rpx;
+  --style-mate-radius-card: 18rpx;
+
+  /* Keep existing Wot button styling available across pages */
+  --wot-color-theme: #435b49;
+  --wot-button-primary-bg: #435b49;
+  --wot-button-primary-bg-active: #354a38;
+  --wot-button-height-large: 44px;
+  --wot-button-font-size-large: 30rpx;
+}
+
+page,
+.wot-theme-sage,
+.wot-theme-sage .wd-root-portal {
+  @include sage-theme-vars();
+}
