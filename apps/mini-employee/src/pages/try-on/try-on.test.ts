@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
+import { createTryOnTask, deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
 
-const http = vi.hoisted(() => ({ httpGet: vi.fn(), httpDelete: vi.fn() }))
+const http = vi.hoisted(() => ({ httpGet: vi.fn(), httpDelete: vi.fn(), httpPost: vi.fn() }))
 vi.mock('@/http/http', () => http)
 
 const task = {
@@ -16,14 +16,18 @@ const task = {
 
 beforeEach(() => vi.resetAllMocks())
 
-describe('try-on history API', () => {
-  it('uses the employee routes and discards private result references while the privacy gate is closed', async () => {
+describe('try-on API', () => {
+  it('creates a real task and retains the returned result image reference', async () => {
     http.httpGet.mockResolvedValueOnce({ current_page: 1, last_page: 1, data: [task] }).mockResolvedValueOnce(task)
     http.httpDelete.mockResolvedValueOnce({ task_id: 8, deleted: true })
+    http.httpPost.mockResolvedValueOnce({ task_id: 8, status: 'pending', is_simulated: false })
+    const input = { person_image_ref: 'uploads/person.png', outfit_id: 4 }
+    expect(await createTryOnTask(input)).toBe(8)
     const page = await listTryOnTasks(1)
-    expect(page.data[0]).not.toHaveProperty('result')
+    expect(page.data[0].result).toEqual({ image_ref: 'private-result' })
     expect((await getTryOnTask(8)).task_id).toBe(8)
     await deleteTryOnTask(8)
+    expect(http.httpPost).toHaveBeenCalledWith('/employee/try-on/tasks', input)
     expect(http.httpGet).toHaveBeenNthCalledWith(1, '/employee/try-on/tasks', { current_page: 1, per_page: 20 })
     expect(http.httpGet).toHaveBeenNthCalledWith(2, '/employee/try-on/tasks/8')
     expect(http.httpDelete).toHaveBeenCalledWith('/employee/try-on/tasks/8')
@@ -38,5 +42,9 @@ describe('try-on history API', () => {
     await expect(listTryOnTasks(1)).rejects.toThrow()
     http.httpDelete.mockResolvedValueOnce({ task_id: 9, deleted: true })
     await expect(deleteTryOnTask(8)).rejects.toThrow()
+    http.httpPost.mockResolvedValueOnce({ task_id: 8, status: 'pending', is_simulated: true })
+    await expect(createTryOnTask({ person_image_ref: 'uploads/person.png', garment_ids: [1] })).rejects.toThrow()
+    http.httpGet.mockResolvedValueOnce({ ...task, result: null })
+    await expect(getTryOnTask(8)).rejects.toThrow()
   })
 })

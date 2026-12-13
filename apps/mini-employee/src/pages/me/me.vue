@@ -112,6 +112,10 @@ function openSavedOutfits() {
   uni.navigateTo({ url: '/pages/outfit/index' })
 }
 
+function openSubscription() {
+  uni.navigateTo({ url: '/pages/subscription/index' })
+}
+
 function openManage() {
   uni.navigateTo({ url: '/pages/membership/manage' })
 }
@@ -175,6 +179,7 @@ onShow(loadProfile)
     </view>
     <view v-if="!isGuest" class="menu-list">
       <wd-cell v-if="profileLoaded && branchStore.currentBranch?.role === 'store_manager'" title="员工管理" is-link center @click="openManage" />
+      <wd-cell title="门店订阅" is-link center @click="openSubscription" />
       <wd-cell v-if="!isGuest" title="已保存方案" is-link center @click="openSavedOutfits" />
       <wd-cell v-if="!isGuest" title="使用帮助" is-link center @click="openHelp" />
       <wd-cell v-if="!isGuest" title="隐私说明" is-link center @click="openHelp" />

@@ -49,6 +49,7 @@ describe('个人页成员状态入口', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.menu-list').exists()).toBe(true)
     expect(wrapper.text()).toContain('已保存方案')
+    expect(wrapper.text()).toContain('门店订阅')
     wrapper.unmount()
   })
 
@@ -79,6 +80,15 @@ describe('个人页成员状态入口', () => {
     mocks.loggedIn!.value = false
     await wrapper.find('.profile').trigger('click')
     expect(uni.navigateTo).toHaveBeenCalledWith(expect.objectContaining({ url: '/pages/login/index' }))
+    wrapper.unmount()
+  })
+
+  it('已登录员工可打开当前门店订阅页', async () => {
+    mocks.loggedIn!.value = true
+    const wrapper = openPage()
+    const item = wrapper.findAll('.menu-list button').find(button => button.text() === '门店订阅')
+    await item?.trigger('click')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/subscription/index' })
     wrapper.unmount()
   })
 

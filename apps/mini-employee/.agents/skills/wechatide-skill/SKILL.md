@@ -1,6 +1,6 @@
 ---
 name: wechatide-skill
-version: 0.3.11
+version: 0.3.16
 description: >-
   微信开发者工具（wechatide）工作流根入口：小程序/小游戏的创建与导入、编译预览上传、
   登录与项目管理、页面自动化、调试取证、云开发，以及开发者工具的下载安装更新。
@@ -99,6 +99,7 @@ wechatide -c <clientName> <toolName> [flags...] [--token <cliAccessToken>]
 | 项目列表查询 / 导入 / 从列表删除、代码片段分享 / 导入（不开窗口） | `skills/project-manager/SKILL.md` |
 | 改 `project.config.json`（修改基础库版本、域名校验、热重载、编译开关等，不调 MCP） | `skills/project-config/SKILL.md` |
 | 编译页面、单文件编译、构建 npm、刷新模拟器 | `skills/compiler/SKILL.md` |
+| 模拟器工具栏：查询/切换机型、暗黑模式、弹出模拟器 | `skills/simulator/SKILL.md` |
 | 预览、二维码、上传体验版（预览优先 `auto_preview`；可不打开窗口） | `skills/previewer/SKILL.md` |
 | 点击、输入、滚动、页面断言、自动化脚本 | `skills/automator/SKILL.md` |
 | console / network / 截图取证 / 状态诊断 | `skills/debugger/SKILL.md` |

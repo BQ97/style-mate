@@ -19,7 +19,7 @@ const steps = [
     </view>
     <view class="mt-6 rounded-xl bg-#e9eee9 p-5">
       <text class="block text-base font-semibold">照片与结果</text>
-      <text class="mt-2 block text-sm text-#526554 leading-6">衣物图、假人展示图和本人试穿照用途不同。未提供本人照片，也能管理衣物、生成文字方案和查看假人展示图。人像的保留与清理规则确认前，不开放上传。</text>
+      <text class="mt-2 block text-sm text-#526554 leading-6">衣物图、假人展示图和本人试穿照用途不同。未提供本人照片，也能管理衣物、生成文字方案和查看假人展示图。试穿照片会发送给图片供应商；照片和结果存储于公开存储，持有直链者无需登录即可访问。删除试穿任务不会自动删除上传原图。</text>
     </view>
   </view>
 </template>

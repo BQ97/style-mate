@@ -57,11 +57,13 @@ describe('首页快捷入口', () => {
     expect(wrapper.text()).not.toContain('已保存方案')
     mocks.loggedIn!.value = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('.action-row')).toHaveLength(4)
+    expect(wrapper.findAll('.action-row')).toHaveLength(5)
     expect(wrapper.text()).toContain('已保存方案')
+    expect(wrapper.text()).toContain('门店订阅')
     mocks.loggedIn!.value = false
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).not.toContain('已保存方案')
+    expect(wrapper.text()).not.toContain('门店订阅')
     wrapper.unmount()
   })
 
@@ -75,7 +77,7 @@ describe('首页快捷入口', () => {
     wrapper.unmount()
   })
 
-  it.each([...actions, { title: '已保存方案', path: '/pages/outfit/index' }])('登录后点击$title进入对应页面', async ({ title, path }) => {
+  it.each([...actions, { title: '已保存方案', path: '/pages/outfit/index' }, { title: '门店订阅', path: '/pages/subscription/index' }])('登录后点击$title进入对应页面', async ({ title, path }) => {
     mocks.loggedIn!.value = true
     const wrapper = openPage()
     const action = wrapper.findAll('.action-row').find(item => item.text().includes(title))

@@ -26,6 +26,7 @@ const quickActions = [
   { icon: '◉', title: '虚拟试穿', note: '本人照片的独立预览', tone: 'rose', path: '/pages/try-on/index' },
   { icon: '＋', title: '添加衣物', note: '拍照或手动录入', tone: 'sand', path: '/pages/wardrobe/add' },
   { icon: '▤', title: '已保存方案', note: '查看搭配和假人预览', tone: 'sage', path: '/pages/outfit/index', guestHidden: true },
+  { icon: '◇', title: '门店订阅', note: '查看套餐与服务权益', tone: 'sand', path: '/pages/subscription/index', guestHidden: true },
 ]
 const visibleQuickActions = computed(() => quickActions.filter(action => !action.guestHidden || !isGuest.value))
 

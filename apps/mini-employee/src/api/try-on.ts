@@ -1,4 +1,4 @@
-import { httpDelete, httpGet } from '@/http/http'
+import { httpDelete, httpGet, httpPost } from '@/http/http'
 
 export type TryOnStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
 
@@ -7,9 +7,15 @@ export interface TryOnTask {
   status: TryOnStatus
   is_simulated: false
   outfit_id: number | null
+  result: { image_ref: string } | null
   error_code: string | null
   error_message: string | null
 }
+
+export type TryOnInput = { person_image_ref: string } & (
+  | { outfit_id: number, garment_ids?: never }
+  | { garment_ids: number[], outfit_id?: never }
+)
 
 export interface TryOnPage {
   current_page: number
@@ -25,9 +31,13 @@ export function parseTryOnTask(value: unknown): TryOnTask {
   if (!value || typeof value !== 'object')
     throw new Error('试穿任务响应格式无效')
   const task = value as Record<string, unknown>
+  const result = task.result
   if (!isId(task.task_id) || task.is_simulated !== false
     || !['pending', 'processing', 'succeeded', 'failed'].includes(String(task.status))
     || !(task.outfit_id === null || isId(task.outfit_id))
+    || !(result === null || (typeof result === 'object' && result !== null
+      && 'image_ref' in result && typeof result.image_ref === 'string' && result.image_ref.length > 0))
+    || (task.status === 'succeeded' && result === null)
     || !(task.error_code === null || typeof task.error_code === 'string')
     || !(task.error_message === null || typeof task.error_message === 'string')) {
     throw new Error('试穿任务响应格式无效')
@@ -37,9 +47,22 @@ export function parseTryOnTask(value: unknown): TryOnTask {
     status: task.status as TryOnStatus,
     is_simulated: false,
     outfit_id: task.outfit_id as number | null,
+    result: result as { image_ref: string } | null,
     error_code: task.error_code as string | null,
     error_message: task.error_message as string | null,
   }
+}
+
+export async function createTryOnTask(input: TryOnInput): Promise<number> {
+  const value = await httpPost<unknown>('/employee/try-on/tasks', input)
+  if (!value || typeof value !== 'object')
+    throw new Error('试穿任务创建响应格式无效')
+  const task = value as Record<string, unknown>
+  if (!isId(task.task_id) || task.is_simulated !== false
+    || !['pending', 'processing', 'succeeded', 'failed'].includes(String(task.status))) {
+    throw new Error('试穿任务创建响应格式无效')
+  }
+  return task.task_id
 }
 
 export async function listTryOnTasks(page: number): Promise<TryOnPage> {

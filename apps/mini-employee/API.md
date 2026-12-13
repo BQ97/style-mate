@@ -654,14 +654,14 @@
 - Request 校验：`BasicRequest`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：`{status: 'none'|'pending_payment'|'active'|'expired', active: boolean, plan: object|null, started_at: string|null, expires_at: string|null, pending_order: {id: number, status: 'pending'|'failed'}|null}`。`plan` 为服务端套餐快照，包含 `plan_id`、`code`、`name`、`duration_label`、`duration_days`、`benefits`、`display_price`、`currency`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
 #### `POST /api/employee/subscription/demo-activate`
 
 - **路由名**：`employee.subscription.demo-activate`
-- **用途**：演示店长发起的模拟订阅操作，不触发真实支付。
+- **用途**：已停用的兼容路由；固定返回 `410`，前端不得调用。购买和续订必须使用订单及模拟支付接口。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/SubscriptionController.php` 的 `demoActivate()`
 
@@ -688,7 +688,7 @@
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：Laravel 分页对象 `{current_page, last_page, data: SubscriptionOrder[]}`。订单项包含 `id`、`status`、`amount`、`currency`、`plan` 套餐快照、`paid_at`、`created_at`、`is_simulated: true`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -701,9 +701,10 @@
 
 **请求参数**
 - Request 校验：`SubscriptionOrderRequest`
+- 字段：`plan_id` 为已发布套餐 ID；`idempotency_key` 为 UUID。
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：`SubscriptionOrder`；创建订单只返回服务端的 `pending` 状态，不代表订阅已激活。相同幂等键重试返回同一订单。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -720,7 +721,7 @@
 - Request 校验：`RouteParametersRequest`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：指定门店的 `SubscriptionOrder`；仅当前门店订单可读。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -735,9 +736,10 @@
 - 路径参数：
   - `orderId`：integer，必填。
 - Request 校验：`SubscriptionPaymentRequest`
+- 字段：`simulate_success` 为 boolean；模拟成功用 `true`，模拟失败用 `false`。
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：更新后的 `SubscriptionOrder`。只有 `status='paid'` 才激活/续订门店权益；失败为 `status='failed'`，可重试。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -752,7 +754,7 @@
 - Request 校验：`BasicRequest`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{active: bool, plan: string|null, expires_at: string|null}}`
+- `data`：已发布套餐数组，字段包括 `id`、`code`、`name`、`description`、`duration_label`、`duration_days`、`benefits`、`display_price`、`currency`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 

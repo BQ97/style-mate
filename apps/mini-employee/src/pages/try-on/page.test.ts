@@ -11,8 +11,10 @@ const mocks = vi.hoisted(() => ({
   listStoreGarments: vi.fn(),
   listTryOnTasks: vi.fn(),
   getTryOnTask: vi.fn(),
+  createTryOnTask: vi.fn(),
   deleteTryOnTask: vi.fn(),
   fetchPrivateImage: vi.fn(),
+  uploadPrivateImage: vi.fn(),
   requireBusinessAccess: vi.fn(),
 }))
 vi.mock('@/api/outfit', () => mocks)
@@ -35,7 +37,7 @@ for (const name of ['onLoad', 'onShow', 'onHide', 'onUnload'])
   vi.stubGlobal(name, (callback: (value?: unknown) => void) => { mocks.hooks[name] = callback })
 
 const page = { current_page: 1, last_page: 1, data: [] }
-const pending = { task_id: 8, status: 'pending', is_simulated: false, outfit_id: null, error_code: null, error_message: null }
+const pending = { task_id: 8, status: 'pending', is_simulated: false, outfit_id: null, result: null, error_code: null, error_message: null }
 
 function openPage() {
   const wrapper = mount(Page, {
@@ -60,21 +62,65 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers())
 
-describe('try-on privacy gate and history', () => {
-  it('keeps creating and uploading disabled while allowing selection from real saved outfits', async () => {
+describe('try-on creation and history', () => {
+  it('uploads the selected photo and creates a real task for the chosen outfit', async () => {
     mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
     mocks.getOutfit.mockResolvedValue({
       outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
       items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
     })
+    mocks.uploadPrivateImage.mockResolvedValue({ url: 'uploads/person.png' })
+    mocks.createTryOnTask.mockResolvedValue(8)
+    mocks.getTryOnTask.mockResolvedValue(pending)
     const wrapper = openPage()
     await flushPromises()
     await wrapper.find('.item').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('✓ 真实方案')
-    const button = wrapper.findAll('button').find(item => item.text().includes('开始试穿'))
-    expect(button?.attributes('disabled')).toBeDefined()
-    expect(uni.uploadFile).not.toHaveBeenCalled()
+    const buttons = wrapper.findAll('button')
+    await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
+    expect(wrapper.text()).toContain('请选择试穿对象和本人照片')
+    await buttons.find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    const choose = vi.mocked(uni.chooseImage).mock.calls[0][0]
+    choose.success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await nextTick()
+    await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
+    await flushPromises()
+    expect(mocks.uploadPrivateImage).toHaveBeenCalledWith('/tmp/person.png')
+    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ person_image_ref: 'uploads/person.png', outfit_id: 4 })
+    expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
+    wrapper.unmount()
+  })
+
+  it('does not create a task if the store changes while the photo uploads', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.listStoreGarments.mockResolvedValue({ ...page, data: [{ id: 1, store_id: 2, category: '衣物', image_ref: 'uploads/item.png' }] })
+    mocks.fetchPrivateImage.mockResolvedValue('https://example.test/item.png')
+    mocks.uploadPrivateImage.mockReturnValue(new Promise(done => resolve = done))
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.findAll('.mode-row text')[1].trigger('click')
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
+    mocks.scope!.value = { employeeId: 1, storeId: 3, accessToken: 'token' }
+    resolve({ url: 'uploads/person.png' })
+    await flushPromises()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('displays the returned result image for a completed task', async () => {
+    mocks.listTryOnTasks.mockResolvedValue({ ...page, data: [pending] })
+    mocks.getTryOnTask.mockResolvedValue({ ...pending, status: 'succeeded', result: { image_ref: 'uploads/result.png' } })
+    mocks.fetchPrivateImage.mockResolvedValue('https://example.test/storage/result.png')
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.task-row text').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.result-image').attributes('src')).toBe('https://example.test/storage/result.png')
     wrapper.unmount()
   })
 

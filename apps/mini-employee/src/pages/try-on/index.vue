@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Garment, OutfitRecord } from '@/api/outfit'
 import type { TryOnTask } from '@/api/try-on'
-import { fetchPrivateImage } from '@/api/images'
+import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getOutfit, listOutfits, listStoreGarments } from '@/api/outfit'
-import { deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
+import { createTryOnTask, deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
 import { getOutfitSessionSnapshot, isSameOutfitSession } from '@/pages/outfit/session'
 import { requireBusinessAccess } from '@/router/access'
 
@@ -15,6 +15,11 @@ const garments = ref<Garment[]>([])
 const selectedOutfit = ref<OutfitRecord | null>(null)
 const selectedGarments = ref<Garment[]>([])
 const imagePreview = ref('')
+const personPhoto = ref('')
+const resultImage = ref('')
+const resultImageError = ref('')
+const submitError = ref('')
+const submitting = ref(false)
 const selectionError = ref('')
 const selectionLoading = ref(false)
 const selectionPage = ref(1)
@@ -35,6 +40,7 @@ let selectionRequest = 0
 let taskRequest = 0
 let historyRequest = 0
 let previewRequest = 0
+let resultRequest = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let attempts = 0
 let requestedTaskId: number | null = null
@@ -57,12 +63,18 @@ function clearState() {
   selectionRequest++
   historyRequest++
   previewRequest++
+  resultRequest++
   stopPolling()
   outfits.value = []
   garments.value = []
   selectedOutfit.value = null
   selectedGarments.value = []
   imagePreview.value = ''
+  personPhoto.value = ''
+  resultImage.value = ''
+  resultImageError.value = ''
+  submitError.value = ''
+  submitting.value = false
   selectionError.value = ''
   selectionLoading.value = false
   history.value = []
@@ -135,6 +147,8 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 function changeMode(mode: 'outfit' | 'garments') {
+  if (submitting.value)
+    return
   selectionMode.value = mode
   selectedOutfit.value = null
   selectedGarments.value = []
@@ -144,6 +158,8 @@ function changeMode(mode: 'outfit' | 'garments') {
 }
 
 async function selectOutfit(item: OutfitRecord) {
+  if (submitting.value)
+    return
   const scope = getOutfitSessionSnapshot()
   if (!scope || !active)
     return
@@ -176,6 +192,8 @@ async function selectOutfit(item: OutfitRecord) {
 }
 
 async function toggleGarment(item: Garment) {
+  if (submitting.value)
+    return
   const scope = getOutfitSessionSnapshot()
   if (!scope || !active || item.store_id !== scope.storeId)
     return
@@ -202,6 +220,84 @@ async function toggleGarment(item: Garment) {
   catch (error) {
     if (current(scope, epoch) && request === previewRequest)
       selectionError.value = errorMessage(error, '衣物图片读取失败。')
+  }
+}
+
+function choosePersonPhoto() {
+  if (submitting.value || !requireBusinessAccess())
+    return
+  const scope = getOutfitSessionSnapshot()
+  if (!scope || !active)
+    return
+  const epoch = generation
+  uni.chooseImage({
+    count: 1,
+    sizeType: ['compressed'],
+    sourceType: ['album', 'camera'],
+    success: (result) => {
+      if (current(scope, epoch)) {
+        personPhoto.value = result.tempFilePaths[0] || ''
+        submitError.value = ''
+      }
+    },
+    fail: (error) => {
+      if (current(scope, epoch) && !error.errMsg.includes('cancel'))
+        submitError.value = '选择照片失败，请重试。'
+    },
+  })
+}
+
+async function submitTryOn() {
+  if (submitting.value || !requireBusinessAccess())
+    return
+  const scope = getOutfitSessionSnapshot()
+  if (!scope || !active)
+    return
+  const outfit = selectionMode.value === 'outfit' ? selectedOutfit.value : null
+  const garmentIds = selectionMode.value === 'garments' ? selectedGarments.value.map(item => item.id) : []
+  if ((!outfit && garmentIds.length === 0) || !personPhoto.value) {
+    submitError.value = '请选择试穿对象和本人照片。'
+    return
+  }
+  const photo = personPhoto.value
+  const epoch = generation
+  submitting.value = true
+  submitError.value = ''
+  try {
+    const uploaded = await uploadPrivateImage(photo)
+    if (!current(scope, epoch))
+      return
+    const id = outfit
+      ? await createTryOnTask({ person_image_ref: uploaded.url, outfit_id: outfit.id })
+      : await createTryOnTask({ person_image_ref: uploaded.url, garment_ids: garmentIds })
+    if (!current(scope, epoch))
+      return
+    personPhoto.value = ''
+    openTask(id)
+    void loadHistory()
+  }
+  catch (error) {
+    if (current(scope, epoch))
+      submitError.value = errorMessage(error, '试穿任务创建失败，请重试。')
+  }
+  finally {
+    if (current(scope, epoch))
+      submitting.value = false
+  }
+}
+
+async function loadResultImage(ref: string, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
+  const request = ++resultRequest
+  resultImage.value = ''
+  resultImageError.value = ''
+  try {
+    const image = await fetchPrivateImage(ref)
+    if (current(scope, epoch) && request === resultRequest)
+      resultImage.value = image
+  }
+  catch (error) {
+    if (current(scope, epoch) && request === resultRequest)
+      resultImageError.value = errorMessage(error, '试穿结果图片读取失败。')
   }
 }
 
@@ -255,6 +351,8 @@ async function pollTask(id: number, request: number, epoch: number, scope: NonNu
     taskError.value = ''
     if (result.status === 'pending' || result.status === 'processing')
       timer = setTimeout(() => void pollTask(id, request, epoch, scope), 2000)
+    else if (result.result)
+      void loadResultImage(result.result.image_ref, scope, epoch)
   }
   catch (error) {
     if (current(scope, epoch) && request === taskRequest)
@@ -273,8 +371,14 @@ function openTask(id: number) {
   if (!scope || !active)
     return
   stopPolling()
+  resultRequest++
+  resultImage.value = ''
+  resultImageError.value = ''
   task.value = null
   taskError.value = ''
+  resultRequest++
+  resultImage.value = ''
+  resultImageError.value = ''
   timedOut.value = false
   attempts = 0
   requestedTaskId = id
@@ -384,16 +488,21 @@ onUnload(() => {
     <view class="card">
       <text class="card-title">本人照片与隐私</text>
       <text class="card-note">仅可在顾客主动提供本人照片并明确授权后使用。生成需将照片发送给图片供应商；任务和结果仅发起员工在当前门店可查看。</text>
-      <text class="privacy-note">服务端尚无明确的人像及结果保留期限、自动清理与未关联上传清理规则，供应商数据处理规则亦未确认。照片上传、授权和创建暂不开放。</text>
-      <text class="card-note">供应商效果尚未验证，生成图只能作为概念性预览，不保证身份、衣物还原、尺码、合身度或面料效果。</text>
-      <wd-button class="card-action" type="primary" disabled>
-        开始试穿（暂不可用）
+      <text class="privacy-note">照片和生成图保存在公开存储，持有图片直链的人无需登录即可访问；删除任务不会自动删除上传原图。</text>
+      <text class="card-note">试穿仅供视觉预览，不保证身份、衣物还原、尺码、合身度或面料效果。</text>
+      <wd-button class="card-action" variant="plain" :disabled="submitting" @click="choosePersonPhoto">
+        {{ personPhoto ? '重新选择本人照片' : '选择本人照片' }}
+      </wd-button>
+      <image v-if="personPhoto" class="preview" :src="personPhoto" mode="aspectFit" />
+      <text v-if="submitError" class="privacy-note">{{ submitError }}</text>
+      <wd-button class="card-action" type="primary" :disabled="submitting" @click="submitTryOn">
+        {{ submitting ? '正在创建试穿任务…' : '开始试穿' }}
       </wd-button>
     </view>
 
     <view class="card">
       <text class="card-title">本人发起的任务</text>
-      <text class="card-note">仅显示当前员工在当前门店发起的任务。结果图片暂不开放；可删除已有任务。</text>
+      <text class="card-note">仅显示当前员工在当前门店发起的任务。</text>
       <text v-if="historyLoading" class="card-note">正在读取历史…</text>
       <text v-if="historyError" class="privacy-note">{{ historyError }}</text>
       <text v-if="!historyLoading && !historyError && !history.length" class="card-note">暂无任务。</text>
@@ -418,7 +527,12 @@ onUnload(() => {
       <view v-if="task || taskError || taskLoading" class="task-detail">
         <text v-if="taskLoading && !task" class="card-note">正在查询任务…</text>
         <text v-if="task" class="card-note">任务 #{{ task.task_id }}：{{ statusText(task.status) }}</text>
-        <text v-if="task?.status === 'failed'" class="privacy-note">{{ task.error_message || `任务失败（${task.error_code || '未知错误'}）` }}。当前无法重新创建。</text>
+        <text v-if="task?.status === 'failed'" class="privacy-note">{{ task.error_message || `任务失败（${task.error_code || '未知错误'}）` }}。可重新选择照片并创建任务。</text>
+        <image v-if="resultImage" class="result-image" :src="resultImage" mode="widthFix" @error="resultImage = ''; resultImageError = '试穿结果图片加载失败。'" />
+        <text v-if="resultImageError" class="privacy-note">{{ resultImageError }}</text>
+        <wd-button v-if="resultImageError && task?.result" size="small" variant="plain" @click="requestedTaskId && openTask(requestedTaskId)">
+          重新读取结果
+        </wd-button>
         <text v-if="taskError" class="privacy-note">{{ taskError }}</text>
         <wd-button v-if="taskError || timedOut" size="small" variant="plain" @click="requestedTaskId && openTask(requestedTaskId)">
           重新查询
@@ -493,6 +607,11 @@ onUnload(() => {
 .preview {
   width: 180rpx;
   height: 180rpx;
+}
+.result-image {
+  display: block;
+  width: 100%;
+  margin-top: 20rpx;
 }
 .privacy-note {
   display: block;
