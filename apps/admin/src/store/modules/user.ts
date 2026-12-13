@@ -1,13 +1,25 @@
 import { defineStore } from 'pinia';
 import { storage } from '@/utils/Storage';
 import { store } from '@/store';
-import { ACCESS_TOKEN, CURRENT_USER, REFRESH_TOKEN } from '@/store/mutation-types';
+import { ACCESS_TOKEN, CURRENT_USER } from '@/store/mutation-types';
 import { ResultEnum } from '@/enums/httpEnum';
 import { getImgUrl } from '@/utils/index';
-import { getUserInfo, login, logout, refreshToken } from '@/api/system/user';
+import { getUserInfo, login, logout } from '@/api/system/user';
 import { createDiscreteApi } from 'naive-ui';
 
 const { dialog } = createDiscreteApi(['dialog']);
+
+storage.remove('REFRESH-TOKEN');
+
+const cachedUserInfo = storage.get(CURRENT_USER);
+if (cachedUserInfo && typeof cachedUserInfo === 'object') {
+	const legacyTokenKeys = ['token', 'access_token', 'refresh_token'];
+	if (legacyTokenKeys.some((key) => key in cachedUserInfo)) {
+		const userInfo = { ...cachedUserInfo };
+		legacyTokenKeys.forEach((key) => delete userInfo[key]);
+		storage.set(CURRENT_USER, userInfo);
+	}
+}
 
 type permissionsType = Array<{
 	label: string;
@@ -16,7 +28,6 @@ type permissionsType = Array<{
 
 export interface IUserState {
 	token: string;
-	refresh_token: string;
 	username: string;
 	welcome: string;
 	avatar: string;
@@ -29,7 +40,6 @@ export interface IUserState {
 export const useUserStore = defineStore('app-user', {
 	state: (): IUserState => ({
 		token: storage.get(ACCESS_TOKEN, ''),
-		refresh_token: storage.get(REFRESH_TOKEN, ''),
 		username: '',
 		welcome: '',
 		avatar: '',
@@ -41,9 +51,6 @@ export const useUserStore = defineStore('app-user', {
 	getters: {
 		getToken(): string {
 			return this.token;
-		},
-		getRefreshToken(): string {
-			return this.refresh_token;
 		},
 		getAvatar(): string {
 			return this.avatar;
@@ -63,10 +70,6 @@ export const useUserStore = defineStore('app-user', {
 			storage.set(ACCESS_TOKEN, token);
 			this.token = token;
 		},
-		setRefresh(refresh_token: string) {
-			storage.set(REFRESH_TOKEN, refresh_token, 3600 * 24 * 30);
-			this.refresh_token = refresh_token;
-		},
 		setAvatar(avatar: string) {
 			this.avatar = getImgUrl(avatar);
 		},
@@ -85,10 +88,12 @@ export const useUserStore = defineStore('app-user', {
 				const response = await login(params);
 				const { data: result, ret } = response;
 				if (ret === ResultEnum.SUCCESS) {
-					this.setToken(result.token);
-					this.setRefresh(result.refresh_token);
-					this.setUserInfo(result);
-					this.setPermissions(result.menus);
+					this.setToken(result.access_token);
+					const userInfo = result.manager ?? result;
+					this.setUserInfo(userInfo);
+					this.setPermissions(
+						userInfo.permissions ?? result.permissions ?? result.menus ?? []
+					);
 				}
 				return Promise.resolve(response);
 			} catch (e) {
@@ -102,9 +107,10 @@ export const useUserStore = defineStore('app-user', {
 			if (!res) {
 				return false;
 			}
-			this.setPermissions(res.permissions);
-			this.setUserInfo(res);
-			return res;
+			const userInfo = res.manager ?? res;
+			this.setPermissions(userInfo.permissions ?? userInfo.menus ?? []);
+			this.setUserInfo(userInfo);
+			return userInfo;
 		},
 
 		showTokenExpireModal(callback: Function) {
@@ -139,19 +145,6 @@ export const useUserStore = defineStore('app-user', {
 			return '';
 		},
 
-		// 刷新token
-		async refreshToken() {
-			const token = await refreshToken();
-			if (!token) {
-				throw new Error('刷新token失败');
-			}
-			this.setToken(token);
-			const userInfo = await this.GetInfo();
-			if (!userInfo) {
-				throw new Error('刷新后获取用户信息失败');
-			}
-			return token;
-		},
 	},
 });
 

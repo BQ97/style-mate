@@ -40,7 +40,6 @@ const transform: AxiosTransform = {
 			errorMessageText,
 			isTransformResponse,
 			isReturnNativeResponse,
-			isRefreshToken,
 		} = options;
 
 		// 是否返回原生响应头 比如：需要获取响应头时使用该属性
@@ -110,47 +109,16 @@ const transform: AxiosTransform = {
 				const userStore = useUserStoreWidthOut();
 				const LoginName = PageEnum.BASE_LOGIN_NAME;
 				const LoginPath = PageEnum.BASE_LOGIN;
-				if (isRefreshToken) {
-					if (router.currentRoute.value?.name === LoginName) {
-						return Promise.reject(new Error('登录已失效，请重新登录'));
-					}
-					// 到登录页
-					errorMsg = '登录超时，请重新登录!';
-
+				if (router.currentRoute.value?.name !== LoginName) {
 					userStore.showTokenExpireModal(() => {
 						void router.replace(LoginPath);
 					});
-					return Promise.reject(new Error(errorMsg));
 				}
-				const requestConfig = res.config as Recordable;
-				requestConfig.__retryCount = requestConfig.__retryCount || 0;
-				if (requestConfig.__retryCount >= 1) {
-					errorMsg = '登录状态失效，请重新登录!';
-					userStore.showTokenExpireModal(() => {
-						void router.replace(LoginPath);
-					});
-					return Promise.reject(new Error(errorMsg));
-				}
-				requestConfig.__retryCount += 1;
-				requestConfig.url = requestConfig.url?.replace(
-					`${options.apiUrl}${options.urlPrefix}`,
-					''
-				);
-				return userStore
-					.refreshToken()
-					.then((refreshRes) => {
-						if (refreshRes) {
-							return http.request(requestConfig);
-						}
-						return Promise.reject(new Error('刷新登录状态失败，请重新登录'));
-					})
-					.catch((err) => {
-						errorMsg = '登录状态失效，请重新登录!';
-						userStore.showTokenExpireModal(() => {
-							void router.replace(LoginPath);
-						});
-						return Promise.reject(err);
-					});
+				errorMsg =
+					router.currentRoute.value?.name === LoginName
+						? '登录已失效，请重新登录'
+						: '登录状态失效，请重新登录!';
+				return Promise.reject(new Error(errorMsg));
 
 			case ResultEnum.PAYMENT_REQUIRED:
 				$dialog.error({
@@ -233,9 +201,7 @@ const transform: AxiosTransform = {
 	 */
 	requestInterceptors: (config, options) => {
 		const userStore = useUserStoreWidthOut();
-		const token = (config as Recordable)?.requestOptions?.isRefreshToken
-			? userStore.getRefreshToken
-			: userStore.getToken;
+		const token = userStore.getToken;
 		if (token && (config as Recordable)?.requestOptions?.withToken !== false) {
 			// jwt token
 			(config as Recordable).headers.Authorization = options.authenticationScheme
@@ -293,7 +259,7 @@ function createAxios(opt?: Partial<CreateAxiosOptions>) {
 		deepMerge(
 			{
 				timeout: 60 * 1000,
-				authenticationScheme: '',
+				authenticationScheme: 'Bearer',
 				// 接口前缀
 				prefixUrl: urlPrefix,
 				baseURL: globSetting.baseUrl,
@@ -324,8 +290,6 @@ function createAxios(opt?: Partial<CreateAxiosOptions>) {
 					ignoreCancelToken: true,
 					// 是否携带token
 					withToken: true,
-					// 是否刷新token
-					isRefreshToken: false,
 				},
 				withCredentials: false,
 			},

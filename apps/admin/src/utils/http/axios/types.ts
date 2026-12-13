@@ -55,8 +55,6 @@ export interface RequestOptions {
 	ignoreCancelToken?: boolean;
 	// 是否携带token
 	withToken?: boolean;
-	// 是否刷新token
-	isRefreshToken?: boolean;
 }
 
 export interface Result<T = any> {
