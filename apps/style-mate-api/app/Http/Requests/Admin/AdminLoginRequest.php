@@ -14,8 +14,7 @@ class AdminLoginRequest extends BasicRequest
     public function rules(): array
     {
         return [
-            'email' => ['required_without:mobile', 'nullable', 'email'],
-            'mobile' => ['required_without:email', 'nullable', 'string', 'max:32'],
+            'username' => ['required', 'string'],
             'password' => ['required', 'string'],
         ];
     }
@@ -29,8 +28,7 @@ class AdminLoginRequest extends BasicRequest
     {
         return [
             ...parent::attributes(),
-            'email' => '邮箱',
-            'mobile' => '手机号',
+            'username' => '用户名',
             'password' => '密码',
         ];
     }

@@ -25,8 +25,8 @@ class AuthController extends Controller
     public function login(AdminLoginRequest $request): array
     {
         $param = $request->validated();
-        $field = isset($param['email']) ? 'email' : 'mobile';
-        $manager = Manager::query()->where($field, $param[$field])->first();
+        $field = str_contains($param['username'], '@') ? 'email' : 'mobile';
+        $manager = Manager::query()->where($field, $param['username'])->first();
 
         if (! $manager || $manager->status !== 'active' || ! Hash::check($param['password'], $manager->password)) {
             return [401, '账号或密码错误。'];

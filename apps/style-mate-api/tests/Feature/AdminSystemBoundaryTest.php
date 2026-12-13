@@ -42,7 +42,7 @@ test('a disabled admin cannot receive a new login token', function () {
     $manager = Manager::factory()->create(['status' => 'disabled', 'password' => 'secret-password']);
 
     $this->postJson('/api/admin/auth/login', [
-        'email' => $manager->email, 'password' => 'secret-password',
+        'username' => $manager->email, 'password' => 'secret-password',
     ])->assertOk()->assertJsonPath('ret', 401);
     expect($manager->tokens()->count())->toBe(0);
 });

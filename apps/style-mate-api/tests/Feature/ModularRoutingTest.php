@@ -83,14 +83,14 @@ test('admin routes allow active manager accounts to reach the dashboard', functi
         ->assertJsonPath('data.stores', 0);
 });
 
-test('admin login returns a validation response for an invalid email', function () {
+test('admin login returns a validation response for a non-string username', function () {
     $this->postJson('/api/admin/auth/login', [
-        'email' => 'not-an-email',
+        'username' => ['invalid'],
         'password' => 'password',
     ])
         ->assertOk()
         ->assertJsonPath('ret', 422)
-        ->assertJsonPath('msg', '邮箱格式不正确。');
+        ->assertJsonPath('msg', '用户名必须是字符串。');
 });
 
 test('admin login rejects an empty credential payload', function () {
@@ -98,7 +98,23 @@ test('admin login rejects an empty credential payload', function () {
         ->assertOk()
         ->assertJsonPath('ret', 422)
         ->assertJsonPath('data', null)
-        ->assertJsonPath('msg', '邮箱格式不正确。');
+        ->assertJsonPath('msg', '用户名不能为空。');
+});
+
+test('admin login requires a password', function () {
+    $this->postJson('/api/admin/auth/login', ['username' => 'admin@example.com'])
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '密码不能为空。');
+});
+
+test('admin login requires username even when the old email field is supplied', function () {
+    $this->postJson('/api/admin/auth/login', [
+        'email' => 'admin@example.com',
+        'password' => 'password',
+    ])->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '用户名不能为空。');
 });
 
 test('the employee profile route is registered with authentication and employee scope', function () {

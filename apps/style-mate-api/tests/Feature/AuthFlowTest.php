@@ -116,7 +116,7 @@ test('admin can log in by email and use and revoke the bearer token', function (
     ]);
 
     $loginResponse = $this->postJson('/api/admin/auth/login', [
-        'email' => 'admin@example.com',
+        'username' => 'admin@example.com',
         'password' => 'correct-password',
     ])->assertOk()
         ->assertJsonPath('ret', 200)
@@ -157,7 +157,7 @@ test('admin can log in by mobile number', function () {
     ]);
 
     $this->postJson('/api/admin/auth/login', [
-        'mobile' => '13800000001',
+        'username' => '13800000001',
         'password' => 'correct-password',
     ])->assertOk()
         ->assertJsonPath('ret', 200)
@@ -174,7 +174,7 @@ test('admin login rejects an incorrect password for an existing account', functi
     ]);
 
     $this->postJson('/api/admin/auth/login', [
-        'email' => 'admin@example.com',
+        'username' => 'admin@example.com',
         'password' => 'incorrect-password',
     ])->assertOk()
         ->assertExactJson([

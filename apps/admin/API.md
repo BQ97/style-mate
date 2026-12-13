@@ -111,8 +111,7 @@
 **请求参数**
 - Request 校验：`AdminLoginRequest`
 - 字段：
-  - `email`：`'required_without:mobile' 'nullable' 'email'`
-  - `mobile`：`'required_without:email' 'nullable' 'string' 'max:32'`
+  - `username`：`'required' 'string'`，管理员手机号或邮箱。
   - `password`：`'required' 'string'`
 
 **响应结果**
