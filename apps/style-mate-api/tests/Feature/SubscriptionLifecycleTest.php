@@ -9,10 +9,48 @@ use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\StoreSubscription;
 use App\Models\SubscriptionPlan;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\SubscriptionPlanSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Str;
 
 uses(LazilyRefreshDatabase::class);
+
+test('database seeding publishes annual store plans in price order without overwriting catalog edits', function () {
+    $this->seed(DatabaseSeeder::class);
+    $plans = SubscriptionPlan::query()->orderBy('sort_order')->get();
+
+    expect($plans->map(fn (SubscriptionPlan $plan): array => [
+        $plan->code,
+        $plan->name,
+        $plan->duration_label,
+        $plan->duration_days,
+        $plan->benefits,
+        $plan->display_price,
+        $plan->currency,
+        $plan->status,
+    ])->all())->toBe([
+        ['store-yearly-99', '门店年费套餐 99 元', '一年', 365, [], '99.00', 'CNY', 'published'],
+        ['store-yearly-199', '门店年费套餐 199 元', '一年', 365, [], '199.00', 'CNY', 'published'],
+        ['store-yearly-399', '门店年费套餐 399 元', '一年', 365, [], '399.00', 'CNY', 'published'],
+        ['store-yearly-599', '门店年费套餐 599 元', '一年', 365, [], '599.00', 'CNY', 'published'],
+    ]);
+
+    $manager = Employee::factory()->create(['role' => 'store_manager']);
+    $store = Store::factory()->create(['created_by_employee_id' => $manager->id]);
+    StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $manager->id]);
+
+    $this->actingAs($manager, 'sanctum')->getJson('/api/employee/subscription/plans')
+        ->assertOk()->assertJsonCount(4, 'data')
+        ->assertJsonPath('data.0.display_price', '99.00')
+        ->assertJsonPath('data.3.display_price', '599.00');
+
+    $plans->first()->update(['display_price' => '88.00', 'status' => 'unpublished']);
+    $this->seed(SubscriptionPlanSeeder::class);
+
+    expect($plans->first()->fresh()->display_price)->toBe('88.00')
+        ->and(SubscriptionPlan::query()->count())->toBe(4);
+});
 
 test('an active member sees only current store workspace and subscription', function () {
     $manager = Employee::factory()->create(['role' => 'store_manager']);
