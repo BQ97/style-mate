@@ -7,8 +7,10 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Intervention\Image\Format;
 use Intervention\Image\Laravel\Facades\Image as InterventionImage;
+use InvalidArgumentException;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Files\Base64Image;
+use Laravel\Ai\Files\Image as ImageAttachment;
 use Laravel\Ai\Image;
 use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Prompts\ImagePrompt;
@@ -18,8 +20,10 @@ uses(TestCase::class);
 
 test('mannequin generation sends a single composite of the garment references', function () {
     Storage::fake('public');
+    $mannequin = InterventionImage::createImage(64, 96)->fill('0000ff');
     $firstGarment = InterventionImage::createImage(64, 96)->fill('ff0000');
     $secondGarment = InterventionImage::createImage(64, 96)->fill('00ff00');
+    Storage::disk('public')->put('man/dummy.png', (string) $mannequin->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/top.png', (string) $firstGarment->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/pants.png', (string) $secondGarment->encodeUsingFormat(Format::PNG));
     $capturedPrompt = null;
@@ -41,14 +45,16 @@ test('mannequin generation sends a single composite of the garment references', 
 
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains('exactly one complete outfit image'))->toBeTrue()
-        ->and($capturedPrompt->contains('Do not reproduce the reference grid'))->toBeTrue();
+        ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue()
+        ->and($capturedPrompt->contains('Do not reproduce the grid'))->toBeTrue();
 
     $composite = InterventionImage::decodeBinary($capturedPrompt->attachments->first()->content());
 
     expect($composite->width())->toBe(1536)
         ->and($composite->height())->toBe(1024)
-        ->and($composite->colorAt(360, 470)->toHex())->toBe('ff0000')
-        ->and($composite->colorAt(1130, 470)->toHex())->toBe('00ff00');
+        ->and($composite->colorAt(512, 512)->toHex())->toBe('0000ff')
+        ->and($composite->colorAt(1280, 256)->toHex())->toBe('ff0000')
+        ->and($composite->colorAt(1280, 768)->toHex())->toBe('00ff00');
 });
 
 test('try-on generation describes the garment cells in its composite', function (array $garmentRefs, array $attributes, string $layout, array $garmentPixels, ?array $recognized = null) {
@@ -105,19 +111,19 @@ test('try-on generation describes the garment cells in its composite', function 
 
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains($layout))->toBeTrue()
-        ->and($capturedPrompt->contains('carry its fabric continuously from the waist to its original hem positions'))->toBeTrue()
-        ->and($capturedPrompt->contains('including any visible underlayers, neckwear and collars'))->toBeTrue()
-        ->and($capturedPrompt->contains('If the reference is a skirt'))->toBeFalse()
-        ->and($capturedPrompt->contains('The final frame contains only the edited left-hand photograph'))->toBeTrue();
+        ->and($capturedPrompt->contains('carry its fabric continuously from the waist to its original hem'))->toBeTrue()
+        ->and($capturedPrompt->contains('old underlayers, neckwear, and collars'))->toBeTrue()
+        ->and($capturedPrompt->contains('one continuous image of the dressed subject'))->toBeTrue();
 
     $attachment = $capturedPrompt->attachments->first();
     expect($attachment)->toBeInstanceOf(Base64Image::class);
 
     $composite = InterventionImage::decodeBinary($attachment->content());
+    $personPixelX = count($garmentRefs) > 2 ? 384 : 512;
 
     expect($composite->width())->toBe(1536)
         ->and($composite->height())->toBe(1024)
-        ->and($composite->colorAt(360, 470)->toHex())->toBe('ff0000');
+        ->and($composite->colorAt($personPixelX, 512)->toHex())->toBe('ff0000');
 
     foreach ($garmentPixels as [$x, $y, $color]) {
         expect($composite->colorAt($x, $y)->toHex())->toBe($color);
@@ -126,26 +132,60 @@ test('try-on generation describes the garment cells in its composite', function 
     'one centered reference when the recognition provider is unavailable' => [
         ['garments/pants.png'],
         [],
-        'Dress the person in the garment from the centered right-hand reference.',
+        'The garment is in the centered right-hand reference.',
         [[1280, 512, '0000ff']],
     ],
     'two stacked references with the lower garment supplied first' => [
         ['garments/pants.png', 'garments/shirt.png'],
         [['category' => 'bottoms', 'subcategory' => 'flared_jeans', 'color' => 'black'], ['category' => 'tops', 'pattern' => 'striped']],
-        'Dress the person in the black flared jeans from the upper-right reference and the striped top from the lower-right reference.',
+        'The black flared jeans is in the upper-right reference and the striped top is in the lower-right reference.',
         [[1280, 256, '0000ff'], [1280, 768, '00ff00']],
     ],
     'two references with attributes inferred from the garment photos' => [
         ['garments/shirt.png', 'garments/pants.png'],
         [],
-        'Dress the person in the white hoodie from the upper-right reference and the black full-length trousers from the lower-right reference.',
+        'The white hoodie is in the upper-right reference and the black full-length trousers is in the lower-right reference.',
         [[1280, 256, '00ff00'], [1280, 768, '0000ff']],
         [['subcategory' => 'hoodie', 'color' => 'white'], ['subcategory' => 'full-length trousers', 'color' => 'black']],
     ],
     'three references in two columns' => [
         ['garments/shirt.png', 'garments/pants.png', 'garments/coat.png'],
         [['category' => 'tops'], [], ['category' => 'outerwear', 'color' => 'yellow']],
-        'Dress the person in every garment in that order: top; garment; yellow outerwear.',
+        'Read the right-hand garment grid from left to right, row by row, starting at the top: top; garment; yellow outerwear.',
         [[940, 220, '00ff00'], [1320, 220, '0000ff'], [940, 730, 'ffff00']],
     ],
 ]);
+
+test('retry mode sends the person and each garment as separate ordered images', function () {
+    Storage::fake('public');
+    foreach (['person.png', 'garments/pants.png', 'garments/shirt.png'] as $ref) {
+        Storage::disk('public')->put($ref, (string) InterventionImage::createImage(64, 96)->fill('ff0000')->encodeUsingFormat(Format::PNG));
+    }
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    $previewPaths = VisualImageGenerator::generateAndSaveTryOnPreview('person.png', [
+        'garments/pants.png',
+        'garments/shirt.png',
+    ], [
+        ['subcategory' => 'flared jeans', 'color' => 'black'],
+        ['category' => 'tops', 'color' => 'white'],
+    ], retry: true);
+
+    expect($capturedPrompt->attachments)->toHaveCount(3)
+        ->and($capturedPrompt->attachments->pluck('path')->all())->toBe(['person.png', 'garments/pants.png', 'garments/shirt.png'])
+        ->and($capturedPrompt->attachments->every(fn ($attachment): bool => $attachment instanceof ImageAttachment && $attachment->disk === 'public'))->toBeTrue()
+        ->and($capturedPrompt->contains('image 2: black flared jeans; image 3: white top'))->toBeTrue()
+        ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue();
+    expect(File::exists($previewPaths['composite_path']))->toBeTrue()
+        ->and(File::get($previewPaths['generated_path']))->toBe('generated-image');
+    File::delete([$previewPaths['composite_path'], $previewPaths['generated_path']]);
+});
+
+test('generation requires at least one garment', function () {
+    expect(fn () => VisualImageGenerator::generate([]))->toThrow(InvalidArgumentException::class);
+});

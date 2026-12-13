@@ -128,6 +128,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
 
 test('a mannequin task uses the default image provider and model', function () {
     Storage::fake('public');
+    Storage::disk('public')->put('man/dummy.png', UploadedFile::fake()->image('dummy.png')->getContent());
     config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
@@ -207,6 +208,7 @@ test('an employee queues one mannequin task for repeated requests and cannot ren
 
 test('a configured mannequin task stores its result when the outfit has not changed', function (string $disk) {
     Storage::fake($disk);
+    Storage::disk('public')->put('man/dummy.png', UploadedFile::fake()->image('dummy.png')->getContent());
     config()->set('filesystems.default', $disk);
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
@@ -232,7 +234,7 @@ test('a configured mannequin task stores its result when the outfit has not chan
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
     ]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless')
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
 })->with(['public']);
@@ -375,7 +377,7 @@ test('a configured try-on task deletes its result but retains the shared uploade
         'ai_task_id' => $taskId, 'attempt_number' => 1, 'status' => 'succeeded', 'error_code' => null,
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('white hoodie from the centered right-hand reference')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('The white hoodie is in the centered right-hand reference')
         && $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'
         && $prompt->attachments->count() === 1
@@ -412,7 +414,7 @@ test('a try-on from an outfit uses its saved garment attributes in outfit order'
 
     $this->getJson('/api/customer/try-on/tasks/'.$created->json('data.task_id'))
         ->assertOk()->assertJsonPath('data.status', 'succeeded');
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('black flared jeans from the upper-right reference and the white top from the lower-right reference'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('The black flared jeans is in the upper-right reference and the white top is in the lower-right reference'));
 });
 
 test('a try-on task fails when selected garment is removed before queue execution', function () {

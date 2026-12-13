@@ -21,25 +21,22 @@ use RuntimeException;
 
 class VisualImageGenerator
 {
-    /**
-     * 提示词要求模型只生成一张完整的无脸假人穿搭图，把拼图各区域仅作为衣物参考，不复刻参考拼图，并保留衣物颜色、版型和细节。
-     *
-     * @param  list<string>  $garmentRefs
-     */
-    public static function generateMannequin(array $garmentRefs): ImageResponse
-    {
-        return self::generateMannequinFromComposite(self::stitchImages($garmentRefs));
-    }
+    private const DEFAULT_PERSON_REF = 'man/dummy.png';
 
     /**
-     * @param  list<string>  $garmentRefs
-     * @param  list<array{category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garmentAttributes
+     * @param  list<array{image_ref: string, category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garments
      */
-    public static function generateTryOn(string $personRef, array $garmentRefs, array $garmentAttributes = []): ImageResponse
+    public static function generate(array $garments, ?string $personRef = null, bool $retry = false): ImageResponse
     {
-        $composite = self::stitchImages([$personRef, ...$garmentRefs], hasPerson: true, emphasizePerson: array_filter($garmentAttributes) !== []);
+        if ($garments === []) {
+            throw new InvalidArgumentException('At least one garment is required to generate an image.');
+        }
 
-        return self::generateTryOnFromComposite($composite, count($garmentRefs), $garmentAttributes);
+        $personRef ??= self::DEFAULT_PERSON_REF;
+
+        return $retry
+            ? self::generateFromSeparateImages($garments, $personRef)
+            : self::generateFromComposite($garments, $personRef);
     }
 
     /**
@@ -50,9 +47,10 @@ class VisualImageGenerator
      */
     public static function generateAndSaveMannequinPreview(array $garmentRefs): array
     {
-        $composite = self::stitchImages($garmentRefs);
+        $garments = array_map(fn(string $ref): array => ['image_ref' => $ref], $garmentRefs);
+        $composite = self::stitchImages([self::DEFAULT_PERSON_REF, ...$garmentRefs]);
         $compositePath = self::saveCompositePreview($composite, 'mannequin-input');
-        $generated = self::generateMannequinFromComposite($composite);
+        $generated = self::generate($garments);
 
         return [
             'composite_path' => $compositePath,
@@ -67,12 +65,17 @@ class VisualImageGenerator
      * @param  list<array{category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garmentAttributes
      * @return array{composite_path: string, generated_path: string}
      */
-    public static function generateAndSaveTryOnPreview(string $personRef, array $garmentRefs, array $garmentAttributes = []): array
+    public static function generateAndSaveTryOnPreview(string $personRef, array $garmentRefs, array $garmentAttributes = [], bool $retry = false): array
     {
-        $composite = self::stitchImages([$personRef, ...$garmentRefs], hasPerson: true, emphasizePerson: true);
+        $composite = self::stitchImages([$personRef, ...$garmentRefs]);
         $compositePath = self::saveCompositePreview($composite, 'try-on-input');
         $garmentAttributes = $garmentAttributes === [] ? array_map(self::recognizePreviewGarment(...), $garmentRefs) : $garmentAttributes;
-        $generated = self::generateTryOnFromComposite($composite, count($garmentRefs), $garmentAttributes);
+        $garments = array_map(
+            fn(int $index, string $ref): array => [...($garmentAttributes[$index] ?? []), 'image_ref' => $ref],
+            array_keys($garmentRefs),
+            $garmentRefs,
+        );
+        $generated = self::generate($garments, $personRef, $retry);
 
         return [
             'composite_path' => $compositePath,
@@ -80,52 +83,78 @@ class VisualImageGenerator
         ];
     }
 
-    private static function generateMannequinFromComposite(Base64Image $composite): ImageResponse
+    /**
+     * @param  list<array{image_ref: string, category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garments
+     */
+    private static function generateFromComposite(array $garments, string $personRef): ImageResponse
     {
-        return Image::of('Generate exactly one complete outfit image showing a single faceless retail mannequin wearing all garments from the attached garment-reference grid. Treat each grid cell only as a garment reference; ignore any people, bodies, or backgrounds appearing in the garment photos. Create one continuous, full-body scene with all garments combined into one coordinated outfit. Preserve each garment\'s colors, silhouette, and details. Do not reproduce the reference grid or show a collage, panels, borders, dividers, separate garment photos, or multiple views. Do not depict a real person.')
-            ->attachments([$composite])
-            ->withHeaders([
-                'X-Failover-Enabled' => 'true',
-            ])
-            ->withProviderOptions([
-                'size' => '512x512',
-                'num_inference_steps' => 4,
-                'guidance_scale' => 1,
-                'seed' => 0,
-            ])
-            ->timeout(45)
-            ->generate();
+        $composite = self::stitchImages([$personRef, ...array_column($garments, 'image_ref')]);
+
+        return self::requestImage(self::singleImagePrompt($garments), [$composite]);
     }
 
     /**
-     * @param  list<array{category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garmentAttributes
+     * @param  list<array{image_ref: string, category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garments
      */
-    private static function generateTryOnFromComposite(Base64Image $composite, int $garmentCount, array $garmentAttributes): ImageResponse
+    private static function generateFromSeparateImages(array $garments, string $personRef): ImageResponse
     {
-        $labels = array_map(self::garmentLabel(...), array_pad(array_slice($garmentAttributes, 0, $garmentCount), $garmentCount, []));
-        $referenceLayout = match ($garmentCount) {
-            0 => 'Preserve the original clothing.',
-            1 => "Dress the person in the {$labels[0]} from the centered right-hand reference.",
-            2 => array_filter($garmentAttributes) === []
-                ? "Transfer each garment once, from its own reference cell onto the matching part of the person's body."
-                : "Dress the person in the {$labels[0]} from the upper-right reference and the {$labels[1]} from the lower-right reference.",
-            default => 'Read the two-column garment grid on the right from left to right, row by row, starting at the top. '
-                . 'Dress the person in every garment in that order: ' . implode('; ', $labels) . '.',
+        $attachments = array_map(
+            fn(string $ref): ImageAttachment => ImageAttachment::fromStorage($ref, 'public'),
+            [$personRef, ...array_column($garments, 'image_ref')],
+        );
+
+        return self::requestImage(self::multipleImagePrompt($garments), $attachments);
+    }
+
+    /**
+     * @param  list<array{image_ref: string, category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garments
+     */
+    private static function singleImagePrompt(array $garments): string
+    {
+        $labels = array_map(self::garmentLabel(...), $garments);
+        $layout = match (count($garments)) {
+            1 => "The {$labels[0]} is in the centered right-hand reference.",
+            2 => "The {$labels[0]} is in the upper-right reference and the {$labels[1]} is in the lower-right reference.",
+            default => 'Read the right-hand garment grid from left to right, row by row, starting at the top: ' . implode('; ', $labels) . '.',
         };
 
-        return Image::of(<<<PROMPT
-            Edit the left-hand photograph into a single virtual try-on photo. Keep the same person, face, hair, body shape, pose, camera view and background from the left-hand photograph. Replace the original outfit in the covered areas with the actual garments from the right-hand reference photos. {$referenceLayout}
+        return self::sharedPrompt() . " The single attached image shows the subject on the left and the garment references on the right. {$layout} Treat the right-hand cells only as garment references. Do not reproduce the grid, panels, borders, or separate garment photos.";
+    }
 
-            Reproduce each reference garment's construction, silhouette, coverage, hem length, and color exactly. For a lower-body reference, carry its fabric continuously from the waist to its original hem positions. Retain the reference's exact leg openings and all fabric covering the legs, and preserve its original seams and slit positions if visible. Any portion that falls below the photo crop continues out of frame.
+    /**
+     * @param  list<array{image_ref: string, category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>  $garments
+     */
+    private static function multipleImagePrompt(array $garments): string
+    {
+        $labels = array_map(
+            fn(int $index, array $garment): string => 'image ' . ($index + 2) . ': ' . self::garmentLabel($garment),
+            array_keys($garments),
+            $garments,
+        );
 
-            Remove the old clothing completely in the replaced areas, including any visible underlayers, neckwear and collars belonging to the old outfit. The final frame contains only the edited left-hand photograph. The right-hand images are garment references only.
-            PROMPT)
-            ->attachments([$composite])
+        return self::sharedPrompt() . ' The first attached image is the subject. Each following image is one garment reference, in this order: ' . implode('; ', $labels) . '. Use each reference once on the matching part of the subject. Do not include the garment reference photos in the output.';
+    }
+
+    private static function sharedPrompt(): string
+    {
+        return <<<'PROMPT'
+            Generate exactly one complete outfit image by dressing the subject in all the reference garments. Preserve the subject's identity, face or faceless mannequin head, hair if present, body shape, pose, camera view, and background. Keep a mannequin faceless when the subject is a mannequin. Replace the original clothing completely in the covered areas, including old underlayers, neckwear, and collars. Ignore people, bodies, and backgrounds in garment reference photos.
+
+            Reproduce each garment's construction, silhouette, coverage, hem length, color, pattern, seams, and visible details. For a lower-body garment, carry its fabric continuously from the waist to its original hem, retaining the leg openings and slit positions if visible. Fabric below the photo crop continues out of frame. Output one continuous image of the dressed subject, without a collage or multiple views.
+            PROMPT;
+    }
+
+    /**
+     * @param  list<Base64Image|ImageAttachment>  $attachments
+     */
+    private static function requestImage(string $prompt, array $attachments): ImageResponse
+    {
+        return Image::of($prompt)
+            ->attachments($attachments)
             ->withProviderOptions([
                 'size' => '1024x1024',
                 'num_inference_steps' => 4,
                 'guidance_scale' => 1,
-                'seed' => 0,
             ])
             ->withHeaders([
                 'X-Failover-Enabled' => 'true',
@@ -182,10 +211,10 @@ class VisualImageGenerator
     /**
      * @param  list<string>  $imageRefs
      */
-    private static function stitchImages(array $imageRefs, bool $hasPerson = false, bool $emphasizePerson = false): Base64Image
+    private static function stitchImages(array $imageRefs): Base64Image
     {
-        if ($imageRefs === []) {
-            throw new InvalidArgumentException('At least one image reference is required to create a composite.');
+        if (count($imageRefs) < 2) {
+            throw new InvalidArgumentException('A subject and at least one garment are required to create a composite.');
         }
 
         $images = array_map(
@@ -195,31 +224,19 @@ class VisualImageGenerator
         $canvasWidth = 1536;
         $canvasHeight = 1024;
         $canvas = InterventionImage::createImage($canvasWidth, $canvasHeight)->fill('ffffff');
-        $gridX = 0;
-        $gridWidth = $canvasWidth;
-
-        if ($hasPerson) {
-            $person = array_shift($images);
-            $personWidth = intdiv($canvasWidth, 2);
-
-            if ($emphasizePerson && count($images) <= 2) {
-                $personWidth = $canvasHeight;
-                $person->scale(width: $personWidth, height: $canvasHeight);
-            } else {
-                $person->scaleDown(width: $personWidth, height: $canvasHeight);
-            }
-
-            $canvas->insert(
-                $person,
-                x: intdiv($personWidth - $person->width(), 2),
-                y: intdiv($canvasHeight - $person->height(), 2),
-            );
-            $gridX = $personWidth;
-            $gridWidth = $canvasWidth - $personWidth;
-        }
+        $person = array_shift($images);
+        $personWidth = count($images) <= 2 ? $canvasHeight : intdiv($canvasWidth, 2);
+        $person->scaleDown(width: $personWidth, height: $canvasHeight);
+        $canvas->insert(
+            $person,
+            x: intdiv($personWidth - $person->width(), 2),
+            y: intdiv($canvasHeight - $person->height(), 2),
+        );
+        $gridX = $personWidth;
+        $gridWidth = $canvasWidth - $personWidth;
 
         $imageCount = count($images);
-        $columns = $hasPerson ? ($imageCount > 2 ? 2 : 1) : ($imageCount > 2 ? 2 : max(1, $imageCount));
+        $columns = $imageCount > 2 ? 2 : 1;
         $rows = max(1, (int) ceil($imageCount / $columns));
         $cellWidth = intdiv($gridWidth, $columns);
         $cellHeight = intdiv($canvasHeight, $rows);

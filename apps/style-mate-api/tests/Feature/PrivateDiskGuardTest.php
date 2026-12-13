@@ -194,6 +194,7 @@ test('public disk allows shared image references while retaining resource and ta
 
 test('a visual task stores its generated image on the public disk', function () {
     Storage::fake('public');
+    Storage::disk('public')->put('man/dummy.png', UploadedFile::fake()->image('dummy.png')->getContent());
     config()->set('filesystems.default', 'public');
     $customer = Customer::factory()->create();
     $ref = storeTestImage(UploadedFile::fake()->image('shirt.png'));
@@ -215,11 +216,12 @@ test('a visual task stores its generated image on the public disk', function () 
         ->and($task->error_code)->toBeNull()
         ->and($outfit->fresh()->mannequin_image_ref)->toBe($task->result['image_ref']);
     Storage::disk('public')->assertExists([$ref, $task->result['image_ref']]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless'));
 });
 
 test('queued recognition and visual tasks can use images on a public disk', function () {
     Storage::fake('public');
+    Storage::disk('public')->put('man/dummy.png', UploadedFile::fake()->image('dummy.png')->getContent());
     config()->set('filesystems.default', 'public');
     Image::fake();
     RecognitionAgent::fake([[
@@ -271,6 +273,6 @@ test('queued recognition and visual tasks can use images on a public disk', func
     }
 
     RecognitionAgent::assertPromptedTimes(1);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('faceless retail mannequin'));
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Edit the left-hand photograph into a single virtual try-on photo'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('The single attached image shows the subject on the left'));
 });

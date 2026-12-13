@@ -99,9 +99,16 @@ class ProcessVisualTask implements ShouldQueue
             return null;
         }
 
-        $response = $operation === 'mannequin_render'
-            ? VisualImageGenerator::generateMannequin($refs)
-            : VisualImageGenerator::generateTryOn($task->input['person_image_ref'], $refs, $garmentAttributes);
+        if ($operation === 'mannequin_render') {
+            $garmentAttributes = $outfit->items->pluck('item_snapshot')->all();
+        }
+
+        $garments = array_map(
+            fn (int $index, string $ref): array => [...($garmentAttributes[$index] ?? []), 'image_ref' => $ref],
+            array_keys($refs),
+            $refs,
+        );
+        $response = VisualImageGenerator::generate($garments, $task->input['person_image_ref'] ?? null);
         $extension = match ($response->firstImage()->mime()) {
             'image/jpeg' => 'jpg',
             'image/webp' => 'webp',
