@@ -83,6 +83,10 @@ class RecognitionTaskIssuer
     {
         $tasks = AiTask::query()->whereKey($taskId)
             ->where('task_type', 'recognition')
+            ->where(function ($query): void {
+                $query->where('operation', 'recognition')
+                    ->orWhereNull('operation');
+            })
             ->where('is_simulated', false)
             ->where('store_id', $storeId);
 

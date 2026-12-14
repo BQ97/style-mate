@@ -136,6 +136,16 @@ class Employee extends Authenticatable
     }
 
     /**
+     * Get subject records created for customers by this employee.
+     *
+     * @return HasMany<Subject, $this>
+     */
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(Subject::class, 'created_by_employee_id');
+    }
+
+    /**
      * Get service records created by this employee.
      *
      * @return HasMany<ServiceRecord, $this>

@@ -7,6 +7,7 @@ use App\Models\ServiceClaim;
 use App\Models\ServiceClaimLink;
 use App\Models\ServiceRecord;
 use App\Models\Store;
+use App\Models\Subject;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -26,6 +27,13 @@ test('customer store products require a prior service claim from that store', fu
     ]);
     $generation = ['source' => 'store_products', 'occasion' => 'work', 'garment_ids' => [$product->id]];
     $tryOnRef = storeTestImage(UploadedFile::fake()->image('self.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $tryOnRef,
+        'status' => 'succeeded',
+    ]);
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $generation)
         ->assertOk()->assertJsonPath('ret', 422);
@@ -33,7 +41,7 @@ test('customer store products require a prior service claim from that store', fu
         'items' => [['garment_id' => $product->id, 'position' => 0]],
     ])->assertOk()->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'garment_ids' => [$product->id], 'person_image_ref' => $tryOnRef,
+        'garment_ids' => [$product->id], 'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')->assertOk()->assertJsonPath('data.total', 0);
 

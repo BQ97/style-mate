@@ -9,6 +9,7 @@ use App\Models\Garment;
 use App\Models\Outfit;
 use App\Models\Store;
 use App\Models\StoreMembership;
+use App\Models\Subject;
 use App\Support\PublicImageStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -58,13 +59,20 @@ test('uploads use the fixed public disk regardless of the configured default', f
     expect(app(PublicImageStore::class)->uploadedImageExists($fileRef))->toBeTrue();
 
     $garment = Garment::factory()->create(['customer_id' => $owner->id, 'store_id' => null, 'image_ref' => $fileRef]);
+    $subject = Subject::factory()->create([
+        'customer_id' => $owner->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $fileRef,
+        'status' => 'succeeded',
+    ]);
     $this->actingAs($owner, 'sanctum')
         ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $fileRef])
         ->assertOk()->assertJsonPath('ret', 200)
         ->assertJsonPath('data.status', 'pending');
     $this->actingAs($owner, 'sanctum')->postJson('/api/customer/try-on/tasks', [
         'garment_ids' => [$garment->id],
-        'person_image_ref' => $fileRef,
+        'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('ret', 200)
         ->assertJsonPath('data.status', 'pending');
     Queue::assertPushed(ProcessRecognitionTask::class);

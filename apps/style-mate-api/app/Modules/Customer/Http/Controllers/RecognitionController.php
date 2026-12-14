@@ -5,16 +5,51 @@ namespace App\Modules\Customer\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shared\RecognitionTaskRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Http\Requests\Shared\SubjectPhotoRequest;
 use App\Routing\Attributes\Get;
 use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
 use App\Support\RecognitionTaskIssuer;
+use App\Support\SubjectPhotoIssuer;
+use Illuminate\Http\UploadedFile;
 
 #[RouteGroup('customer')]
 #[Middleware(['auth:sanctum', 'customer'])]
 class RecognitionController extends Controller
 {
+    #[Post('subjects', name: 'customer.subject.store')]
+    public function storeSubject(SubjectPhotoRequest $request, SubjectPhotoIssuer $subjects): array
+    {
+        $file = $request->file('file');
+
+        if (! $file instanceof UploadedFile) {
+            return [422, '请选择要上传的人物照片。'];
+        }
+
+        return $subjects->upload($file, $request->user(), null);
+    }
+
+    #[Get('subjects/{subjectId}', name: 'customer.subject.show')]
+    public function showSubject(int $subjectId, RouteParametersRequest $request, SubjectPhotoIssuer $subjects): array
+    {
+        $customer = $request->user();
+        $subject = $subjects->find($subjectId, $customer, null);
+
+        return $subject === null
+            ? [404, '人物主体不存在。']
+            : [200, $subjects->presentPublic($subject)];
+    }
+
+    #[Post('subjects/{subjectId}/retry', name: 'customer.subject.retry')]
+    public function retrySubject(int $subjectId, RouteParametersRequest $request, SubjectPhotoIssuer $subjects): array
+    {
+        $customer = $request->user();
+        $subject = $subjects->find($subjectId, $customer, null);
+
+        return $subject === null ? [404, '人物主体不存在。'] : $subjects->retry($subject);
+    }
+
     /**
      * 创建个人衣物识别任务。
      *

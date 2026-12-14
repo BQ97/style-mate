@@ -81,7 +81,8 @@ class ProcessVisualTask implements ShouldQueue
         }
 
         if ($operation === 'try_on') {
-            if (! $issuer->sourcesAvailable($task, $actor) || ! $images->uploadedImageExists($task->input['person_image_ref'] ?? '')) {
+            $subjectImageRef = $task->input['subject_image_ref'] ?? $task->input['person_image_ref'] ?? null;
+            if (! $issuer->sourcesAvailable($task, $actor) || ! is_string($subjectImageRef) || ! $images->uploadedImageExists($subjectImageRef)) {
                 $this->failTask($task, 'source_unavailable', '本人照片已失效。');
 
                 return null;
@@ -151,8 +152,9 @@ class ProcessVisualTask implements ShouldQueue
                 return false;
             }
 
+            $subjectImageRef = $current->input['subject_image_ref'] ?? $current->input['person_image_ref'] ?? null;
             if ($operation === 'try_on' && (! $issuer->sourcesAvailable($current, $activeActor)
-                || ! $images->uploadedImageExists($current->input['person_image_ref'] ?? ''))) {
+                || ! is_string($subjectImageRef) || ! $images->uploadedImageExists($subjectImageRef))) {
                 $this->failTask($current, 'source_unavailable', '图片素材或访问权限已失效。');
                 $task->status = $current->status;
                 $task->error_code = $current->error_code;

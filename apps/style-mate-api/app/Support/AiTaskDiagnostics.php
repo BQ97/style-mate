@@ -71,7 +71,7 @@ class AiTaskDiagnostics
             ...$task->only(['id', 'store_id', 'outfit_id', 'task_type', 'status', 'is_simulated', 'created_at', 'updated_at']),
             'error_code' => $this->safeErrorCode($task->error_code),
             'error_message' => $errorMessage,
-            'operation' => in_array($operation, ['recognition', 'plan', 'mannequin_render', 'try_on'], true) ? $operation : null,
+            'operation' => in_array($operation, ['recognition', 'subject_recognition', 'plan', 'mannequin_render', 'try_on'], true) ? $operation : null,
             'creator' => $task->created_by_employee_id !== null
                 ? ['type' => 'employee', 'id' => $task->created_by_employee_id]
                 : ['type' => 'customer', 'id' => $task->created_by_customer_id],

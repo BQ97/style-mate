@@ -10,6 +10,7 @@ use App\Models\OutfitItem;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\StoreSubscription;
+use App\Models\Subject;
 use App\Support\AiTaskEntitlement;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -50,6 +51,13 @@ test('customer plan and try-on share ten daily uses and reset on the next Shangh
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $imageRef]);
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
 
     foreach (range(1, 10) as $number) {
         AiTask::factory()->create([
@@ -64,7 +72,7 @@ test('customer plan and try-on share ten daily uses and reset on the next Shangh
         'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
     ])->assertOk()->assertJsonPath('ret', 429);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'garment_ids' => [$garment->id], 'person_image_ref' => $personRef,
+        'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('ret', 429);
 
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
@@ -110,6 +118,13 @@ test('employee task creation needs an active subscription while recognition rema
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $imageRef]);
+    $subject = Subject::factory()->create([
+        'customer_id' => null,
+        'store_id' => $store->id,
+        'created_by_employee_id' => $employee->id,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
 
@@ -119,7 +134,7 @@ test('employee task creation needs an active subscription while recognition rema
     $this->actingAs($employee, 'sanctum')->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()->assertJsonPath('ret', 403);
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/try-on/tasks', [
-        'garment_ids' => [$garment->id], 'person_image_ref' => $personRef,
+        'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('ret', 403);
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/wardrobe/recognition-tasks', [
         'image_ref' => $imageRef,
@@ -146,10 +161,17 @@ test('disabling a subscribed store blocks paid task creation for both store role
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $imageRef]);
+    $subject = Subject::factory()->create([
+        'customer_id' => null,
+        'store_id' => $store->id,
+        'created_by_employee_id' => $employee->id,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
     $plan = ['source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id]];
-    $tryOn = ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef];
+    $tryOn = ['garment_ids' => [$garment->id], 'subject_id' => $subject->id];
 
     $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/stores/{$store->id}/status", ['status' => 'disabled'])->assertJsonPath('ret', 200);
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', $plan)->assertJsonPath('ret', 403);

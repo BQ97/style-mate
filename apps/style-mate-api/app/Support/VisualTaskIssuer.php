@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Garment;
 use App\Models\Outfit;
+use App\Models\Subject;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
@@ -84,8 +85,27 @@ class VisualTaskIssuer
             return [503, $error];
         }
 
-        if (! $this->images->exists($input['person_image_ref'])) {
-            return [422, '本人照片引用无效或不可用，请重新上传。'];
+        $subjectQuery = Subject::query()->whereKey($input['subject_id'])
+            ->where('status', 'succeeded');
+
+        if ($actor instanceof Employee) {
+            $subjectQuery->where('created_by_employee_id', $actor->id)
+                ->where('store_id', $storeId)
+                ->whereNull('customer_id');
+        } else {
+            $subjectQuery->where('customer_id', $actor->id)
+                ->whereNull('store_id')
+                ->whereNull('created_by_employee_id');
+        }
+
+        $subject = $subjectQuery->first();
+
+        if ($subject === null) {
+            return [422, '人物主体无效、分析未成功或不属于当前身份，请重新上传。'];
+        }
+
+        if (! $this->images->exists($subject->image_ref)) {
+            return [422, '本人照片已失效，请重新上传。'];
         }
 
         $outfitId = $input['outfit_id'] ?? null;
@@ -144,8 +164,8 @@ class VisualTaskIssuer
 
         return $this->queue($actor, $storeId, 'try_on', [
             'operation' => 'try_on',
-            'person_image_ref' => $input['person_image_ref'],
-            'subject_image_ref' => $input['person_image_ref'],
+            'subject_id' => $subject->id,
+            'subject_image_ref' => $subject->image_ref,
             'subject_description' => 'A person in the supplied reference image.',
             'image_mode' => 'composite',
             'image_refs' => $refs,

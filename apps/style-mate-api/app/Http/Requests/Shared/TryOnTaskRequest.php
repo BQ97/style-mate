@@ -7,7 +7,7 @@ use App\Http\Requests\BasicRequest;
 class TryOnTaskRequest extends BasicRequest
 {
     /**
-     * Validate one outfit or selected garments and a private person-image reference.
+     * Validate one outfit or selected garments and a successful person subject.
      *
      * @return array<string, array<int, string>>
      */
@@ -17,7 +17,7 @@ class TryOnTaskRequest extends BasicRequest
             'outfit_id' => ['required_without:garment_ids', 'prohibits:garment_ids', 'integer', 'min:1', 'exists:outfits,id'],
             'garment_ids' => ['required_without:outfit_id', 'prohibits:outfit_id', 'array', 'min:1', 'max:4'],
             'garment_ids.*' => ['required', 'integer', 'min:1', 'distinct', 'exists:garments,id'],
-            'person_image_ref' => ['required', 'string', 'max:2048'],
+            'subject_id' => ['required', 'integer', 'min:1'],
         ];
     }
 
@@ -40,9 +40,9 @@ class TryOnTaskRequest extends BasicRequest
             'garment_ids.max' => '一次最多选择 4 件衣物。',
             'garment_ids.*.integer' => '衣物编号必须是整数。',
             'garment_ids.*.exists' => '所选衣物不存在。',
-            'person_image_ref.required' => '请提供本人照片引用。',
-            'person_image_ref.string' => '人物图片引用格式不正确。',
-            'person_image_ref.max' => '人物图片引用长度不能超过 2048 个字符。',
+            'subject_id.required' => '请先上传并完成本人照片主体分析。',
+            'subject_id.integer' => '人物主体编号格式不正确。',
+            'subject_id.min' => '人物主体编号无效。',
         ];
     }
 }

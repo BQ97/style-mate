@@ -12,6 +12,7 @@ use App\Models\OutfitItem;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\StoreSubscription;
+use App\Models\Subject;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
@@ -47,6 +48,13 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
             ->assertOk()->assertJsonPath('ret', 200)->json('data.url');
     }
     [$garmentRef, $personRef] = $uploads;
+    $subject = Subject::factory()->create([
+        'customer_id' => $role === 'customer' ? $actor->id : null,
+        'created_by_employee_id' => $role === 'employee' ? $actor->id : null,
+        'store_id' => $role === 'employee' ? $store->id : null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $registrationQueries = [];
     DB::listen(function ($query) use (&$registrationQueries): void {
         if (str_contains(strtolower($query->sql), 'private_media_assets')) {
@@ -75,12 +83,13 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
 
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
     $tryOn = $this->actingAs($actor, 'sanctum')
-        ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId], 'person_image_ref' => $personRef])
+        ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId], 'subject_id' => $subject->id])
         ->assertOk()->assertJsonPath('ret', 200)->json('data.task_id');
     (new ProcessVisualTask($tryOn))->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class));
     $task = AiTask::findOrFail($tryOn);
     expect($task->status)->toBe('succeeded')
-        ->and($task->input['person_image_ref'])->toBe($personRef)
+        ->and($task->input['subject_id'])->toBe($subject->id)
+        ->and($task->input['subject_image_ref'])->toBe($personRef)
         ->and($task->input['image_refs'])->toBe([$garmentRef])
         ->and($task->input['garment_attributes'][0]['category'])->toBe('tops');
     Storage::disk('public')->assertExists($task->result['image_ref']);
@@ -289,12 +298,19 @@ test('a customer can create and delete only their own try-on task without exposi
     $customer = Customer::factory()->create();
     $otherCustomer = Customer::factory()->create();
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/try-on/tasks', [
-            'garment_ids' => [$garment->id], 'person_image_ref' => $personRef,
+            'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
         ])
         ->assertOk()
         ->assertJsonPath('data.status', 'pending');
@@ -322,7 +338,7 @@ test('a customer can create and delete only their own try-on task without exposi
     Queue::assertPushed(ProcessVisualTask::class, 1);
 })->with(['public']);
 
-test('an employee can use another employees uploaded photo for try-on', function (string $disk) {
+test('an employee cannot use another employee subject for try-on', function (string $disk) {
     Storage::fake($disk);
     config()->set('filesystems.default', $disk);
     Queue::fake();
@@ -334,15 +350,22 @@ test('an employee can use another employees uploaded photo for try-on', function
     $personRef = $this->actingAs($otherEmployee, 'sanctum')->post('/api/employee/system/upload', [
         'file' => UploadedFile::fake()->image('person.png'),
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
+    $subject = Subject::factory()->create([
+        'customer_id' => null,
+        'created_by_employee_id' => $otherEmployee->id,
+        'store_id' => $store->id,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $garmentRef]);
 
     $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/try-on/tasks', ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef])
+        ->postJson('/api/employee/try-on/tasks', ['garment_ids' => [$garment->id], 'subject_id' => $subject->id])
         ->assertOk()
-        ->assertJsonPath('ret', 200);
+        ->assertJsonPath('ret', 422);
 
-    Queue::assertPushed(ProcessVisualTask::class);
+    Queue::assertNotPushed(ProcessVisualTask::class);
 })->with(['public']);
 
 test('an employee queues a private try-on once for their current store garment', function () {
@@ -353,12 +376,19 @@ test('an employee queues a private try-on once for their current store garment',
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $employee->id]);
     StoreSubscription::factory()->create(['store_id' => $store->id]);
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'store_id' => $store->id,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     $garment = Garment::factory()->create([
         'store_id' => $store->id, 'customer_id' => null,
         'created_by_employee_id' => $employee->id, 'image_ref' => $garmentRef,
     ]);
-    $input = ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef];
+    $input = ['garment_ids' => [$garment->id], 'subject_id' => $subject->id];
 
     $first = $this->actingAs($employee, 'sanctum')->postJson('/api/employee/try-on/tasks', $input)
         ->assertOk()->assertJsonPath('data.status', 'pending');
@@ -373,6 +403,13 @@ test('a configured try-on task deletes its result but retains the shared uploade
     config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
     $customer = Customer::factory()->create();
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $garment = Garment::factory()->create([
         'customer_id' => $customer->id, 'image_ref' => $garmentRef,
@@ -381,7 +418,7 @@ test('a configured try-on task deletes its result but retains the shared uploade
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'garment_ids' => [$garment->id], 'person_image_ref' => $personRef,
+        'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('data.status', 'pending');
     $taskId = $created->json('data.task_id');
     $resultRef = $this->actingAs($customer, 'sanctum')->getJson("/api/customer/try-on/tasks/{$taskId}")
@@ -407,6 +444,13 @@ test('a try-on from an outfit uses its saved garment images in outfit order', fu
     Storage::fake('public');
     $customer = Customer::factory()->create();
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $topRef = storeTestImage(UploadedFile::fake()->image('top.png'));
     $bottomRef = storeTestImage(UploadedFile::fake()->image('bottom.png'));
     $outfit = Outfit::factory()->create([
@@ -423,7 +467,7 @@ test('a try-on from an outfit uses its saved garment images in outfit order', fu
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'outfit_id' => $outfit->id, 'person_image_ref' => $personRef,
+        'outfit_id' => $outfit->id, 'subject_id' => $subject->id,
     ])->assertOk();
     expect(AiTask::findOrFail($created->json('data.task_id'))->input['garment_attributes'])
         ->toBe([
@@ -443,10 +487,17 @@ test('a try-on task fails when selected garment is removed before queue executio
     Queue::fake();
     $customer = Customer::factory()->create();
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'garment_ids' => [$garment->id], 'person_image_ref' => $personRef,
+        'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
     ])->assertOk();
     $garment->delete();
     Image::fake();

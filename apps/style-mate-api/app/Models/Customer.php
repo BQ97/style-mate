@@ -111,6 +111,16 @@ class Customer extends Authenticatable
     }
 
     /**
+     * Get subject records owned by this customer.
+     *
+     * @return HasMany<Subject, $this>
+     */
+    public function subjects(): HasMany
+    {
+        return $this->hasMany(Subject::class);
+    }
+
+    /**
      * Get service claims owned by this customer.
      *
      * @return HasMany<ServiceClaim, $this>

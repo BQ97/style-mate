@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AiTask;
 use App\Models\Garment;
 use App\Models\Outfit;
+use App\Models\Subject;
 use Illuminate\Support\Facades\DB;
 
 class ImageReferenceCleaner
@@ -28,8 +29,10 @@ class ImageReferenceCleaner
                 $query->where('result->image_ref', $imageRef)
                     ->orWhere('input->image_ref', $imageRef)
                     ->orWhere('input->person_image_ref', $imageRef)
+                    ->orWhere('input->subject_image_ref', $imageRef)
                     ->orWhereJsonContains('input->image_refs', $imageRef);
-            })->exists()) {
+            })->exists()
+            || Subject::query()->where('image_ref', $imageRef)->exists()) {
             return true;
         }
 

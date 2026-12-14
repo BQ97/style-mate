@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\Garment;
 use App\Models\Manager;
 use App\Models\Outfit;
+use App\Models\Subject;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
@@ -164,6 +165,13 @@ test('public disk allows shared image references while retaining resource and ta
     $other = Customer::factory()->create();
     $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
     $outfit->items()->create(['garment_id' => $garment->id, 'position' => 1, 'item_snapshot' => ['image_ref' => $garmentRef]]);
@@ -180,9 +188,9 @@ test('public disk allows shared image references while retaining resource and ta
         ->assertOk()->assertJsonPath('data.status', 'pending');
     $this->actingAs($other, 'sanctum')->getJson('/api/customer/outfit-renders/'.$render->json('data.task_id'))
         ->assertOk()->assertJsonPath('ret', 404);
-    $this->actingAs($other, 'sanctum')->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef])
+    $this->actingAs($other, 'sanctum')->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'subject_id' => $subject->id])
         ->assertOk()->assertJsonPath('ret', 422);
-    $tryOn = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'person_image_ref' => $personRef])
+    $tryOn = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'subject_id' => $subject->id])
         ->assertOk()->assertJsonPath('data.status', 'pending');
     $this->actingAs($other, 'sanctum')->getJson('/api/customer/try-on/tasks/'.$tryOn->json('data.task_id'))
         ->assertOk()->assertJsonPath('ret', 404);
