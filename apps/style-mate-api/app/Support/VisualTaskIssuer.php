@@ -17,12 +17,15 @@ use Illuminate\Support\Facades\Gate;
 
 class VisualTaskIssuer
 {
-    // Populate these only with product-approved copy.
-    private const MANNEQUIN_POSE_DESCRIPTION = '';
+    private const MANNEQUIN_IMAGE_REF = 'man/dummy.png';
 
-    private const MANNEQUIN_FRAMING_DESCRIPTION = '';
+    private const MANNEQUIN_POSE_DESCRIPTION = '正面直立，双臂自然下垂，双脚分开，头部朝向正前方。';
 
-    private const MANNEQUIN_BACKGROUND_DESCRIPTION = '';
+    private const MANNEQUIN_FRAMING_DESCRIPTION = '全身取景，从头顶到脚部完整入镜，主体位于画面中央。';
+
+    private const MANNEQUIN_BACKGROUND_DESCRIPTION = '白色或浅灰色无缝摄影棚背景。';
+
+    private const MANNEQUIN_CURRENT_CLOTHING = ['白色短袖圆领上衣', '白色短裤'];
 
     public function __construct(
         public OutfitStore $outfits,
@@ -73,7 +76,7 @@ class VisualTaskIssuer
         return $this->queue($actor, $storeId, 'outfit', [
             'operation' => 'mannequin_render',
             'outfit_id' => $outfit->id,
-            'subject_image_ref' => 'man/dummy.png',
+            'subject_image_ref' => self::MANNEQUIN_IMAGE_REF,
             'subject_description' => $this->mannequinDescription(),
             'image_mode' => 'composite',
             'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
@@ -363,11 +366,12 @@ class VisualTaskIssuer
 
     private function mannequinDescription(): string
     {
-        $details = array_filter([
+        $details = [
             self::MANNEQUIN_POSE_DESCRIPTION,
             self::MANNEQUIN_FRAMING_DESCRIPTION,
             self::MANNEQUIN_BACKGROUND_DESCRIPTION,
-        ], fn (string $description): bool => trim($description) !== '');
+            '原始衣着：'.implode('、', self::MANNEQUIN_CURRENT_CLOTHING).'。',
+        ];
 
         return implode(' ', ['A mannequin in the supplied reference image.', ...$details]);
     }

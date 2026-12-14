@@ -163,7 +163,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
     expect(AiTask::findOrFail($created->json('data.task_id'))->input)
         ->toMatchArray([
             'subject_image_ref' => 'man/dummy.png',
-            'subject_description' => 'A mannequin in the supplied reference image.',
+            'subject_description' => 'A mannequin in the supplied reference image. 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原始衣着：白色短袖圆领上衣、白色短裤。',
             'image_mode' => 'composite',
             'template_version' => 'visual-generation-v1',
         ]);
