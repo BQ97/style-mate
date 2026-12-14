@@ -1,81 +1,310 @@
 <script setup lang="ts">
-definePage({ style: { navigationBarTitleText: '添加衣物', navigationBarBackgroundColor: '#f1f1f1' } })
+import type { GarmentAttributes } from '@/api/wardrobe'
+import { confirmRecognitionGarment, createWardrobeGarment, getWardrobeGarment, updateWardrobeGarment } from '@/api/wardrobe'
+import { IMAGE_PRIVACY_NOTICE } from '@/api/customer-image'
+import { useCustomerImage } from '@/hooks/useCustomerImage'
+import { useTokenStore } from '@/store/token'
+import { useUserStore } from '@/store/user'
+import GarmentImage from './components/GarmentImage.vue'
+import { changedAttributes, formAttributes, garmentForm } from './garment-form'
+import { wardrobeError } from './wardrobe-state'
+import { createRecognitionState, ensureRecognitionSessionCleanup } from './recognition-state'
 
-const categories = ['上装', '下装', '外套', '半身裙', '连衣裙', '鞋履']
-const form = reactive({ name: '', category: '上装', color: '', season: '四季', image: '' })
+definePage({ style: { navigationBarTitleText: '记录衣物', navigationBarBackgroundColor: '#f1f1f1' } })
 
-function chooseImage() {
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (result) => { form.image = result.tempFilePaths[0] ?? '' },
-  })
+const tokenStore = useTokenStore()
+const userStore = useUserStore()
+const session = computed(() => tokenStore.hasLogin ? tokenStore.validToken : '')
+const image = useCustomerImage()
+const form = reactive(garmentForm())
+const imageRef = ref<string | null>(null)
+const original = ref<GarmentAttributes | null>(null)
+const source = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const isEditing = ref(false)
+const ready = ref(false)
+let id = 0
+let revision = 0
+let pageVisible = false
+
+const recognition = createRecognitionState(
+  () => ({ token: session.value, owner: userStore.userInfo?.id ?? 0 }),
+  (result, path) => {
+    Object.assign(form, {
+      ...result.attributes,
+      category: result.attributes.category ?? '',
+      subcategory: result.attributes.subcategory ?? '',
+      color: result.attributes.color ?? '',
+      secondary_color: result.attributes.secondary_color ?? '',
+      pattern: result.attributes.pattern ?? '',
+      seasons: result.attributes.seasons.join(', '),
+      occasions: result.attributes.occasions.join(', '),
+    })
+    image.reset()
+    imageRef.value = path
+    source.value = 'recognition'
+  },
+)
+ensureRecognitionSessionCleanup(() => ({ token: tokenStore.hasLogin ? tokenStore.validToken : '', owner: userStore.userInfo?.id ?? 0 }))
+const formLocked = computed(() => saving.value || recognition.state.creating
+  || (!!recognition.state.taskId && recognition.state.status !== 'succeeded'))
+
+function clearForIdentityChange() {
+  revision++
+  recognition.clear()
+  Object.assign(form, garmentForm())
+  imageRef.value = null
+  original.value = null
+  source.value = ''
+  loading.value = false
+  saving.value = false
+  ready.value = false
+  error.value = '登录状态已变更，请返回后重试'
+}
+watch(session, clearForIdentityChange, { flush: 'sync' })
+watch(() => userStore.userInfo?.id, (owner, previous) => {
+  if (previous && owner !== previous)
+    clearForIdentityChange()
+  else if (!previous && owner && pageVisible && !isEditing.value)
+    recognition.show()
+}, { flush: 'sync' })
+
+onLoad((query) => {
+  isEditing.value = query?.id !== undefined
+  const rawId = query?.id
+  id = typeof rawId === 'string' && /^[1-9]\d*$/.test(rawId) ? Number(rawId) : 0
+  if (isEditing.value)
+    void load()
+  else
+    ready.value = !!session.value
+  if (!session.value)
+    error.value = '请先登录'
+})
+
+onShow(() => {
+  pageVisible = true
+  if (!isEditing.value)
+    recognition.show()
+})
+onHide(() => {
+  pageVisible = false
+  recognition.hide()
+})
+
+async function load() {
+  const current = ++revision
+  const token = session.value
+  ready.value = false
+  error.value = ''
+  if (!Number.isSafeInteger(id) || id <= 0 || !token) {
+    error.value = token ? '衣物编号无效' : '请先登录'
+    return
+  }
+  loading.value = true
+  try {
+    const garment = await getWardrobeGarment(id)
+    if (current !== revision || token !== session.value)
+      return
+    Object.assign(form, garmentForm(garment))
+    imageRef.value = garment.image_ref
+    source.value = garment.source
+    original.value = formAttributes(form, imageRef.value)
+    ready.value = true
+  }
+  catch (reason) {
+    if (current === revision && token === session.value)
+      error.value = wardrobeError(reason)
+  }
+  finally {
+    if (current === revision)
+      loading.value = false
+  }
 }
 
-function showPrototypeNotice() {
-  uni.showToast({ title: '页面骨架，暂未保存衣物', icon: 'none' })
+function restoreImage() {
+  image.reset()
 }
+
+function removeImage() {
+  image.reset()
+  imageRef.value = null
+}
+
+function manualEntry() {
+  if (recognition.state.imageRef)
+    imageRef.value = recognition.state.imageRef
+  image.reset()
+  recognition.clear()
+  source.value = ''
+}
+
+async function save() {
+  if (saving.value || !ready.value || !session.value)
+    return
+  if (recognition.state.creating || (recognition.state.taskId && recognition.state.status !== 'succeeded')) {
+    error.value = '请等待识别完成，或先转为手动录入'
+    return
+  }
+  if (image.state.status !== 'empty' && image.state.status !== 'succeeded') {
+    error.value = '请先完成图片上传，或取消选择'
+    return
+  }
+  let attributes: GarmentAttributes
+  try {
+    attributes = formAttributes(form, image.state.status === 'succeeded' ? image.state.imagePath : imageRef.value)
+  }
+  catch (reason) {
+    error.value = reason instanceof Error ? reason.message : '请检查填写内容'
+    return
+  }
+  const token = session.value
+  const current = revision
+  saving.value = true
+  error.value = ''
+  try {
+    if (isEditing.value && original.value) {
+      const changes = changedAttributes(attributes, original.value)
+      if (Object.keys(changes).length)
+        await updateWardrobeGarment(id, changes)
+    }
+    else if (recognition.state.taskId) {
+      await confirmRecognitionGarment(attributes, recognition.state.taskId)
+    }
+    else {
+      await createWardrobeGarment(attributes)
+    }
+    if (current === revision && token === session.value) {
+      if (recognition.state.taskId)
+        recognition.clear()
+      ready.value = false
+      uni.showToast({ title: '保存成功', icon: 'success' })
+      uni.navigateBack()
+    }
+  }
+  catch (reason) {
+    if (current === revision && token === session.value)
+      error.value = `${wardrobeError(reason)}；如结果不确定，请先返回衣橱确认是否已保存，识别任务不能重复入橱`
+  }
+  finally {
+    if (current === revision)
+      saving.value = false
+  }
+}
+onUnmounted(() => {
+  revision++
+  recognition.hide()
+})
 </script>
 
 <template>
-  <view class="add-page min-h-screen bg-[#f1f1f1] px-4 pb-28 pt-5 text-[#252b25]">
-    <text class="block text-[23rpx] text-[#8a938a] tracking-wide">NEW PIECE</text>
-    <text class="mt-2 block text-[40rpx] font-semibold">记录一件喜欢的衣物</text>
-    <text class="mt-2 block text-[26rpx] text-[#818a81]">补充基础信息，未来搭配更方便。</text>
-    <view class="photo-card mt-6 h-[300rpx] center overflow-hidden rounded-[18rpx] bg-[#e9ebe4]" @click="chooseImage">
-      <image v-if="form.image" class="h-full w-full" :src="form.image" mode="aspectFill" />
-      <view v-else class="flex flex-col items-center gap-2 text-[#798579]">
-        <text class="text-[54rpx]">＋</text><text class="text-[29rpx]">添加衣物照片</text><text class="text-[23rpx] text-[#9aa39a]">拍照或从相册选择</text>
-      </view>
+  <view class="min-h-screen px-4 pb-28 pt-5 text-[#252b25]">
+    <text class="block text-[40rpx] font-semibold">{{ isEditing ? '编辑衣物' : '记录一件衣物' }}</text>
+    <view v-if="loading" class="py-8 text-center">
+      加载中…
     </view>
-    <view class="form-card mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
-      <wd-cell title="衣物名称" border>
-        <template #value>
-          <input v-model="form.name" class="text-right" placeholder="例如：米白色亚麻衬衫" :maxlength="100">
-        </template>
-      </wd-cell>
-      <wd-cell title="主要颜色" border>
-        <template #value>
-          <input v-model="form.color" class="text-right" placeholder="例如：米白" :maxlength="50">
-        </template>
-      </wd-cell>
-      <wd-cell title="衣物类别" :value="form.category" border />
-      <view class="flex flex-wrap gap-2 pb-4">
-        <text v-for="category in categories" :key="category" class="chip" :class="{ active: form.category === category }" @click="form.category = category">{{ category }}</text>
-      </view>
-      <wd-cell title="适用季节" :value="form.season" border />
-      <view class="flex gap-2 pb-4">
-        <text v-for="season in ['春夏', '秋冬', '四季']" :key="season" class="chip" :class="{ active: form.season === season }" @click="form.season = season">{{ season }}</text>
-      </view>
+    <view v-else-if="!ready" class="py-8 text-center">
+      <text class="block">{{ error }}</text>
+      <wd-button v-if="isEditing && session" class="mt-4" plain @click="load">
+        重试
+      </wd-button>
     </view>
-    <text class="mt-4 block text-center text-[23rpx] text-[#9aa39a]">图片仅用于当前页面预览，离开后不会保存</text>
-    <wd-button class="mt-6 w-full" type="primary" size="large" round @click="showPrototypeNotice">
-      保存衣物（演示）
-    </wd-button>
+    <template v-else>
+      <text class="mt-2 block text-[24rpx] text-[#818a81]">分类和标签请填写当前发布规则的编码；只有分类必填。</text>
+      <view class="mt-5 h-[300rpx]">
+        <image v-if="image.state.localPath" class="h-full w-full rounded-[18rpx]" :src="image.state.localPath" mode="aspectFill" />
+        <GarmentImage v-else :path="recognition.state.imageRef || imageRef" />
+      </view>
+      <text class="mt-2 block text-[22rpx] text-[#818a81]">{{ IMAGE_PRIVACY_NOTICE }}</text>
+      <view class="mt-3 flex flex-wrap gap-2">
+        <wd-button size="small" plain :disabled="saving || !!recognition.state.taskId || recognition.state.creating" @click="image.choose">
+          选择照片
+        </wd-button>
+        <wd-button v-if="!recognition.state.taskId && ['ready', 'failed', 'cancelled'].includes(image.state.status) && image.state.localPath" size="small" plain :disabled="saving || recognition.state.creating" @click="image.upload">
+          上传 / 重试
+        </wd-button>
+        <wd-button v-if="['choosing', 'validating', 'uploading'].includes(image.state.status)" size="small" plain @click="image.cancel">
+          取消上传
+        </wd-button>
+        <wd-button v-if="!recognition.state.taskId && image.state.status !== 'empty'" size="small" plain :disabled="saving || recognition.state.creating" @click="restoreImage">
+          取消选择
+        </wd-button>
+        <wd-button size="small" plain :disabled="saving || !!recognition.state.taskId || recognition.state.creating" @click="removeImage">
+          移除照片
+        </wd-button>
+      </view>
+      <text v-if="image.state.status === 'uploading'" class="mt-2 block text-[23rpx]">上传中 {{ image.state.progress }}%</text>
+      <text v-else-if="image.state.status === 'succeeded'" class="mt-2 block text-[23rpx]">图片已上传，保存后生效</text>
+      <text v-else-if="image.state.error" class="mt-2 block text-[23rpx] text-red-600">{{ image.state.error }}</text>
+      <view v-if="!isEditing" class="mt-5 rounded-[18rpx] bg-white p-4">
+        <text class="block text-[26rpx] font-semibold">单件衣物识别</text>
+        <text class="mt-2 block text-[23rpx]">请先选择并上传一张单件衣物照片。结果仅为候选，确认前不会入橱。</text>
+        <text v-if="recognition.state.status" class="mt-2 block text-[23rpx]">
+          任务状态：{{ { pending: '等待中', processing: '识别中', succeeded: '已完成，待确认', failed: '识别失败' }[recognition.state.status] }}
+        </text>
+        <text v-if="recognition.state.status === 'succeeded'" class="mt-2 block text-[23rpx]">候选属性均需人工复核，可修改后确认；品牌、尺码和价格不从照片推断。</text>
+        <text v-if="recognition.state.error" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.error }}</text>
+        <text v-if="recognition.state.storageWarning" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.storageWarning }}</text>
+        <view class="mt-3 flex flex-wrap gap-2">
+          <wd-button v-if="!recognition.state.taskId || recognition.state.status === 'failed'" size="small" plain :disabled="saving || recognition.state.creating" @click="recognition.start(recognition.state.imageRef || image.state.imagePath)">
+            {{ recognition.state.creating ? '创建中…' : recognition.state.taskId ? '重试识别' : '开始识别' }}
+          </wd-button>
+          <wd-button v-if="recognition.state.taskId && recognition.state.status !== 'succeeded'" size="small" plain :disabled="saving || recognition.state.creating" @click="recognition.resume">
+            继续查询
+          </wd-button>
+          <wd-button v-if="recognition.state.taskId" size="small" plain :disabled="saving || recognition.state.creating" @click="manualEntry">
+            放弃识别，手动录入
+          </wd-button>
+        </view>
+      </view>
+      <view class="mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
+        <wd-cell title="分类编码 *" border>
+          <template #value>
+            <input v-model="form.category" :disabled="formLocked" :maxlength="50" placeholder="如 tops">
+          </template>
+        </wd-cell>
+        <wd-cell title="二级分类编码" border>
+          <template #value>
+            <input v-model="form.subcategory" :disabled="formLocked" :maxlength="100" placeholder="可选">
+          </template>
+        </wd-cell>
+        <wd-cell title="主色编码" border>
+          <template #value>
+            <input v-model="form.color" :disabled="formLocked" :maxlength="50" placeholder="如 black">
+          </template>
+        </wd-cell>
+        <wd-cell title="辅色编码" border>
+          <template #value>
+            <input v-model="form.secondary_color" :disabled="formLocked" :maxlength="50" placeholder="可选">
+          </template>
+        </wd-cell>
+        <wd-cell title="图案编码" border>
+          <template #value>
+            <input v-model="form.pattern" :disabled="formLocked" :maxlength="100" placeholder="可选">
+          </template>
+        </wd-cell>
+        <wd-cell title="季节编码" border>
+          <template #value>
+            <input v-model="form.seasons" :disabled="formLocked" placeholder="多项用逗号分隔">
+          </template>
+        </wd-cell>
+        <wd-cell title="场合编码" border>
+          <template #value>
+            <input v-model="form.occasions" :disabled="formLocked" placeholder="多项用逗号分隔">
+          </template>
+        </wd-cell>
+        <wd-cell title="来源" :value="source === 'recognition' ? '识别录入' : '手动录入'" border />
+        <wd-cell title="备注">
+          <template #value>
+            <textarea v-model="form.notes" :disabled="formLocked" :maxlength="5000" placeholder="可选" auto-height />
+          </template>
+        </wd-cell>
+      </view>
+      <text v-if="error" class="mt-4 block text-[24rpx] text-red-600">{{ error }}</text>
+      <wd-button class="mt-6 w-full" type="primary" size="large" round :loading="saving" :disabled="saving" @click="save">
+        {{ saving ? '保存中…' : recognition.state.status === 'succeeded' ? '确认并入橱' : '保存衣物' }}
+      </wd-button>
+    </template>
   </view>
 </template>
-
-<style scoped lang="scss">
-.add-page {
-  --wot-cell-bg: #fff;
-  --wot-cell-padding: 24rpx 0;
-  --wot-cell-title-font-size: 27rpx;
-  --wot-cell-title-color: #252b25;
-  --wot-cell-border-color: #f0f1ec;
-  --wot-button-primary-bg: #435b49;
-  --wot-button-primary-bg-active: #354a38;
-  --wot-button-height-large: 44px;
-}
-.chip {
-  padding: 12rpx 20rpx;
-  border-radius: 28rpx;
-  background: #f2f3ee;
-  color: #7e887e;
-  font-size: 23rpx;
-}
-.chip.active {
-  background: #e2ebe1;
-  color: #46624d;
-}
-</style>

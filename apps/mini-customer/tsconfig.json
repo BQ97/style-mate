@@ -26,8 +26,7 @@
       "vitest/globals",
       "./src/types/async-component.d.ts",
       "./src/types/async-import.d.ts",
-      "./src/typings.d.ts",
-      "@wot-ui/ui/global"
+      "./src/typings.d.ts"
     ],
     "allowJs": true,
     "noImplicitThis": true,
@@ -41,6 +40,9 @@
       "@uni-helper/uni-types/volar-plugin"
     ]
   },
+  "files": [
+    "src/types/components.d.ts"
+  ],
   "include": [
     "package.json",
     "src/**/*.ts",

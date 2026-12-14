@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { recentPieces, sampleLooks } from '@/mock/customer'
+import type { Garment } from '@/api/wardrobe'
+import type { SavedOutfit } from '@/api/saved-outfits'
+import { getPlan } from '@/api/outfit'
+import { getRecognitionTask } from '@/api/recognition'
+import { savedOutfits } from '@/api/saved-outfits'
+import { isPublicImagePath } from '@/api/customer-image'
+import { getWardrobePage } from '@/api/wardrobe'
+import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
+import { useOutfitTaskStore } from '@/store/outfit-task'
+import { useTokenStore } from '@/store/token'
+import { useUserStore } from '@/store/user'
 
 definePage({
   type: 'home',
@@ -8,9 +18,108 @@ definePage({
 
 const actions = [
   { icon: '✦', title: 'AI 搭配', note: '从自己的衣橱寻找灵感', tone: 'sage', path: '/pages/outfit/editor' },
-  { icon: '◉', title: '虚拟试穿', note: '预览一套造型的上身效果', tone: 'rose', path: '/pages/outfit/editor?mode=try-on' },
+  { icon: '◉', title: '虚拟试穿', note: '预览一套造型的上身效果', tone: 'rose', path: '/pages/try-on/index' },
   { icon: '＋', title: '添加衣物', note: '拍照或手动记录新单品', tone: 'sand', path: '/pages/wardrobe/add' },
 ]
+
+const token = useTokenStore()
+const user = useUserStore()
+const outfitTask = useOutfitTaskStore()
+const session = () => token.hasLogin ? token.validToken : ''
+const pieces = ref<Garment[]>([])
+const outfits = ref<SavedOutfit[]>([])
+const pieceState = ref('idle')
+const outfitState = ref('idle')
+const taskState = ref('idle')
+const tasks = ref<{ title: string, status: string, path: string }[]>([])
+let revision = 0
+
+function reset() {
+  revision++
+  pieces.value = []
+  outfits.value = []
+  tasks.value = []
+  pieceState.value = 'idle'
+  outfitState.value = 'idle'
+  taskState.value = 'idle'
+}
+watch(session, reset, { flush: 'sync' })
+
+async function refresh() {
+  reset()
+  const start = session()
+  if (!start)
+    return
+  const current = revision
+  const active = () => revision === current && session() === start
+  pieceState.value = 'loading'
+  outfitState.value = 'loading'
+  taskState.value = 'loading'
+  void getWardrobePage(1, 2, {}).then((result) => {
+    if (active()) {
+      pieces.value = result.data
+      pieceState.value = 'ready'
+    }
+  }).catch(() => {
+    if (active())
+      pieceState.value = 'error'
+  })
+  void savedOutfits(1, false).then((result) => {
+    if (active()) {
+      outfits.value = result.data.slice(0, 2)
+      outfitState.value = 'ready'
+    }
+  }).catch(() => {
+    if (active())
+      outfitState.value = 'error'
+  })
+  try {
+    if (!user.userInfo)
+      await user.fetchUserInfo()
+    if (!active())
+      return
+    const owner = user.userInfo?.id
+    if (!owner)
+      throw new Error('无法确认当前账号')
+    const checks: Promise<{ title: string, status: string, path: string }>[] = []
+    const saved: unknown = uni.getStorageSync('wardrobe-recognition-task')
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      const record = saved as Record<string, unknown>
+      if (record.owner === owner && Number.isSafeInteger(record.taskId) && Number(record.taskId) > 0 && isPublicImagePath(record.imageRef)) {
+        checks.push(getRecognitionTask(Number(record.taskId)).then(task => ({
+          title: '衣物识别',
+          status: task.status,
+          path: '/pages/wardrobe/add',
+        })))
+      }
+    }
+    if (outfitTask.ownerId === owner && Number.isSafeInteger(outfitTask.taskId) && outfitTask.taskId > 0) {
+      checks.push(getPlan(outfitTask.taskId).then(task => ({
+        title: 'AI 搭配',
+        status: task.status,
+        path: '/pages/outfit/editor',
+      })))
+    }
+    const results = await Promise.allSettled(checks)
+    if (!active())
+      return
+    tasks.value = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    taskState.value = results.some(result => result.status === 'rejected') ? 'error' : 'ready'
+  }
+  catch {
+    if (active())
+      taskState.value = 'error'
+  }
+}
+onShow(() => {
+  void refresh()
+})
+onHide(reset)
+onUnload(reset)
+
+function taskLabel(status: string) {
+  return ({ pending: '等待中', processing: '进行中', succeeded: '已完成，请查看结果', failed: '失败，请查看并重试' } as Record<string, string>)[status] || '状态不可用'
+}
 
 function openPage(path: string) {
   uni.navigateTo({ url: path })
@@ -70,28 +179,64 @@ function openWardrobe() {
       <text class="text-[31rpx] font-semibold">最近收进衣橱</text>
       <text class="text-[24rpx] text-[#536d59]" @click="openWardrobe">全部衣物 ↗</text>
     </view>
-    <view class="grid grid-cols-2 gap-2">
-      <view v-for="piece in recentPieces" :key="piece.id" @click="openWardrobe">
-        <fg-garment-visual :tone="piece.tone" :shape="piece.shape" compact />
-        <text class="mt-2 block text-[27rpx]">{{ piece.name }}</text>
-        <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ piece.color }} · {{ piece.season }}</text>
+    <view v-if="pieces.length" class="grid grid-cols-2 gap-2">
+      <view v-for="piece in pieces" :key="piece.id" @click="openPage(`/pages/wardrobe/detail?id=${piece.id}`)">
+        <view class="h-[240rpx]">
+          <GarmentImage :path="piece.image_ref" />
+        </view>
+        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory ? `${piece.category} · ${piece.subcategory}` : piece.category }}</text>
+        <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ piece.color || '未填写颜色' }} · {{ piece.seasons.join(' / ') || '未填写季节' }}</text>
       </view>
+    </view>
+    <view v-else class="rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a]">
+      {{ !session() ? '登录后查看自己的衣橱' : pieceState === 'loading' ? '加载中…' : pieceState === 'error' ? '衣物加载失败，请重试' : '衣橱还是空的，添加第一件衣物吧' }}
+      <wd-button v-if="pieceState === 'error'" size="small" plain @click="refresh">
+        重试
+      </wd-button>
+      <wd-button v-if="!session()" size="small" plain @click="openPage('/pages/login/index')">
+        登录
+      </wd-button>
+      <wd-button v-else-if="pieceState === 'ready'" size="small" plain @click="openPage('/pages/wardrobe/add')">
+        添加衣物
+      </wd-button>
     </view>
 
     <view class="mb-4 mt-8 flex items-end justify-between">
       <text class="text-[31rpx] font-semibold">我的搭配</text>
-      <text class="text-[24rpx] text-[#536d59]" @click="openPage('/pages/outfit/index')">查看全部 ↗</text>
+      <text class="text-[24rpx] text-[#536d59]" @click="openPage('/pages/outfit/saved-list')">查看全部 ↗</text>
     </view>
-    <view class="flex items-center gap-4 rounded-[18rpx] bg-white p-3" @click="openPage('/pages/outfit/index')">
+    <view v-for="outfit in outfits" :key="outfit.id" class="mb-2 flex items-center gap-4 rounded-[18rpx] bg-white p-3" @click="openPage(`/pages/outfit/saved-detail?id=${outfit.id}`)">
       <view class="h-[112rpx] w-[112rpx] center rounded-[14rpx] bg-[#dfe6dc] text-[42rpx] text-[#526b57]">
         ✦
       </view>
       <view class="flex flex-1 flex-col gap-2">
-        <text class="text-[28rpx] font-medium">{{ sampleLooks[0].title }}</text><text class="text-[23rpx] text-[#8c948c]">{{ sampleLooks[0].scene }} · {{ sampleLooks[0].pieces }} 件单品 · 示例</text>
+        <text class="text-[28rpx] font-medium">{{ outfit.title || '搭配方案' }}</text><text class="text-[23rpx] text-[#8c948c]">{{ outfit.description || '暂无说明' }}</text>
       </view>
       <text class="text-[#8c948c]">›</text>
     </view>
-    <text class="mt-5 block text-center text-[21rpx] text-[#9ba19a]">当前展示为页面示例数据</text>
+    <view v-if="!outfits.length" class="rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a]">
+      {{ !session() ? '登录后查看已保存方案' : outfitState === 'loading' ? '加载中…' : outfitState === 'error' ? '方案加载失败，请重试' : '暂无已保存方案，去创建搭配吧' }}
+      <wd-button v-if="outfitState === 'error'" size="small" plain @click="refresh">
+        重试
+      </wd-button>
+    </view>
+    <view class="mb-4 mt-8 flex items-end justify-between">
+      <text class="text-[31rpx] font-semibold">本机任务</text>
+    </view>
+    <view class="rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a]">
+      <text class="block">暂无法获取任务列表，仅查询本机留存的识别和搭配任务。</text>
+      <text v-if="!session()" class="mt-2 block">登录后查看本机任务。</text>
+      <text v-else-if="taskState === 'loading'" class="mt-2 block">正在查询…</text>
+      <view v-for="task in tasks" :key="task.title" class="mt-3" @click="openPage(task.path)">
+        {{ task.title }} · {{ taskLabel(task.status) }} ›
+      </view>
+      <text v-if="session() && taskState === 'ready' && !tasks.length" class="mt-2 block">本机没有可查询的任务。</text>
+      <view v-if="taskState === 'error'" class="mt-2">
+        部分任务状态无法获取，请重试。<wd-button size="small" plain @click="refresh">
+          重试
+        </wd-button>
+      </view>
+    </view>
   </view>
 </template>
 

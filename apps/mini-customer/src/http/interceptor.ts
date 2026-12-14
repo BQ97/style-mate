@@ -1,4 +1,5 @@
 import type { CustomRequestOptions } from '@/http/types'
+import { handleAuthenticationExpired } from '@/utils/auth'
 import { useTokenStore } from '@/store'
 import { getEnvBaseUrl } from '@/utils'
 import { stringifyQuery } from './tools/queryString'
@@ -59,11 +60,33 @@ const httpInterceptor = {
   },
 }
 
+export function handleUploadResponse<T extends { data: unknown, statusCode: number }>(res: T, requestToken: string | null) {
+  handleAuthenticationExpired({
+    statusCode: res.statusCode,
+    responseData: res.data,
+    requestToken,
+  })
+  return res
+}
+
+export const uploadFileInterceptor = {
+  invoke(options: CustomRequestOptions) {
+    const requestToken = useTokenStore().updateNowTime().validToken || null
+    const originalSuccess = options.success
+    options.success = (response) => {
+      handleUploadResponse(response, requestToken)
+      originalSuccess?.(response)
+    }
+    return httpInterceptor.invoke(options)
+  },
+  success: <T>(res: T) => res,
+}
+
 export const requestInterceptor = {
   install() {
     // 拦截 request 请求
     uni.addInterceptor('request', httpInterceptor)
-    // 拦截 uploadFile 文件上传
-    uni.addInterceptor('uploadFile', httpInterceptor)
+    // 上传回调独立于 http.ts，但仍要统一处理认证失效。
+    uni.addInterceptor('uploadFile', uploadFileInterceptor)
   },
 }

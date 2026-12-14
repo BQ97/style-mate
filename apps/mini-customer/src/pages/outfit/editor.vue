@@ -1,93 +1,333 @@
 <script setup lang="ts">
-import { sampleGarments } from '@/mock/customer'
+import type { OutfitSource, SelectedPiece } from './draft'
+import type { PlanTask } from '@/api/outfit'
+import { createOutfit, createPlan, getDailyUsage, getPlan, saveOutfit } from '@/api/outfit'
+import { useTokenStore } from '@/store/token'
+import { useUserStore } from '@/store/user'
+import { useOutfitTaskStore } from '@/store/outfit-task'
+import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
+import { clearOutfitDraft, outfitDraft, setSource, toggleSelection, validateSelection } from './draft'
+import { outfitError } from './errors'
+import { planInput, resolvePlanItems } from './plan'
 
 definePage({ style: { navigationBarTitleText: 'AI 搭配', navigationBarBackgroundColor: '#f1f1f1' } })
 
-const scenes = ['通勤', '周末', '约会', '日常']
-const selectedScene = ref('通勤')
-const selectedIds = ref<number[]>([1, 2])
+const token = useTokenStore()
+const user = useUserStore()
+const local = useOutfitTaskStore()
+const session = () => token.hasLogin ? token.validToken : ''
+const draft = outfitDraft(session(), session)
+const busy = ref(false)
+const error = ref('')
+const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
+const task = ref<PlanTask | null>(null)
+const pieces = ref<SelectedPiece[]>([])
 const isTryOn = ref(false)
-const selectedPieces = computed(() => sampleGarments.filter(piece => selectedIds.value.includes(piece.id)))
-
+const visible = ref(false)
+let revision = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+let polling = false
+const sources: { value: OutfitSource, label: string }[] = [
+  { value: 'personal_wardrobe', label: '个人衣橱' },
+  { value: 'store_products', label: '获准门店商品' },
+  { value: 'mixed', label: '混合' },
+]
+function invalidate() {
+  revision++
+  if (timer)
+    clearTimeout(timer)
+  timer = undefined
+}
+watch(session, (value) => {
+  invalidate()
+  outfitDraft(value)
+  task.value = null
+  pieces.value = []
+  usage.value = null
+  error.value = ''
+  busy.value = false
+}, { flush: 'sync' })
+async function identity() {
+  if (!token.ensureValidSession())
+    return false
+  const start = session()
+  if (!user.userInfo)
+    await user.fetchUserInfo()
+  if (!start || session() !== start || !user.userInfo?.id)
+    return false
+  return local.bind(user.userInfo.id)
+}
+async function refreshUsage(start: string) {
+  try {
+    const value = await getDailyUsage()
+    if (session() === start && visible.value)
+      usage.value = value
+  }
+  catch {
+    if (session() === start && visible.value)
+      usage.value = null
+  }
+}
+async function poll() {
+  if (!visible.value || !local.taskId || !session() || polling)
+    return
+  if (timer)
+    clearTimeout(timer)
+  timer = undefined
+  polling = true
+  const current = revision
+  const start = session()
+  const id = local.taskId
+  try {
+    const result = await getPlan(id)
+    if (current !== revision || session() !== start || local.taskId !== id)
+      return
+    task.value = result
+    pieces.value = []
+    error.value = ''
+    if (result.status === 'succeeded' && result.result) {
+      const resolved = await resolvePlanItems(result.result.items)
+      if (current !== revision || session() !== start || local.taskId !== id)
+        return
+      pieces.value = resolved
+    }
+    if (result.status === 'pending' || result.status === 'processing')
+      timer = setTimeout(poll, 3000)
+    else
+      void refreshUsage(start)
+  }
+  catch (e) {
+    if (current === revision && session() === start)
+      error.value = outfitError(e, '查询任务失败，请重试')
+  }
+  finally {
+    polling = false
+    if (current !== revision && visible.value && local.taskId && session())
+      void poll()
+  }
+}
 onLoad((query) => {
   isTryOn.value = query?.mode === 'try-on'
   if (isTryOn.value)
-    uni.setNavigationBarTitle({ title: '虚拟试穿' })
+    uni.redirectTo({ url: '/pages/try-on/index' })
 })
-
-function togglePiece(id: number) {
-  selectedIds.value = selectedIds.value.includes(id)
-    ? selectedIds.value.filter(selectedId => selectedId !== id)
-    : [...selectedIds.value, id]
+onShow(async () => {
+  visible.value = true
+  if (isTryOn.value)
+    return
+  try {
+    if (!await identity() || !visible.value)
+      return
+    void refreshUsage(session())
+    if (local.taskId)
+      void poll()
+  }
+  catch (e) { error.value = outfitError(e, '读取账户失败，请重试') }
+})
+onHide(() => {
+  visible.value = false
+  invalidate()
+})
+onUnload(() => {
+  visible.value = false
+  invalidate()
+})
+function discard() {
+  uni.showModal({ title: '丢弃草稿', content: '清空本次条件和选品？不会修改长期偏好。', success: (result) => {
+    if (result.confirm)
+      clearOutfitDraft()
+  } })
 }
-
-function showPrototypeNotice() {
-  uni.showToast({ title: '页面骨架，暂未生成结果', icon: 'none' })
+async function submit() {
+  if (busy.value)
+    return
+  busy.value = true
+  const start = session()
+  const current = revision
+  let posting = false
+  error.value = ''
+  try {
+    if (!await identity() || !start || session() !== start)
+      return
+    const before = JSON.stringify(planInput(draft))
+    const removed = await validateSelection(draft, start, session)
+    if (current !== revision || session() !== start)
+      return
+    if (removed)
+      throw new Error(`已移除 ${removed} 件已删除或无权使用的衣物，请重新选择。`)
+    const input = planInput(draft)
+    if (JSON.stringify(input) !== before)
+      throw new Error('条件或选品已变化，请重新提交。')
+    posting = true
+    const id = await createPlan(input)
+    if (session() !== start)
+      return
+    local.taskId = id
+    local.outfitId = 0
+    local.createUncertain = false
+    task.value = { task_id: id, status: 'pending', result: null, error_code: null, error_message: null }
+    pieces.value = []
+    if (visible.value) {
+      void refreshUsage(start)
+      void poll()
+    }
+  }
+  catch (e) {
+    if (current !== revision || session() !== start)
+      return
+    const code = e as { code?: number, statusCode?: number }
+    if (code?.code === 429 || code?.statusCode === 429)
+      void refreshUsage(start)
+    error.value = outfitError(e, '提交失败，请检查网络后重试')
+    if (posting && (code?.code === 422 || code?.statusCode === 422))
+      error.value += ' 请检查条件及选品。'
+    else if (posting && ![401, 403, 429].includes(code?.code || code?.statusCode || 0))
+      error.value += ' 网络中断时任务可能已创建，本机未收到编号则无法找回，请谨慎重试。'
+  }
+  finally {
+    if (session() === start)
+      busy.value = false
+  }
+}
+async function save() {
+  if (busy.value || local.createUncertain || !task.value?.result || pieces.value.length !== task.value.result.items.length)
+    return
+  busy.value = true
+  const start = session()
+  const current = revision
+  error.value = ''
+  try {
+    if (!await identity() || !start || session() !== start || !task.value?.result)
+      return
+    if (!local.outfitId) {
+      await resolvePlanItems(task.value.result.items)
+      if (current !== revision || session() !== start)
+        return
+      let result: Awaited<ReturnType<typeof createOutfit>>
+      try {
+        result = await createOutfit(task.value.result)
+      }
+      catch (e) {
+        const code = e as { code?: number, statusCode?: number }
+        if (session() === start && ![401, 403, 404, 422, 429].includes(code?.code || code?.statusCode || 0))
+          local.createUncertain = true
+        throw e
+      }
+      if (session() !== start)
+        return
+      local.outfitId = result.outfit.id
+    }
+    await saveOutfit(local.outfitId)
+    if (current !== revision || session() !== start)
+      return
+    uni.showToast({ title: '保存成功', icon: 'success' })
+  }
+  catch (e) {
+    if (current === revision && session() === start)
+      error.value = `${outfitError(e, '保存失败')}。若创建草稿时网络中断，请先到我的搭配检查草稿，避免重复创建。`
+  }
+  finally {
+    if (session() === start)
+      busy.value = false
+  }
+}
+function openSelection() {
+  uni.navigateTo({ url: '/pages/outfit/select' })
+}
+function openOutfits() {
+  uni.navigateTo({ url: '/pages/outfit/index' })
+}
+function forgetTask() {
+  uni.showModal({ title: '移除本机记录', content: '只移除本机任务编号，服务端任务不会删除；移除后不能通过本机恢复该任务。', success: (result) => {
+    if (!result.confirm)
+      return
+    invalidate()
+    local.taskId = 0
+    local.outfitId = 0
+    local.createUncertain = false
+    task.value = null
+    pieces.value = []
+    error.value = ''
+  } })
+}
+function retryCreate() {
+  uni.showModal({ title: '确认重新创建', content: '请先在“我的搭配”检查草稿。若之前已创建，重新创建会产生重复草稿。', success: (result) => {
+    if (result.confirm)
+      local.createUncertain = false
+  } })
 }
 </script>
 
 <template>
-  <view class="editor-page min-h-screen bg-[#f1f1f1] px-4 pb-28 pt-5 text-[#252b25]">
-    <text class="block text-[23rpx] text-[#8a938a] tracking-wide">{{ isTryOn ? 'VIRTUAL TRY-ON' : 'AI STYLING' }}</text>
-    <text class="mt-2 block text-[40rpx] font-semibold">{{ isTryOn ? '先搭配，再看上身效果' : '为自己搭一套造型' }}</text>
-    <text class="mt-2 block text-[26rpx] text-[#818a81] leading-relaxed">{{ isTryOn ? '选择衣橱单品，预览试穿流程。' : '选择场景和单品，开始整理搭配灵感。' }}</text>
-
-    <view class="panel mt-6">
-      <view class="flex items-end justify-between">
-        <text class="text-[29rpx] font-semibold">使用场景</text><text class="text-[23rpx] text-[#929b92]">先确定穿着气质</text>
-      </view>
-      <view class="mt-4 flex flex-wrap gap-2">
-        <text v-for="scene in scenes" :key="scene" class="chip" :class="{ active: selectedScene === scene }" @click="selectedScene = scene">{{ scene }}</text>
-      </view>
+  <view class="min-h-screen bg-[#f1f1f1] p-4 pb-20 text-[#252b25]">
+    <view v-if="isTryOn" class="rounded-[18rpx] bg-white p-4">
+      虚拟试穿暂未接入。
     </view>
-    <view class="panel mt-4">
-      <view class="flex items-end justify-between">
-        <text class="text-[29rpx] font-semibold">从我的衣橱选择</text><text class="text-[23rpx] text-[#929b92]">已选 {{ selectedPieces.length }} 件</text>
-      </view>
-      <view class="mt-3">
-        <view v-for="piece in sampleGarments" :key="piece.id" class="flex items-center gap-3 border-b border-[#f0f1ec] py-2" @click="togglePiece(piece.id)">
-          <view class="h-[62rpx] w-[62rpx] center rounded-[12rpx] bg-[#e8e5dc] text-[26rpx] text-[#657565]">
-            ✦
-          </view><text class="flex-1 text-[26rpx]">{{ piece.name }}</text><text class="text-[27rpx] text-[#52705a]">{{ selectedIds.includes(piece.id) ? '✓' : '＋' }}</text>
+    <template v-else>
+      <view class="rounded-[18rpx] bg-white p-4">
+        <text class="block text-[34rpx] font-semibold">本次搭配条件</text>
+        <text class="mt-2 block text-[23rpx] text-[#68756a]">搭配与试穿共享每日免费次数，失败不计。{{ usage ? `今日剩余 ${usage.remaining}/${usage.limit} 次，按北京时间自然日重置。` : '额度暂不可用，以提交结果为准。' }}</text>
+        <text class="mt-2 block text-[23rpx] text-[#68756a]">草稿仅本次应用运行期间保留，不修改长期偏好。场合必填；季节和排除颜色填写代码，多个用逗号分隔。</text>
+        <wd-input v-model="draft.occasion" label="场合" placeholder="必填，如 work" clearable />
+        <wd-input v-model="draft.style" label="风格" placeholder="选填" clearable />
+        <wd-input v-model="draft.seasons" label="季节" placeholder="选填" clearable />
+        <wd-input v-model="draft.budget" label="预算上限" placeholder="选填" clearable />
+        <wd-input v-model="draft.excludedColors" label="排除颜色" placeholder="选填" clearable />
+        <text class="mt-4 block text-[26rpx]">衣物来源（切换会移除不适用选品）</text>
+        <view class="mt-3 flex flex-wrap gap-2">
+          <wd-button v-for="source in sources" :key="source.value" size="small" :disabled="busy" :type="draft.source === source.value ? 'primary' : 'default'" :variant="draft.source === source.value ? 'base' : 'plain'" @click="setSource(source.value)">
+            {{ source.label }}
+          </wd-button>
         </view>
       </view>
-      <text class="mt-4 block text-[23rpx] text-[#9aa39a]">衣物为本地示例，选择仅在本页有效</text>
-    </view>
-    <view class="mt-4 flex overflow-hidden rounded-[18rpx] bg-[#dfe6dc]">
-      <view class="h-[220rpx] w-[40%] center bg-[#c6d1c3] text-[66rpx] text-[#526b57]">
-        ✦
-      </view><view class="flex flex-1 flex-col justify-center gap-2 p-4">
-        <text class="text-[23rpx] text-[#657565]">预览位置 · {{ selectedScene }}</text><text class="text-[29rpx] font-semibold">{{ isTryOn ? '试穿效果' : '搭配建议' }}</text><text class="text-[24rpx] text-[#68756a] leading-relaxed">生成后将在这里展示方案与说明。</text>
+      <view class="mt-4 rounded-[18rpx] bg-white p-4">
+        <text class="block text-[27rpx] font-semibold">已选 {{ draft.selected.length }} 件</text>
+        <text class="mt-2 block text-[23rpx] text-[#68756a]">不指定衣物时由服务端从所选来源挑选。无图衣物可用于文字方案，但后续展示图需补图。</text>
+        <view v-for="item in draft.selected" :key="item.id" class="flex items-center justify-between border-b border-[#f0f1ec] py-3">
+          <text>{{ item.kind === 'personal' ? '个人' : '门店商品' }} · {{ item.category }} · {{ item.color || '未填写颜色' }}</text><text @click="toggleSelection(item)">移除</text>
+        </view>
+        <wd-button class="mt-3" variant="plain" :disabled="busy" @click="openSelection">
+          选择衣物
+        </wd-button>
       </view>
-    </view>
-    <wd-button class="generate-button mt-6 w-full" type="primary" size="large" round @click="showPrototypeNotice">
-      {{ isTryOn ? '生成试穿预览（演示）' : '生成搭配方案（演示）' }}
-    </wd-button>
+      <text v-if="error" class="mt-3 block text-[24rpx] text-[#b54747]">{{ error }}</text>
+      <wd-button class="mt-4 w-full" type="primary" :disabled="busy || (!!local.taskId && (!task || task.status === 'pending' || task.status === 'processing'))" :loading="busy" @click="submit">
+        生成文字方案
+      </wd-button>
+      <wd-button class="mt-3 w-full" variant="plain" :disabled="busy" @click="discard">
+        丢弃条件草稿
+      </wd-button>
+      <view v-if="local.taskId" class="mt-4 rounded-[18rpx] bg-white p-4">
+        <text class="block font-semibold">任务状态：{{ task?.status === 'pending' ? '排队中' : task?.status === 'processing' ? '生成中' : task?.status === 'succeeded' ? '已完成' : task?.status === 'failed' ? '失败' : '待查询' }}</text>
+        <text class="mt-2 block text-[23rpx] text-[#68756a]">仅可在本机恢复保留的任务，不支持跨设备找回全部任务。</text>
+        <text v-if="task?.status === 'failed'" class="mt-2 block">{{ task.error_message || '生成失败，请重试或修改条件。' }}</text>
+        <template v-if="task?.result && pieces.length === task.result.items.length">
+          <text class="mt-3 block">{{ task.result.description }}</text>
+          <view v-for="(item, index) in task.result.items" :key="item.garment_id" class="flex gap-3 border-b border-[#f0f1ec] py-3">
+            <view class="h-[80rpx] w-[80rpx]">
+              <GarmentImage :path="pieces[index].image_ref" />
+            </view>
+            <view class="flex-1">
+              <text class="block">{{ item.position }} · {{ pieces[index].category }} · {{ pieces[index].color || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ item.reason }}</text>
+            </view>
+          </view>
+          <wd-button class="mt-3 w-full" :disabled="busy || local.createUncertain" :loading="busy" @click="save">
+            确认并保存方案
+          </wd-button>
+          <wd-button v-if="local.createUncertain" class="mt-3" size="small" variant="plain" @click="retryCreate">
+            已检查草稿，重新创建
+          </wd-button>
+        </template>
+        <wd-button class="mt-3" size="small" variant="plain" @click="poll">
+          刷新状态 / 重试查询
+        </wd-button>
+        <wd-button class="mt-3" size="small" variant="plain" @click="openOutfits">
+          查看我的搭配
+        </wd-button>
+        <wd-button class="mt-3" size="small" variant="plain" @click="forgetTask">
+          移除本机记录
+        </wd-button>
+      </view>
+    </template>
   </view>
 </template>
-
-<style scoped lang="scss">
-.panel {
-  padding: 26rpx 24rpx;
-  border: 1px solid #e9ede9;
-  border-radius: 18rpx;
-  background: #fff;
-}
-.chip {
-  padding: 16rpx 24rpx;
-  border-radius: 30rpx;
-  background: #f2f3ee;
-  color: #7e887e;
-  font-size: 25rpx;
-}
-.chip.active {
-  background: #e2ebe1;
-  color: #46624d;
-  font-weight: 600;
-}
-.generate-button {
-  --wot-button-primary-bg: #435b49;
-  --wot-button-primary-bg-active: #354a38;
-  --wot-button-height-large: 44px;
-}
-</style>

@@ -1,71 +1,80 @@
-import { getUserInfo } from '@/api/login'
+import { getCustomerProfile } from '@/api/customer'
 import { describe, expect, it, vi } from 'vitest'
 import { useUserStore } from './user'
 
-vi.mock('@/api/login', () => ({
-  getUserInfo: vi.fn(),
+vi.mock('@/api/customer', () => ({
+  getCustomerProfile: vi.fn(),
 }))
 
+const customer = {
+  id: 42,
+  name: 'Taylor',
+  nickname: 'T',
+  mobile: '13800000000',
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {}
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise
+  })
+  return { promise, resolve }
+}
+
 describe('useUserStore', () => {
-  it('初始状态：userId 为 -1，username 为空，avatar 为默认头像', () => {
-    const store = useUserStore()
-    expect(store.userInfo.userId).toBe(-1)
-    expect(store.userInfo.username).toBe('')
-    expect(store.userInfo.nickname).toBe('')
-    expect(store.userInfo.avatar).toBe('/static/images/default-avatar.png')
+  it('初始状态不包含任何顾客资料', () => {
+    expect(useUserStore().userInfo).toBeNull()
   })
 
-  it('setUserInfo：正确更新用户信息', () => {
+  it('setUserInfo 保存服务端顾客资料', () => {
     const store = useUserStore()
-    store.setUserInfo({
-      userId: 1,
-      username: 'testuser',
-      nickname: 'Test',
-      avatar: 'https://example.com/avatar.png',
-    })
-    expect(store.userInfo.userId).toBe(1)
-    expect(store.userInfo.username).toBe('testuser')
-    expect(store.userInfo.avatar).toBe('https://example.com/avatar.png')
+    store.setUserInfo(customer)
+
+    expect(store.userInfo).toEqual(customer)
   })
 
-  it('setUserInfo：avatar 为空字符串时使用默认头像', () => {
+  it('clearUserInfo 清空当前账号资料和持久化缓存', () => {
     const store = useUserStore()
-    store.setUserInfo({
-      userId: 2,
-      username: 'user2',
-      nickname: 'User2',
-      avatar: '',
-    })
-    expect(store.userInfo.avatar).toBe('/static/images/default-avatar.png')
-  })
-
-  it('setUserAvatar：正确更新头像', () => {
-    const store = useUserStore()
-    store.setUserAvatar('https://example.com/new-avatar.png')
-    expect(store.userInfo.avatar).toBe('https://example.com/new-avatar.png')
-  })
-
-  it('clearUserInfo：重置为初始状态并调用 uni.removeStorageSync', () => {
-    const store = useUserStore()
-    store.setUserInfo({ userId: 1, username: 'u', nickname: 'U', avatar: 'a' })
+    store.setUserInfo(customer)
 
     store.clearUserInfo()
 
-    expect(store.userInfo.userId).toBe(-1)
-    expect(store.userInfo.username).toBe('')
+    expect(store.userInfo).toBeNull()
     expect(uni.removeStorageSync).toHaveBeenCalledWith('user')
   })
 
-  it('fetchUserInfo：调用 API 并将结果写入 store', async () => {
+  it('fetchUserInfo 从顾客资料接口更新状态', async () => {
     const store = useUserStore()
-    const mockUser = { userId: 42, username: 'api_user', nickname: 'API User', avatar: 'https://x.com/a.png' }
-    vi.mocked(getUserInfo).mockResolvedValue(mockUser)
+    vi.mocked(getCustomerProfile).mockResolvedValue({ customer })
 
     await store.fetchUserInfo()
 
-    expect(store.userInfo.userId).toBe(42)
-    expect(store.userInfo.username).toBe('api_user')
-    expect(store.userInfo.nickname).toBe('API User')
-    expect(store.userInfo.avatar).toBe('https://x.com/a.png')
+    expect(getCustomerProfile).toHaveBeenCalledOnce()
+    expect(store.userInfo).toEqual(customer)
+  })
+
+  it('清除身份后忽略迟到的 profile 响应', async () => {
+    const store = useUserStore()
+    const pending = deferred<{ customer: typeof customer }>()
+    vi.mocked(getCustomerProfile).mockReturnValue(pending.promise)
+
+    const request = store.fetchUserInfo()
+    store.clearUserInfo()
+    pending.resolve({ customer })
+
+    await expect(request).resolves.toBeNull()
+    expect(store.userInfo).toBeNull()
+  })
+
+  it('资料更新只允许写回同一份身份版本', () => {
+    const store = useUserStore()
+    const originalRevision = store.getProfileRevision()
+
+    expect(store.setUserInfoIfCurrent(customer, originalRevision)).toBe(true)
+    const staleRevision = store.getProfileRevision()
+    store.clearUserInfo()
+
+    expect(store.setUserInfoIfCurrent(customer, staleRevision)).toBe(false)
+    expect(store.userInfo).toBeNull()
   })
 })

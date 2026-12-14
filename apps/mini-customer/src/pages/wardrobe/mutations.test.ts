@@ -1,0 +1,241 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import Add from './add.vue'
+import Detail from './detail.vue'
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  create: vi.fn(),
+  confirm: vi.fn(),
+  start: vi.fn(),
+  task: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  token: { hasLogin: true, validToken: 'token' },
+}))
+vi.mock('@/api/wardrobe', () => ({ getWardrobeGarment: mocks.get, createWardrobeGarment: mocks.create, confirmRecognitionGarment: mocks.confirm, updateWardrobeGarment: mocks.update, deleteWardrobeGarment: mocks.remove }))
+vi.mock('@/api/recognition', () => ({ createRecognitionTask: mocks.start, getRecognitionTask: mocks.task }))
+vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
+vi.mock('@/store/user', () => ({ useUserStore: () => ({ userInfo: { id: 1 } }) }))
+const imageState = reactive({ status: 'empty', localPath: '', imagePath: '', progress: 0, error: '' })
+vi.mock('@/hooks/useCustomerImage', () => ({
+  useCustomerImage: () => ({
+    state: imageState,
+    choose: vi.fn(),
+    upload: vi.fn(),
+    cancel: vi.fn(),
+    reset: () => Object.assign(imageState, { status: 'empty', localPath: '', imagePath: '', error: '' }),
+  }),
+}))
+
+let load: (query: { id?: string }) => void
+let show: () => void
+const item = { id: 8, customer_id: 1, store_id: null, image_ref: 'uploads/old.png', category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, seasons: [], occasions: [], source: 'recognition', notes: null }
+const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }} {{ value }}<slot name="value" /></div>' } } } }
+function button(wrapper: ReturnType<typeof mount>, text: string) {
+  return wrapper.findAll('button').find(item => item.text().includes(text))!
+}
+
+beforeEach(() => {
+  vi.stubGlobal('definePage', vi.fn())
+  vi.stubGlobal('ref', ref)
+  vi.stubGlobal('reactive', reactive)
+  vi.stubGlobal('computed', computed)
+  vi.stubGlobal('watch', watch)
+  vi.stubGlobal('onUnmounted', onUnmounted)
+  vi.stubGlobal('onLoad', (callback: typeof load) => {
+    load = callback
+  })
+  vi.stubGlobal('onShow', (callback: typeof show) => {
+    show = callback
+  })
+  vi.stubGlobal('onHide', vi.fn())
+  Object.assign(imageState, { status: 'empty', localPath: '', imagePath: '', error: '', progress: 0 })
+  mocks.token = reactive(mocks.token)
+  mocks.token.hasLogin = true
+  mocks.token.validToken = 'token'
+  mocks.get.mockReset().mockResolvedValue(item)
+  mocks.create.mockReset().mockResolvedValue(undefined)
+  mocks.confirm.mockReset().mockResolvedValue(undefined)
+  mocks.start.mockReset().mockResolvedValue({ task_id: 7, status: 'pending' })
+  mocks.task.mockReset()
+  vi.mocked(uni.getStorageSync).mockReturnValue(null)
+  mocks.update.mockReset().mockResolvedValue(undefined)
+  mocks.remove.mockReset().mockResolvedValue(undefined)
+  vi.mocked(uni.navigateBack).mockClear()
+  vi.mocked(uni.showModal).mockReset()
+})
+
+describe('wardrobe mutations', () => {
+  it('lets the user edit recognition candidates before a single explicit confirmation', async () => {
+    let finish!: () => void
+    mocks.confirm.mockReturnValueOnce(new Promise<void>(resolve => finish = resolve))
+    mocks.task.mockResolvedValue({
+      task_id: 7,
+      status: 'succeeded',
+      result: {
+        attributes: { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: [] },
+        confidence: { category: 0.9, subcategory: 0.9, color: 0.9, secondary_color: 0.9, pattern: 0.9, seasons: 0.9, occasions: 0.9 },
+        needs_review: true,
+      },
+      error_code: null,
+      error_message: null,
+    })
+    const wrapper = mount(Add, options)
+    load({})
+    show()
+    Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '开始识别').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('待确认')
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    await wrapper.findAll('input')[2].setValue('blue')
+    await button(wrapper, '确认并入橱').trigger('click')
+    await button(wrapper, '保存中').trigger('click')
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ category: 'tops', color: 'blue', image_ref: 'uploads/a.jpg' }), 7)
+    finish()
+    await flushPromises()
+    expect(uni.navigateBack).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('uses the original uploaded image for manual entry after recognition fails', async () => {
+    mocks.task.mockResolvedValue({ task_id: 7, status: 'failed', result: null, error_code: 'failed', error_message: '识别失败' })
+    const wrapper = mount(Add, options)
+    load({})
+    show()
+    Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '开始识别').trigger('click')
+    await flushPromises()
+    await button(wrapper, '放弃识别').trigger('click')
+    await wrapper.find('input').setValue('tops')
+    await button(wrapper, '保存衣物').trigger('click')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ image_ref: 'uploads/a.jpg', category: 'tops' }))
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('validates, saves without an image, prevents duplicate submission and reports failures', async () => {
+    let finish!: () => void
+    mocks.create.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve
+    }))
+    const wrapper = mount(Add, options)
+    load({})
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '保存衣物').trigger('click')
+    expect(wrapper.text()).toContain('请填写分类编码')
+    await wrapper.find('input').setValue('tops')
+    await button(wrapper, '保存衣物').trigger('click')
+    await button(wrapper, '保存中').trigger('click')
+    expect(mocks.create).toHaveBeenCalledOnce()
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ category: 'tops', image_ref: null })
+    finish()
+    await flushPromises()
+    expect(uni.navigateBack).toHaveBeenCalledOnce()
+    wrapper.unmount()
+
+    mocks.create.mockRejectedValueOnce({ message: '分类无效' })
+    const failed = mount(Add, options)
+    load({})
+    await failed.vm.$nextTick()
+    await failed.find('input').setValue('bad')
+    await button(failed, '保存衣物').trigger('click')
+    await flushPromises()
+    expect(failed.text()).toContain('分类无效')
+    failed.unmount()
+  })
+
+  it('preserves source and sends only a successfully uploaded image when editing', async () => {
+    const wrapper = mount(Add, options)
+    load({ id: '8' })
+    await flushPromises()
+    Object.assign(imageState, { status: 'ready', localPath: 'local.png' })
+    await button(wrapper, '保存衣物').trigger('click')
+    expect(mocks.update).not.toHaveBeenCalled()
+    Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/new.png' })
+    await button(wrapper, '保存衣物').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(8, { image_ref: 'uploads/new.png' })
+    wrapper.unmount()
+  })
+
+  it('can remove an existing image and does not send an unfinished selection', async () => {
+    const wrapper = mount(Add, options)
+    load({ id: '8' })
+    await flushPromises()
+    Object.assign(imageState, { status: 'failed', localPath: 'local.png', error: '上传失败' })
+    await button(wrapper, '保存衣物').trigger('click')
+    expect(mocks.update).not.toHaveBeenCalled()
+    await button(wrapper, '移除照片').trigger('click')
+    await button(wrapper, '保存衣物').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(8, { image_ref: null })
+    wrapper.unmount()
+  })
+
+  it('discards an in-flight edit load after the account changes', async () => {
+    let finish!: (value: typeof item) => void
+    mocks.get.mockReturnValueOnce(new Promise((resolve) => {
+      finish = resolve
+    }))
+    const wrapper = mount(Add, options)
+    load({ id: '8' })
+    mocks.token.validToken = 'other'
+    finish(item)
+    await flushPromises()
+    expect(wrapper.text()).toContain('登录状态已变更')
+    expect(wrapper.find('input').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('deletes only after confirmation and blocks duplicate calls', async () => {
+    let resolve!: () => void
+    mocks.remove.mockReturnValueOnce(new Promise<void>((done) => {
+      resolve = done
+    }))
+    const wrapper = mount(Detail, options)
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    await button(wrapper, '删除').trigger('click')
+    const modal = vi.mocked(uni.showModal).mock.calls[0][0]!
+    modal.success?.({ confirm: false, cancel: true })
+    modal.complete?.({} as UniApp.GeneralCallbackResult)
+    expect(mocks.remove).not.toHaveBeenCalled()
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '删除').trigger('click')
+    const confirmed = vi.mocked(uni.showModal).mock.calls[1][0]!
+    confirmed.success?.({ confirm: true, cancel: false })
+    confirmed.complete?.({} as UniApp.GeneralCallbackResult)
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '删除中').trigger('click')
+    expect(mocks.remove).toHaveBeenCalledOnce()
+    resolve()
+    await flushPromises()
+    expect(uni.navigateBack).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('keeps detail available and reports deletion failures', async () => {
+    mocks.remove.mockRejectedValueOnce({ message: '删除失败，请重试' })
+    const wrapper = mount(Detail, options)
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    await button(wrapper, '删除').trigger('click')
+    const modal = vi.mocked(uni.showModal).mock.calls[0][0]!
+    modal.success?.({ confirm: true, cancel: false })
+    modal.complete?.({} as UniApp.GeneralCallbackResult)
+    await flushPromises()
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '删除失败，请重试', icon: 'none' })
+    expect(uni.navigateBack).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('编辑')
+    wrapper.unmount()
+  })
+})

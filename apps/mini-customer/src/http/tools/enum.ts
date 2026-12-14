@@ -26,16 +26,31 @@ export enum ContentTypeEnum {
 export enum HttpErrorType {
   Business = 'business',
   Auth = 'auth',
+  Forbidden = 'forbidden',
+  Validation = 'validation',
   Http = 'http',
   Network = 'network',
 }
 
-export function isSuccessResultCode(code: number): boolean {
+export function isSuccessResultCode(code?: number): boolean {
   return [ResultEnum.Success0, ResultEnum.Success200].includes(code)
 }
 
-export function getResponseMessage(responseData: Partial<IResponse<any>> | undefined, fallback = '请求错误'): string {
+export function getResponseMessage(responseData: Partial<IResponse> | undefined, fallback = '请求错误'): string {
   return responseData?.msg || responseData?.message || fallback
+}
+
+export function getBusinessErrorType(code?: number): HttpErrorType {
+  if (code === ResultEnum.Unauthorized) {
+    return HttpErrorType.Auth
+  }
+  if (code === ResultEnum.Forbidden) {
+    return HttpErrorType.Forbidden
+  }
+  if (code === 422) {
+    return HttpErrorType.Validation
+  }
+  return HttpErrorType.Business
 }
 
 export function createHttpError<T>(params: HttpError<T>): HttpError<T> {

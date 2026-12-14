@@ -1,6 +1,7 @@
 import type { TabBar } from '@uni-helper/vite-plugin-uni-pages'
-import type { UserRole } from '@/api/types/login'
 import type { RemoveLeadingSlashFromUnion } from '@/typings'
+
+export type UserRole = string
 
 /**
  * 原生 tabbar 的单个选项配置

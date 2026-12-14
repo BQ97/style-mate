@@ -1,43 +1,107 @@
 <script setup lang="ts">
-import { sampleGarments } from '@/mock/customer'
+import type { WardrobeFilters } from '@/api/wardrobe'
+import { getWardrobePage } from '@/api/wardrobe'
+import { useTokenStore } from '@/store/token'
+import GarmentImage from './components/GarmentImage.vue'
+import { createWardrobeState, garmentDetailUrl } from './wardrobe-state'
 
-definePage({ style: { navigationBarTitleText: '我的衣橱', navigationBarBackgroundColor: '#f1f1f1' } })
+definePage({ style: { navigationBarTitleText: '我的衣橱', navigationBarBackgroundColor: '#f1f1f1', enablePullDownRefresh: true } })
 
-const categories = ['全部', '上装', '下装', '外套', '半身裙']
-const selectedCategory = ref('全部')
-const keyword = ref('')
-const filteredGarments = computed(() => sampleGarments.filter(piece =>
-  (selectedCategory.value === '全部' || piece.category === selectedCategory.value)
-  && `${piece.name}${piece.color}${piece.category}`.includes(keyword.value.trim()),
-))
+const tokenStore = useTokenStore()
+const wardrobe = createWardrobeState(() => tokenStore.hasLogin ? tokenStore.validToken : '', getWardrobePage)
+const state = wardrobe.state
+const draft = reactive({ category: '', color: '', season: '', occasion: '', source: '' })
+const sources = [{ value: '', label: '全部来源' }, { value: 'manual', label: '手动录入' }, { value: 'recognition', label: '识别录入' }]
 
+function applyFilters() {
+  const filters: WardrobeFilters = {}
+  for (const key of ['category', 'color', 'season', 'occasion'] as const) {
+    const value = draft[key].trim()
+    if (value)
+      filters[key] = value
+  }
+  if (draft.source === 'manual' || draft.source === 'recognition')
+    filters.source = draft.source
+  void wardrobe.refresh(filters)
+}
+function resetFilters() {
+  Object.assign(draft, { category: '', color: '', season: '', occasion: '', source: '' })
+  applyFilters()
+}
+function openDetail(id: number) {
+  uni.navigateTo({ url: garmentDetailUrl(id) })
+}
 function openAddPage() {
   uni.navigateTo({ url: '/pages/wardrobe/add' })
 }
+onShow(() => {
+  void wardrobe.refresh()
+})
+onReachBottom(() => {
+  void wardrobe.loadMore()
+})
+onPullDownRefresh(async () => {
+  try {
+    await wardrobe.refresh()
+  }
+  finally {
+    uni.stopPullDownRefresh()
+  }
+})
+onUnmounted(wardrobe.dispose)
 </script>
 
 <template>
-  <view class="wardrobe-page min-h-screen bg-[#f1f1f1] px-4 pb-32 pt-5 text-[#252b25]">
+  <view class="wardrobe-page min-h-screen px-4 pb-32 pt-5">
     <view class="flex items-end justify-between">
       <text class="text-[40rpx] font-semibold">我的衣橱</text><text class="text-[24rpx] text-[#68756a]">把喜欢的单品收进来</text>
     </view>
-    <view class="mt-5">
-      <wd-search v-model="keyword" variant="filled" hide-cancel placeholder-left placeholder="搜索衣物、颜色或类别" />
-    </view>
-    <scroll-view class="mt-5 whitespace-nowrap" scroll-x>
-      <text v-for="category in categories" :key="category" class="category-chip" :class="{ active: selectedCategory === category }" @click="selectedCategory = category">{{ category }}</text>
-    </scroll-view>
-    <view class="mb-4 mt-6 flex justify-between text-[23rpx] text-[#899189]">
-      <text>{{ selectedCategory === '全部' ? '全部单品' : selectedCategory }}</text><text>{{ filteredGarments.length }} 件 · 示例数据</text>
-    </view>
-    <view v-if="filteredGarments.length" class="grid grid-cols-2 gap-x-2 gap-y-7">
-      <view v-for="piece in filteredGarments" :key="piece.id">
-        <fg-garment-visual :tone="piece.tone" :shape="piece.shape" />
-        <text class="mt-2 block text-[27rpx]">{{ piece.name }}</text>
-        <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color }} · {{ piece.season }}</text>
+    <view class="mt-5 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[26rpx] font-semibold">筛选衣物</text>
+      <text class="mt-1 block text-[22rpx] text-[#899189]">按分类和标签编码精确筛选，留空表示全部</text>
+      <view class="grid grid-cols-2 mt-3 gap-3">
+        <input v-model="draft.category" class="filter-input" placeholder="分类编码，如 tops" :maxlength="50">
+        <input v-model="draft.color" class="filter-input" placeholder="颜色编码，如 black" :maxlength="50">
+        <input v-model="draft.season" class="filter-input" placeholder="季节编码，如 spring" :maxlength="50">
+        <input v-model="draft.occasion" class="filter-input" placeholder="场合编码，如 daily" :maxlength="100">
+      </view>
+      <view class="mt-3 flex flex-wrap gap-2">
+        <text v-for="source in sources" :key="source.label" class="source-chip" :class="{ active: draft.source === source.value }" @click="draft.source = source.value">{{ source.label }}</text>
+      </view>
+      <view class="mt-4 flex gap-3">
+        <wd-button size="small" type="primary" @click="applyFilters">
+          应用筛选
+        </wd-button>
+        <wd-button size="small" plain @click="resetFilters">
+          清除筛选
+        </wd-button>
       </view>
     </view>
-    <wd-empty v-else icon="search-line" tip="没有找到匹配衣物" />
+    <view class="mb-4 mt-6 flex justify-between text-[23rpx] text-[#899189]">
+      <text>个人衣物</text><text v-if="state.page">{{ state.total }} 件</text>
+    </view>
+    <view v-if="state.items.length" class="grid grid-cols-2 gap-x-2 gap-y-7">
+      <view v-for="piece in state.items" :key="piece.id" @click="openDetail(piece.id)">
+        <view class="h-[320rpx]">
+          <GarmentImage :path="piece.image_ref" />
+        </view>
+        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory ? `${piece.category} · ${piece.subcategory}` : piece.category }}</text>
+        <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color || '未填写颜色' }} · {{ piece.seasons.join(' / ') || '未填写季节' }}</text>
+      </view>
+    </view>
+    <view v-if="state.loading" class="py-5 text-center text-[24rpx] text-[#899189]">
+      加载中…
+    </view>
+    <view v-else-if="state.error" class="py-5 text-center">
+      <text class="mb-3 block text-[24rpx] text-[#899189]">{{ state.error }}</text>
+      <wd-button size="small" plain @click="wardrobe.loadMore">
+        重试
+      </wd-button>
+    </view>
+    <wd-empty v-else-if="state.page && !state.items.length" tip="暂无匹配衣物" />
+    <view v-else-if="state.page && state.page >= state.lastPage" class="py-5 text-center text-[24rpx] text-[#899189]">
+      没有更多了
+    </view>
     <wd-button class="add-button" type="primary" size="large" round @click="openAddPage">
       ＋ 添加衣物
     </wd-button>
@@ -46,52 +110,33 @@ function openAddPage() {
 
 <style scoped lang="scss">
 .wardrobe-page {
-  --wot-search-padding: 0;
-  --wot-search-bg: transparent;
-  --wot-search-input-bg: #fff;
-  --wot-search-input-radius: 16rpx;
-  --wot-search-input-height: 86rpx;
-  --wot-button-primary-bg: #435b49;
-  --wot-button-primary-bg-active: #354a38;
-  --wot-button-height-large: 44px;
-  --wot-button-font-size-large: 30rpx;
+  background: var(--style-mate-page-background, #f1f1f1);
+  color: var(--style-mate-text-primary, #252b25);
 }
-.category-chip {
-  display: inline-block;
-  margin-right: 16rpx;
-  padding: 15rpx 24rpx;
-  border-radius: 30rpx;
-  background: #fff;
+.filter-input {
+  padding: 14rpx;
+  border-radius: 12rpx;
+  background: #f2f3ee;
+  font-size: 23rpx;
+}
+.source-chip {
+  padding: 12rpx 20rpx;
+  border-radius: 28rpx;
+  background: #f2f3ee;
   color: #69766b;
-  font-size: 25rpx;
+  font-size: 23rpx;
 }
-.category-chip.active {
+.source-chip.active {
   background: #e2ebe1;
   color: #46624d;
-  font-weight: 600;
 }
 .add-button {
   position: fixed;
   left: 32rpx;
   right: 32rpx;
+  bottom: 16px;
   width: auto;
   margin: 0;
-  --wot-button-radius-main: 45rpx;
   box-shadow: 0 8rpx 22rpx #354a3826;
 }
-/* #ifdef MP-WEIXIN */
-.add-button {
-  bottom: 16px;
-}
-/* #endif */
-/* #ifdef H5 */
-.add-button {
-  bottom: calc(16px + var(--window-bottom, 50px));
-}
-/* #endif */
-/* #ifndef H5 || MP-WEIXIN */
-.add-button {
-  bottom: calc(66px + env(safe-area-inset-bottom));
-}
-/* #endif */
 </style>

@@ -4,7 +4,10 @@
  * 黑、白名单的配置，请看 config.ts 文件， EXCLUDE_LOGIN_PATH_LIST
  */
 import { getTabbarRedirectPath, tabbarStore } from '@/tabbar/store'
+import { useTokenStore } from '@/store/token'
 import { getLastPage, parseUrlToObj } from '@/utils/index'
+import { getCustomerRedirectTarget, isCustomerPrivateRoute } from './customer-auth'
+import { toLoginPage } from '@/utils/toLoginPage'
 
 export const FG_LOG_ENABLE = false
 
@@ -30,6 +33,16 @@ export const navigateToInterceptor = {
       const normalizedCurrentPath = currentPath.startsWith('/') ? currentPath : `/${currentPath}`
       const baseDir = normalizedCurrentPath.substring(0, normalizedCurrentPath.lastIndexOf('/'))
       path = `${baseDir}/${path}`
+    }
+
+    const tokenStore = useTokenStore()
+    if (isCustomerPrivateRoute(path) && !tokenStore.ensureValidSession()) {
+      toLoginPage({
+        mode: 'reLaunch',
+        redirect: getCustomerRedirectTarget(url, myQuery),
+      })
+      toLoginPage.flush()
+      return false
     }
 
     // // 处理路由不存在的情况

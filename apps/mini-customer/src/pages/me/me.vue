@@ -1,54 +1,218 @@
 <script setup lang="ts">
-definePage({ style: { navigationBarTitleText: '我的', navigationBarBackgroundColor: '#f1f1f1' } })
+import { updateCustomerProfile } from '@/api/customer'
+import { IMAGE_PRIVACY_NOTICE } from '@/api/customer-image'
+import { useTokenStore, useUserStore } from '@/store'
+import { HttpErrorType } from '@/http/tools/enum'
 
-const menus = [
-  { title: '我的搭配', note: '个人搭配和门店推荐', path: '/pages/outfit/index' },
-  { title: '门店服务', note: '查看已领取的搭配', path: '/pages/service/index' },
-]
+definePage({
+  style: {
+    navigationBarTitleText: '个人资料',
+    navigationBarBackgroundColor: '#f1f1f1',
+  },
+})
 
-function showPrototypeNotice() {
-  uni.showToast({ title: '页面骨架，暂未接入账号', icon: 'none' })
+const userStore = useUserStore()
+const tokenStore = useTokenStore()
+const isLoading = ref(false)
+const isSaving = ref(false)
+const loadError = ref('')
+const name = ref('')
+const nickname = ref('')
+
+const profile = computed(() => userStore.userInfo)
+
+watch(profile, (customer) => {
+  if (!customer) {
+    name.value = ''
+    nickname.value = ''
+  }
+})
+
+function getErrorMessage(error: unknown) {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message
+  }
+  return '请求失败，请稍后重试。'
 }
 
-function openMenu(path: string) {
+function isAuthError(error: unknown) {
+  return error
+    && typeof error === 'object'
+    && 'type' in error
+    && error.type === HttpErrorType.Auth
+}
+
+async function loadProfile() {
+  if (!tokenStore.ensureValidSession() || isLoading.value) {
+    return
+  }
+
+  const sessionToken = tokenStore.validToken
+  isLoading.value = true
+  loadError.value = ''
+  try {
+    const customer = await userStore.fetchUserInfo()
+    if (!customer || !tokenStore.ensureValidSession() || tokenStore.validToken !== sessionToken) {
+      return
+    }
+    name.value = customer.name || ''
+    nickname.value = customer.nickname || ''
+  }
+  catch (error) {
+    if (!isAuthError(error)) {
+      loadError.value = getErrorMessage(error)
+    }
+  }
+  finally {
+    isLoading.value = false
+  }
+}
+
+onShow(() => {
+  void loadProfile()
+})
+
+async function saveProfile() {
+  if (!profile.value || !tokenStore.ensureValidSession() || isSaving.value) {
+    return
+  }
+
+  const profileAtStart = profile.value
+  const profileRevision = userStore.getProfileRevision()
+  const sessionToken = tokenStore.validToken
+  isSaving.value = true
+  loadError.value = ''
+  try {
+    const response = await updateCustomerProfile({
+      name: name.value.trim() || null,
+      nickname: nickname.value.trim() || null,
+    })
+    const updatedProfile = {
+      ...profileAtStart,
+      ...response.customer,
+    }
+    if (
+      !tokenStore.ensureValidSession()
+      || tokenStore.validToken !== sessionToken
+      || !userStore.setUserInfoIfCurrent(updatedProfile, profileRevision)
+    ) {
+      return
+    }
+    uni.showToast({ title: '资料已保存', icon: 'success' })
+  }
+  catch (error) {
+    if (!isAuthError(error)) {
+      loadError.value = getErrorMessage(error)
+    }
+  }
+  finally {
+    isSaving.value = false
+  }
+}
+
+async function logout() {
+  const confirmed = await new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: '退出登录',
+      content: '退出后需要重新授权微信手机号才能查看个人资料。',
+      success: result => resolve(result.confirm),
+      fail: () => resolve(false),
+    })
+  })
+  if (!confirmed) {
+    return
+  }
+
+  try {
+    await tokenStore.logout()
+    uni.showToast({ title: '已退出登录', icon: 'success' })
+  }
+  catch {
+    uni.showToast({ title: '已清除本机登录态，服务端退出未确认', icon: 'none' })
+  }
+  finally {
+    uni.reLaunch({ url: '/pages/index/index' })
+  }
+}
+
+function retryLoad() {
+  void loadProfile()
+}
+
+function openPreferences() {
+  uni.navigateTo({ url: '/pages/outfit/preferences' })
+}
+
+function openPage(path: string) {
   uni.navigateTo({ url: path })
 }
 </script>
 
 <template>
-  <view class="me-page min-h-screen bg-[#f1f1f1] px-4 pb-24 pt-5 text-[#252b25]">
-    <view class="overflow-hidden border border-[#e9ede9] rounded-[18rpx] bg-white">
-      <view class="min-h-[144rpx] flex items-center gap-3 px-3" @click="showPrototypeNotice">
-        <view class="h-[82rpx] w-[82rpx] center rounded-full bg-[#e5e9df] text-[32rpx] text-[#455448]">
-          我
-        </view>
-        <view class="flex flex-1 flex-col gap-2">
-          <text class="text-[32rpx] font-semibold">衣橱主人</text><text class="text-[24rpx] text-[#68756a]">个人资料 · 页面示例</text>
-        </view>
-        <text class="text-[38rpx] text-[#98a098]">›</text>
-      </view>
+  <view class="me-page min-h-screen bg-[#f1f1f1] px-4 pt-5 text-[#252b25] pb-safe">
+    <view class="mb-4 rounded-[18rpx] bg-white p-5">
+      <text class="block text-[22rpx] text-[#8a938a] tracking-wide">CUSTOMER PROFILE</text>
+      <text class="mt-2 block text-[34rpx] font-semibold">个人资料</text>
+      <text class="mt-2 block text-[24rpx] text-[#68756a]">资料仅来自当前登录顾客账号。</text>
     </view>
 
-    <view class="menu-list mt-4 overflow-hidden border border-[#e9ede9] rounded-[18rpx] bg-white">
-      <wd-cell v-for="(menu, index) in menus" :key="menu.title" :title="menu.title" :label="menu.note" :border="index > 0" is-link center @click="openMenu(menu.path)" />
+    <view v-if="isLoading" class="rounded-[18rpx] bg-white p-5 text-center text-[26rpx] text-[#68756a]">
+      正在读取个人资料…
     </view>
-    <view class="menu-list mt-4 overflow-hidden border border-[#e9ede9] rounded-[18rpx] bg-white">
-      <wd-cell title="使用帮助" is-link center @click="showPrototypeNotice" />
-      <wd-cell title="隐私说明" is-link center border @click="showPrototypeNotice" />
+
+    <view v-else-if="loadError && !profile" class="rounded-[18rpx] bg-white p-5">
+      <text class="block text-[25rpx] text-[#b54747] leading-relaxed">{{ loadError }}</text>
+      <wd-button class="mt-4" type="primary" size="small" @click="retryLoad">
+        重试
+      </wd-button>
     </view>
-    <text class="mt-6 block text-center text-[22rpx] text-[#9aa39a]">当前为页面骨架，个人信息和服务记录均未接入</text>
+
+    <view v-else-if="profile" class="rounded-[18rpx] bg-white p-4">
+      <wd-cell title="顾客编号" :value="String(profile.id)" />
+      <wd-cell title="手机号" :value="profile.mobile || '未提供'" />
+      <wd-input v-model="name" label="姓名" placeholder="选填" clearable />
+      <wd-input v-model="nickname" label="昵称" placeholder="选填" clearable />
+      <text v-if="loadError" class="mt-3 block text-[24rpx] text-[#b54747] leading-relaxed">
+        {{ loadError }}
+      </text>
+      <wd-button class="mt-5 w-full" type="primary" :loading="isSaving" :disabled="isSaving" @click="saveProfile">
+        保存资料
+      </wd-button>
+      <wd-button class="mt-3 w-full" variant="plain" :disabled="isLoading || isSaving" @click="retryLoad">
+        刷新资料
+      </wd-button>
+      <wd-button class="mt-3 w-full" variant="plain" @click="openPreferences">
+        穿搭偏好
+      </wd-button>
+    </view>
+
+    <view v-else-if="!tokenStore.hasLogin" class="rounded-[18rpx] bg-white p-4">
+      <text class="block text-[24rpx]">请先登录查看个人资料。</text>
+      <wd-button class="mt-3" size="small" type="primary" @click="openPage('/pages/login/index')">
+        登录
+      </wd-button>
+    </view>
+
+    <view class="mt-4 overflow-hidden rounded-[18rpx] bg-white">
+      <wd-cell title="我的搭配与收藏" label="查看已保存方案，在列表中选择收藏" is-link center @click="openPage('/pages/outfit/saved-list')" />
+      <wd-cell title="本人试穿与历史" label="查看本人试穿任务和历史" is-link center border @click="openPage('/pages/try-on/index')" />
+      <wd-cell title="穿搭偏好" is-link center border @click="openPreferences" />
+    </view>
+    <view class="mt-4 rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a] leading-relaxed">
+      <text class="block font-semibold">图片隐私提示</text>
+      <text class="mt-2 block">{{ IMAGE_PRIVACY_NOTICE }}</text>
+      <text class="mt-2 block">本人试穿需要主动上传照片；假人展示图并非本人试穿效果。</text>
+    </view>
+
+    <wd-button v-if="tokenStore.hasLogin" class="logout-button mt-6 w-full" type="danger" variant="plain" @click="logout">
+      退出登录
+    </wd-button>
   </view>
 </template>
 
 <style scoped lang="scss">
-.menu-list {
-  --wot-cell-bg: #fff;
-  --wot-cell-bg-active: #f5f7f5;
-  --wot-cell-title-color: #252b25;
-  --wot-cell-label-color: #929b92;
-  --wot-cell-border-color: #eef1ee;
-  --wot-cell-padding: 28rpx 24rpx;
-  --wot-cell-title-font-size: 28rpx;
-  --wot-cell-label-font-size: 23rpx;
+.logout-button {
+  --wot-button-danger-color: #a63e3e;
+  --wot-button-danger-border: #d6a5a5;
 }
 </style>

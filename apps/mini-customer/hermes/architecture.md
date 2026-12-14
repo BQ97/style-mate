@@ -14,6 +14,7 @@
 | `src/hooks/**`、vue/uni-app API | `src/types/auto-import.d.ts` | unplugin-auto-import |
 
 页面路由配置只写在页面内的 `definePage` 宏里,不写进 pages.config.ts 的页面列表。
+Wot 组件类型由 `WotResolver` 按页面实际使用情况生成到 `src/types/components.d.ts`；首次检出或新增组件后先运行构建再执行类型检查。不要额外引入 `@wot-ui/ui/global`，它会将未使用组件的源码一并纳入检查。
 
 ## 2. 平台接缝
 

@@ -9,10 +9,19 @@ beforeEach(() => {
   vi.resetModules()
 })
 
-async function invoke(url: string, userInfo?: { roles?: string[] }) {
-  if (userInfo) {
+interface InvokeOptions {
+  authenticated?: boolean
+  userInfo?: { roles?: string[] }
+}
+
+async function invoke(url: string, options: InvokeOptions = {}) {
+  const { useTokenStore } = await import('@/store/token')
+  if (options.authenticated !== false) {
+    useTokenStore().setAccessToken('test-token')
+  }
+  if (options.userInfo) {
     const { useUserStore } = await import('@/store/user')
-    useUserStore().setUserInfo({ userId: 1, username: 'u', nickname: 'U', ...userInfo })
+    useUserStore().setUserInfo({ id: 1, name: null, nickname: 'U', mobile: null, ...options.userInfo })
   }
   const { navigateToInterceptor } = await import('./interceptor')
   return navigateToInterceptor.invoke({ url })
@@ -39,7 +48,7 @@ describe('navigateToInterceptor 角色守卫', () => {
   })
 
   it('角色满足时放行', async () => {
-    const result = await invoke('/pages/about/about', { roles: ['admin'] })
+    const result = await invoke('/pages/about/about', { userInfo: { roles: ['admin'] } })
 
     expect(result).not.toBe(false)
     expect(uni.reLaunch).not.toHaveBeenCalled()
@@ -73,6 +82,29 @@ describe('navigateToInterceptor 角色守卫', () => {
 
     expect(uni.reLaunch).not.toHaveBeenCalled()
   })
+
+  it('未登录直接打开私有页面时重定向登录并保留目标及查询参数', async () => {
+    const result = await invoke('/pages/wardrobe/add?source=share', {
+      authenticated: false,
+      userInfo: { roles: ['stale'] },
+    })
+    const { toLoginPage } = await import('@/utils/toLoginPage')
+    toLoginPage.flush()
+    const { useUserStore } = await import('@/store/user')
+
+    expect(result).toBe(false)
+    expect(useUserStore().userInfo).toBeNull()
+    expect(uni.reLaunch).toHaveBeenCalledWith({
+      url: '/pages/login/index?redirect=%2Fpages%2Fwardrobe%2Fadd%3Fsource%3Dshare',
+    })
+  })
+
+  it('已登录用户可进入私有页面', async () => {
+    const result = await invoke('/pages/outfit/editor')
+
+    expect(result).not.toBe(false)
+    expect(uni.reLaunch).not.toHaveBeenCalled()
+  })
 })
 
 describe('navigateToInterceptor 首页就是受限页（issue #454 的核心场景）', () => {
@@ -104,7 +136,7 @@ describe('navigateToInterceptor 首页就是受限页（issue #454 的核心场�
   })
 
   it('角色满足时冷启动放行', async () => {
-    const result = await invoke('/', { roles: ['admin'] })
+    const result = await invoke('/', { userInfo: { roles: ['admin'] } })
 
     expect(result).not.toBe(false)
     expect(uni.reLaunch).not.toHaveBeenCalled()

@@ -1,7 +1,9 @@
 /**
  * 在 uniapp 的 RequestOptions 和 IUniUploadFileOptions 基础上，添加自定义参数
  */
-export type CustomRequestOptions = UniApp.RequestOptions & {
+export type CustomRequestOptions = Omit<UniApp.RequestOptions, 'method'> & {
+  /** uni.request 的声明遗漏了服务端使用的 PATCH method */
+  method?: NonNullable<UniApp.RequestOptions['method']> | 'PATCH'
   query?: Record<string, any>
   /** 出错时是否隐藏错误提示 */
   hideErrorToast?: boolean
@@ -16,7 +18,7 @@ export interface HttpRequestResult<T> {
 }
 
 export interface HttpError<T = any> {
-  type: 'business' | 'auth' | 'http' | 'network'
+  type: 'business' | 'auth' | 'forbidden' | 'validation' | 'http' | 'network'
   code?: number
   statusCode?: number
   message: string
@@ -24,17 +26,14 @@ export interface HttpError<T = any> {
   raw?: unknown
 }
 
-// 通用响应格式（兼容 msg + message 字段）
-export type IResponse<T = any> = {
-  code: number
+// 通用响应格式（兼容客户 API 的 ret/data/msg 与旧接口的 code/data/message）
+export interface IResponse<T = unknown> {
+  ret?: number
+  code?: number
   data: T
-  message: string
-  [key: string]: any // 允许额外属性
-} | {
-  code: number
-  data: T
-  msg: string
-  [key: string]: any // 允许额外属性
+  message?: string
+  msg?: string
+  [key: string]: unknown
 }
 
 // 分页请求参数
