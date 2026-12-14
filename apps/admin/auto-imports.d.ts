@@ -90,6 +90,7 @@ declare global {
   const mapWritableState: typeof import('pinia').mapWritableState
   const markRaw: typeof import('vue').markRaw
   const memberApi: typeof import('./src/api/index').memberApi
+  const mergeSelectedOptions: typeof import('./src/components/RemoteSelect/options').mergeSelectedOptions
   const nextTick: typeof import('vue').nextTick
   const onActivated: typeof import('vue').onActivated
   const onBeforeMount: typeof import('vue').onBeforeMount
@@ -396,11 +397,17 @@ declare global {
   export type { TDialogFormConfig, DialogFormRef } from './src/components/DialogForm/index'
   import('./src/components/DialogForm/index')
   // @ts-ignore
+  export type { RemoteOption } from './src/components/RemoteSelect/options'
+  import('./src/components/RemoteSelect/options')
+  // @ts-ignore
   export type { BasicColumn, TableActionType, BasicTableProps } from './src/components/Table/src/types/table'
   import('./src/components/Table/src/types/table')
   // @ts-ignore
   export type { ActionItem, PopConfirm } from './src/components/Table/src/types/tableAction'
   import('./src/components/Table/src/types/tableAction')
+  // @ts-ignore
+  export type { AdminLoginCredentials, AdminManager, AdminLoginData, AdminLogoutData } from './src/api/system/user'
+  import('./src/api/system/user')
   // @ts-ignore
   export type { echartsHooksInterface } from './src/hooks/useECharts'
   import('./src/hooks/useECharts')

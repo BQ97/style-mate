@@ -23,7 +23,7 @@
 						<n-input
 							v-model:value="reactiveData.form.username"
 							@keydown.enter="handleSubmit"
-							placeholder="请输入手机号"
+							placeholder="请输入手机号或邮箱"
 						>
 							<template #prefix>
 								<n-icon size="18" color="#808695">
@@ -75,6 +75,7 @@ import { PersonOutline, LockClosedOutline } from '@vicons/ionicons5';
 const globSetting = useGlobSetting();
 
 const userStore = useUserStore();
+const asyncRouteStore = useAsyncRouteStore();
 
 const loginFormRef = useTemplateRef('loginFormRef');
 
@@ -87,7 +88,7 @@ const reactiveData = reactive({
 });
 
 const rules = {
-	username: { required: true, message: '请输入用户名', trigger: 'blur' },
+	username: { required: true, message: '请输入手机号或邮箱', trigger: 'blur' },
 	password: { required: true, message: '请输入密码', trigger: 'blur' },
 };
 
@@ -98,25 +99,32 @@ function handleSubmit(e: Event) {
 	e.preventDefault();
 	loginFormRef.value?.validate(async (errors) => {
 		if (errors) {
-			return window.$message.error('请填写完整信息，并且进行验证码校验');
+			return window.$message.error('请输入手机号或邮箱及密码');
 		}
 
 		window.$message.loading('登录中...');
 		reactiveData.loading = true;
-		const { ret, msg } = await userStore.login(reactiveData.form);
-		reactiveData.loading = false;
-		window.$message.destroyAll();
-		if (ret == ResultEnum.SUCCESS) {
-			window.$message.success('登录成功，即将进入系统');
-			const redirectUrl =
-				route.name === PageEnum.BASE_LOGIN_NAME
-					? PageEnum.BASE_HOME_REDIRECT
-					: decodeURIComponent(
-							(route.query?.redirect || PageEnum.BASE_HOME_REDIRECT) as string
-						);
-			router.replace(redirectUrl);
-		} else {
-			window.$message.info(msg || '登录失败');
+		try {
+			const { ret, msg } = await userStore.login(reactiveData.form);
+			window.$message.destroyAll();
+			if (ret === ResultEnum.SUCCESS) {
+				window.$message.success('登录成功，即将进入系统');
+				asyncRouteStore.resetRoutes(router);
+				const redirectUrl =
+					route.name === PageEnum.BASE_LOGIN_NAME
+						? PageEnum.BASE_HOME_REDIRECT
+						: decodeURIComponent(
+								(route.query?.redirect || PageEnum.BASE_HOME_REDIRECT) as string
+							);
+				await router.replace(redirectUrl);
+			} else {
+				window.$message.info(msg || '登录失败');
+			}
+		} catch (error) {
+			window.$message.destroyAll();
+			window.$message.error(error instanceof Error ? error.message : '登录失败，请稍后重试');
+		} finally {
+			reactiveData.loading = false;
 		}
 	});
 }

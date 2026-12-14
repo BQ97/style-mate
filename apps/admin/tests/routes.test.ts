@@ -1,21 +1,79 @@
-import { describe, expect, it } from 'vite-plus/test';
-import type { RouteRecordRaw } from 'vue-router';
+import { describe, expect, it, vi } from 'vite-plus/test';
+import { createMemoryHistory, createRouter, type RouteRecordRaw } from 'vue-router';
 import dashboardRoutes from '../src/router/modules/0-dashboard';
+import orderRoutes from '../src/router/modules/10-orders';
+import planRoutes from '../src/router/modules/15-plans';
+import storeRoutes from '../src/router/modules/20-stores';
+import employeeRoutes from '../src/router/modules/30-employees';
+import administratorRoutes from '../src/router/modules/35-administrators';
+import customerRoutes from '../src/router/modules/40-customers';
+import garmentTaxonomyRoutes from '../src/router/modules/45-garment-taxonomy';
 import systemRoutes from '../src/router/modules/100-system';
+import aiRoutes from '../src/router/modules/110-ai-operations';
+import { generatorMenu } from '../src/utils';
 
-const routes = [...dashboardRoutes, ...systemRoutes] as RouteRecordRaw[];
+vi.mock('@/api/system/upload', () => ({ uploadFile: vi.fn() }));
+
+const routes = [
+	...dashboardRoutes,
+	...orderRoutes,
+	...planRoutes,
+	...storeRoutes,
+	...employeeRoutes,
+	...administratorRoutes,
+	...customerRoutes,
+	...garmentTaxonomyRoutes,
+	...aiRoutes,
+	...systemRoutes,
+];
 
 function flattenRoutes(items: RouteRecordRaw[]): RouteRecordRaw[] {
 	return items.flatMap((item) => [item, ...flattenRoutes(item.children ?? [])]);
 }
 
+function fullPaths(items: RouteRecordRaw[], parent = ''): string[] {
+	return items.flatMap((item) => {
+		const path = item.path.startsWith('/') ? item.path : `${parent}/${item.path}`;
+		return [path, ...fullPaths(item.children ?? [], path)];
+	});
+}
+
 describe('static route configuration', () => {
 	const flattened = flattenRoutes(routes);
 
-	it('contains the dashboard and system modules', () => {
-		expect(routes.map((route) => route.name)).toEqual(
-			expect.arrayContaining(['dashboard', 'system'])
-		);
+	it('shows the requested menus in order without template menus', () => {
+		expect(generatorMenu(routes).map((menu) => menu.label)).toEqual([
+			'仪表盘',
+			'订单管理',
+			'套餐管理',
+			'门店管理',
+			'员工管理',
+			'管理员管理',
+			'客户管理',
+			'分类标签',
+			'任务记录',
+		]);
+	});
+
+	it('resolves menu pages, store detail and the existing profile', () => {
+		const router = createRouter({ history: createMemoryHistory(), routes });
+		for (const [path, name] of [
+			['/dashboard/index', 'dashboard_index'],
+			['/orders/index', 'orders_index'],
+			['/plans/index', 'plans_index'],
+			['/stores/index', 'stores_index'],
+			['/employees/index', 'employees_index'],
+			['/administrators/index', 'administrators_index'],
+			['/customers/index', 'customers_index'],
+			['/garment-taxonomy/index', 'garment-taxonomy_index'],
+			['/ai-operations/tasks', 'ai-operations_tasks'],
+			['/stores/123', 'stores_detail'],
+			['/system/profile', 'system_profile'],
+		]) {
+			expect(router.resolve(path).name).toBe(name);
+		}
+		expect(router.resolve('/stores/123').meta.activeMenu).toBe('stores_index');
+		expect(router.resolve('/stores/123').params.id).toBe('123');
 	});
 
 	it('uses unique route names', () => {
@@ -24,7 +82,7 @@ describe('static route configuration', () => {
 	});
 
 	it('uses unique paths', () => {
-		const paths = flattened.map((route) => route.path);
+		const paths = fullPaths(routes);
 		expect(new Set(paths).size).toBe(paths.length);
 	});
 

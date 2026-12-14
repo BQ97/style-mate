@@ -32,21 +32,16 @@ interface MockLoginBody {
 }
 
 export const DEFAULT_MOCK_CONTEXT: MockContext = {
-	apiPrefix: '/api/ohh-naive-admin/admin_',
-	uploadUrl: '/upload/ohh-naive-admin/admin_system/upload',
+	apiPrefix: '/api/admin',
+	uploadUrl: '/api/admin/system/upload',
 };
 
-const adminPermissions: MockPermission[] = [
-	{ label: '工作台', value: 'dashboard_index' },
-	{ label: '系统管理', value: 'system_manage' },
-	{ label: '富文本编辑', value: 'system_editor' },
-	{ label: '用户管理', value: 'system_user' },
-];
+const adminPermissions: MockPermission[] = [{ label: '工作台', value: 'dashboard_index' }];
 
-const operatorPermissions: MockPermission[] = [
-	{ label: '工作台', value: 'dashboard_index' },
-	{ label: '富文本编辑', value: 'system_editor' },
-];
+const mockProfile: { name: string | null; nickname: string | null } = {
+	name: '管理员',
+	nickname: '演示管理员',
+};
 
 function success<T>(data: T): MockResponse {
 	return {
@@ -80,32 +75,17 @@ function getAccessToken(headers: MockRequest['headers']): string {
 	return authorization.replace(/^Bearer\s+/i, '');
 }
 
-function getRoleByToken(token: string): 'admin' | 'operator' | null {
-	if (token === 'mock-access-admin' || token.startsWith('mock-access-admin-refreshed-')) {
-		return 'admin';
-	}
-	if (token === 'mock-access-operator' || token.startsWith('mock-access-operator-refreshed-')) {
-		return 'operator';
-	}
-	return null;
+function hasMockAccessToken(token: string): boolean {
+	return token === 'mock-access-admin';
 }
 
-function getPermissions(role: 'admin' | 'operator'): MockPermission[] {
-	return role === 'admin' ? adminPermissions : operatorPermissions;
-}
-
-function getUserInfo(role: 'admin' | 'operator') {
-	const permissions = getPermissions(role);
+function getUserInfo() {
 	return {
-		id: role === 'admin' ? 1 : 2,
-		name: role === 'admin' ? '管理员' : '运营人员',
-		username: role,
-		mobile: role === 'admin' ? '13800000001' : '13800000002',
-		avatar_url: '',
-		permissions,
-		menus: permissions,
-		roles: [role],
-		create_time: '2026-01-01 00:00:00',
+		id: 1,
+		...mockProfile,
+		mobile: '13800000001',
+		email: 'admin@example.com',
+		permissions: adminPermissions,
 	};
 }
 
@@ -141,66 +121,82 @@ export async function handleMockRequest(
 		return null;
 	}
 
-	if (endpoint === 'common/login') {
+	if (endpoint === 'auth/login') {
 		if (method !== 'POST') {
 			return failure('登录接口不支持当前请求方法', 405, 405);
 		}
 
 		const body = (request.body ?? {}) as MockLoginBody;
-		const role =
-			body.username === 'admin'
-				? 'admin'
-				: body.username === 'operator'
-					? 'operator'
-					: null;
-		if (!role || body.password !== '123456') {
-			return failure('用户名或密码错误');
+		if (!body.username || !body.password) {
+			return failure('请输入手机号或邮箱及密码', 422);
 		}
-
-		const user = getUserInfo(role);
+		if (
+			!['admin@example.com', '13800000001'].includes(body.username) ||
+			body.password !== '123456'
+		) {
+			return failure('手机号/邮箱或密码错误');
+		}
 		return success({
-			...user,
-			token: `mock-access-${role}`,
-			refresh_token: `mock-refresh-${role}`,
+			access_token: 'mock-access-admin',
+			token_type: 'Bearer',
+			manager: getUserInfo(),
 		});
 	}
 
-	if (endpoint === 'common/checkLogin') {
-		const role = getRoleByToken(getAccessToken(request.headers));
-		return success(Boolean(role));
-	}
-
-	if (endpoint === 'common/refreshToken') {
-		const refreshToken = getAccessToken(request.headers);
-		const role =
-			refreshToken === 'mock-refresh-admin'
-				? 'admin'
-				: refreshToken === 'mock-refresh-operator'
-					? 'operator'
-					: null;
-		if (!role) {
-			return failure('刷新凭证已失效，请重新登录', 401);
-		}
-		return success(`mock-access-${role}-refreshed-${Date.now()}`);
-	}
-
-	if (endpoint === 'System/getUserinfo') {
-		const role = getRoleByToken(getAccessToken(request.headers));
-		if (!role) {
+	if (endpoint === 'auth/profile') {
+		if (!hasMockAccessToken(getAccessToken(request.headers))) {
 			return failure('登录已失效，请重新登录', 401);
 		}
-		return success(getUserInfo(role));
+		return success({ manager: getUserInfo() });
 	}
 
-	if (endpoint === 'system/changePwd') {
-		if (!getRoleByToken(getAccessToken(request.headers))) {
+	if (endpoint === 'auth/logout') {
+		if (!hasMockAccessToken(getAccessToken(request.headers))) {
 			return failure('登录已失效，请重新登录', 401);
 		}
-		return success(true);
+		return success({ revoked: true });
 	}
 
-	if (endpoint === 'system/logout') {
-		return success(true);
+	if (endpoint === 'system/profile') {
+		if (!hasMockAccessToken(getAccessToken(request.headers))) {
+			return failure('登录已失效，请重新登录', 401);
+		}
+		if (method === 'GET') {
+			const { id, name, nickname, mobile } = getUserInfo();
+			return success({ admin: { id, name, nickname, mobile } });
+		}
+		if (method === 'PATCH') {
+			const body = (request.body ?? {}) as { name?: unknown; nickname?: unknown };
+			for (const field of ['name', 'nickname'] as const) {
+				const value = body[field];
+				if (
+					value !== undefined &&
+					value !== null &&
+					(typeof value !== 'string' || value.length > 100)
+				) {
+					return failure(`${field} 格式无效`, 422);
+				}
+			}
+			if ('name' in body) {
+				if (typeof body.name === 'string' || body.name === null) {
+					mockProfile.name = body.name;
+				}
+			}
+			if ('nickname' in body) {
+				if (typeof body.nickname === 'string' || body.nickname === null) {
+					mockProfile.nickname = body.nickname;
+				}
+			}
+			const { id, mobile } = getUserInfo();
+			return success({
+				admin: {
+					id,
+					name: mockProfile.name,
+					nickname: mockProfile.nickname,
+					mobile,
+				},
+			});
+		}
 	}
 
 	return null;

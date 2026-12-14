@@ -14,7 +14,7 @@ const routes: Array<RouteRecordRaw> = [
 		component: Layout,
 		redirect: '/dashboard/index',
 		meta: {
-			title: '主控台',
+			title: '仪表盘',
 			icon: renderIcon(DashboardOutlined),
 			sort,
 		},
@@ -23,7 +23,7 @@ const routes: Array<RouteRecordRaw> = [
 				path: 'index',
 				name: `${routeName}_index`,
 				meta: {
-					title: '工作台',
+					title: '仪表盘',
 					keepAlive: true,
 				},
 				component: () => import('@/views/dashboard/index.vue'),

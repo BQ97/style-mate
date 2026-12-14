@@ -5,6 +5,7 @@ import { wrapperEnv } from './build/utils';
 import { createVitePlugins } from './build/vite/plugin';
 import { OUTPUT_DIR } from './build/constant';
 import { createProxy } from './build/vite/proxy';
+import { validateViteEnv } from './vite-env';
 import pkg from './package.json';
 import { format } from 'date-fns';
 const { dependencies, devDependencies, name, version } = pkg;
@@ -22,6 +23,7 @@ export default ({ command, mode }: ConfigEnv): UserConfig => {
 	const root = process.cwd();
 	const env = loadEnv(mode, root);
 	const viteEnv = wrapperEnv(env);
+	validateViteEnv(viteEnv);
 	const { VITE_PUBLIC_PATH, VITE_PORT, VITE_PROXY } = viteEnv;
 	const isBuild = command === 'build';
 	return {

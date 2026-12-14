@@ -1,4 +1,4 @@
-import type { RouteRecordRaw } from 'vue-router';
+import type { RouteRecordRaw, Router } from 'vue-router';
 import { store } from '@/store';
 import { asyncRoutes, constantRouter } from '@/router/index';
 
@@ -80,6 +80,17 @@ export const useAsyncRouteStore = defineStore('app-async-route', {
 		setKeepAliveComponents(compNames) {
 			// 设置需要缓存的组件
 			this.keepAliveComponents = compNames;
+		},
+		resetRoutes(router: Router) {
+			for (const route of this.addRouters) {
+				if (route.name) {
+					router.removeRoute(route.name);
+				}
+			}
+			this.setRouters([]);
+			this.setMenus([]);
+			this.setKeepAliveComponents([]);
+			this.setDynamicAddedRoute(false);
 		},
 		async generateRoutes(data) {
 			let accessedRouters;

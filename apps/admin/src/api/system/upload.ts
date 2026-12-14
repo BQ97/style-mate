@@ -1,33 +1,34 @@
 import { http } from '@/utils/http/axios';
-import { CreateAxiosOptions } from '@/utils/http/axios/types';
+import { validateAdminUploadFile } from '@/utils/adminUpload';
 
 const globSetting = useGlobSetting();
 
-const globUploadUrl = globSetting.uploadUrl!;
+const globUploadUrl = globSetting.uploadUrl;
 
-export async function uploadFile(file: File, url: string = globUploadUrl, data: Recordable = {}) {
-	const response = await http.uploadFile(
+export async function uploadFile(file: File, url?: string) {
+	const validationError = validateAdminUploadFile(file);
+	if (validationError) {
+		window.$message.error(validationError);
+		throw new Error(validationError);
+	}
+	const uploadUrl = url ?? globUploadUrl;
+	if (!uploadUrl) {
+		throw new Error('未配置管理员图片上传地址');
+	}
+
+	const result = await http.uploadFile<{ url: string }>(
 		{
-			url,
+			url: uploadUrl,
 		},
 		{
 			name: 'file',
 			file,
-			data,
 		}
 	);
 
-	const config: CreateAxiosOptions = response.config;
-	if (config.transform?.transformRequestData) {
-		const result = config.transform.transformRequestData(response, {
-			isShowMessage: true,
-			isTransformResponse: true,
-		});
-
-		if (result) {
-			return Promise.resolve(result.url);
-		}
+	if (!result || typeof result.url !== 'string' || !result.url) {
+		throw new Error('管理员图片上传接口未返回图片地址');
 	}
 
-	return Promise.reject(response);
+	return result.url;
 }

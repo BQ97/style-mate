@@ -16,114 +16,89 @@ function request(
 }
 
 describe('mock request handlers', () => {
-	it('logs in an administrator and returns dual tokens', async () => {
+	it.each(['13800000001', 'admin@example.com'])(
+		'logs in using the documented username field: %s',
+		async (username) => {
+			const response = await handleMockRequest(
+				request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/login`, {
+					body: { username, password: '123456' },
+				})
+			);
+
+			expect(response?.body).toMatchObject({
+				ret: 200,
+				data: {
+					access_token: 'mock-access-admin',
+					token_type: 'Bearer',
+					manager: { mobile: '13800000001' },
+				},
+			});
+			expect(response?.body).not.toHaveProperty('data.refresh_token');
+		}
+	);
+
+	it.each([
+		[{ username: '', password: '123456' }, 422],
+		[{ username: 'admin@example.com', password: 'wrong' }, 400],
+	])('rejects invalid login input', async (body, ret) => {
 		const response = await handleMockRequest(
-			request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/login`, {
-				body: { username: 'admin', password: '123456' },
-			})
+			request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/login`, { body })
+		);
+		expect(response?.body).toMatchObject({ ret, data: null });
+	});
+
+	it('recovers the current manager and revokes the access token on logout', async () => {
+		const headers = { authorization: 'Bearer mock-access-admin' };
+		const profile = await handleMockRequest(
+			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/profile`, { headers })
+		);
+		const logout = await handleMockRequest(
+			request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/logout`, { headers })
 		);
 
-		expect(response?.status).toBe(200);
-		expect(response?.body).toMatchObject({
+		expect(profile?.body).toMatchObject({
 			ret: 200,
-			data: {
-				token: 'mock-access-admin',
-				refresh_token: 'mock-refresh-admin',
-				permissions: expect.arrayContaining([
-					expect.objectContaining({ value: 'system_manage' }),
-				]),
-			},
+			data: { manager: { id: 1, mobile: '13800000001' } },
 		});
+		expect(logout?.body).toMatchObject({ ret: 200, data: { revoked: true } });
 	});
 
-	it('rejects invalid credentials', async () => {
-		const response = await handleMockRequest(
-			request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/login`, {
-				body: { username: 'admin', password: 'wrong' },
-			})
+	it('rejects profile and logout requests without an access token', async () => {
+		const profile = await handleMockRequest(
+			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/profile`)
+		);
+		const logout = await handleMockRequest(
+			request('POST', `${DEFAULT_MOCK_CONTEXT.apiPrefix}/auth/logout`)
 		);
 
-		expect(response?.body).toMatchObject({
-			ret: 400,
-			data: null,
-			msg: '用户名或密码错误',
-		});
+		expect(profile?.body).toMatchObject({ ret: 401 });
+		expect(logout?.body).toMatchObject({ ret: 401 });
 	});
 
-	it('uses a narrower permission set for the operator account', async () => {
-		const response = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}System/getUserinfo`, {
-				headers: { authorization: 'mock-access-operator' },
+	it('reads and updates only the documented administrator profile fields', async () => {
+		const path = `${DEFAULT_MOCK_CONTEXT.apiPrefix}/system/profile`;
+		const headers = { authorization: 'Bearer mock-access-admin' };
+		const updated = await handleMockRequest(
+			request('PATCH', path, {
+				headers,
+				body: { nickname: '管理员测试' },
 			})
 		);
+		const reloaded = await handleMockRequest(request('GET', path, { headers }));
 
-		expect(response?.body).toMatchObject({
+		expect(updated?.body).toMatchObject({
 			ret: 200,
-			data: {
-				username: 'operator',
-				permissions: [
-					{ label: '工作台', value: 'dashboard_index' },
-					{ label: '富文本编辑', value: 'system_editor' },
-				],
-			},
+			data: { admin: { id: 1, nickname: '管理员测试', mobile: '13800000001' } },
 		});
-	});
-
-	it('rejects user info requests without a valid access token', async () => {
-		const response = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}System/getUserinfo`)
-		);
-
-		expect(response?.body).toMatchObject({
-			ret: 401,
-			msg: '登录已失效，请重新登录',
+		expect(reloaded?.body).toMatchObject({
+			data: { admin: { nickname: '管理员测试' } },
 		});
-	});
-
-	it('refreshes an administrator token', async () => {
-		const response = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/refreshToken`, {
-				headers: { authorization: 'mock-refresh-admin' },
-			})
-		);
-
-		expect(response?.body).toMatchObject({
-			ret: 200,
-			data: expect.stringMatching(/^mock-access-admin-refreshed-\d+$/),
-		});
-	});
-
-	it('rejects an invalid refresh token', async () => {
-		const response = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/refreshToken`, {
-				headers: { authorization: 'invalid-refresh-token' },
-			})
-		);
-
-		expect(response?.body).toMatchObject({
-			ret: 401,
-			msg: '刷新凭证已失效，请重新登录',
-		});
-	});
-
-	it('reports login state consistently', async () => {
-		const loggedIn = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/checkLogin`, {
-				headers: { authorization: 'mock-access-admin' },
-			})
-		);
-		const loggedOut = await handleMockRequest(
-			request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}common/checkLogin`)
-		);
-
-		expect(loggedIn?.body).toMatchObject({ ret: 200, data: true });
-		expect(loggedOut?.body).toMatchObject({ ret: 200, data: false });
 	});
 
 	it('accepts authenticated uploads', async () => {
 		const response = await handleMockRequest(
 			request('POST', DEFAULT_MOCK_CONTEXT.uploadUrl, {
-				headers: { authorization: 'mock-access-admin' },
+				headers: { authorization: 'Bearer mock-access-admin' },
 			})
 		);
 
@@ -131,6 +106,16 @@ describe('mock request handlers', () => {
 			ret: 200,
 			data: { url: '/uploads/mock-upload.png' },
 		});
+	});
+
+	it('does not expose legacy refresh, check-login, or password-change endpoints', async () => {
+		const legacyEndpoints = ['/common/refreshToken', '/common/checkLogin', '/system/changePwd'];
+		for (const endpoint of legacyEndpoints) {
+			const response = await handleMockRequest(
+				request('GET', `${DEFAULT_MOCK_CONTEXT.apiPrefix}${endpoint}`)
+			);
+			expect(response).toBeNull();
+		}
 	});
 
 	it('ignores requests outside the configured mock endpoints', async () => {

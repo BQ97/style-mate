@@ -2,7 +2,7 @@
 	<n-card :bordered="false">
 		<n-space align="center" justify="space-between">
 			<div>
-				<div class="text-lg">您好，{{ userStore.info.name }}</div>
+				<div class="text-lg">您好，{{ userStore.info?.name || '管理员' }}</div>
 				<div class="text-gray-500">欢迎访问房屋租赁管理系统，祝您工作顺利！</div>
 			</div>
 			<n-space align="center" justify="center">

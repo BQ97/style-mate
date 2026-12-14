@@ -16,15 +16,16 @@ const routes: Array<RouteRecordRaw> = [
 			title: '系统管理',
 			icon: renderIcon(WalletOutlined),
 			sort,
+			hidden: true,
 		},
 		children: [
 			{
-				path: 'editor',
-				name: `${routeName}_editor`,
+				path: 'profile',
+				name: `${routeName}_profile`,
 				meta: {
-					title: 'editor',
+					title: '管理员资料',
 				},
-				component: () => import('@/views/system/editor/index.vue'),
+				component: () => import('@/views/system/profile/index.vue'),
 			},
 		],
 	},

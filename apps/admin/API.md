@@ -149,6 +149,78 @@
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
+<a id="managercontroller"></a>
+### 管理员账号管理
+
+控制器：`app/Modules/Admin/Http/Controllers/ManagerController.php`
+
+#### `GET /api/admin/managers`
+
+- **路由名**：`admin.manager.index`
+- **用途**：分页查询管理员账号，并支持关键词、账号状态和角色筛选。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+
+**请求参数**
+- Request 校验：`ManagerIndexRequest`
+- `keyword`：可选，姓名、昵称、邮箱或手机号关键词。
+- `status`：可选，`active` 或 `disabled`。
+- `role`：可选，角色关键词。
+- `current_page`、`per_page`：分页参数。
+
+**响应结果**
+- 列表项只包含 `id`、`name`、`nickname`、`mobile`、`email`、`role`、`status`、`last_login_at`、`created_at`，不返回密码或令牌。
+
+#### `GET /api/admin/managers/{managerId}`
+
+- **路由名**：`admin.manager.show`
+- **用途**：查询管理员账号详情。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+
+#### `POST /api/admin/managers`
+
+- **路由名**：`admin.manager.store`
+- **用途**：创建管理员账号。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+
+**请求参数**
+- Request 校验：`CreateManagerRequest`
+- `name`：可选，姓名。
+- `nickname`：可选，昵称。
+- `email`：必填，邮箱，必须唯一。
+- `mobile`：必填，手机号，必须唯一。
+- `password`：必填，至少 8 个字符。
+- `role`：可选，`super_admin` 或 `admin`，默认 `super_admin`。
+- 禁止提交 `status`、`remember_token`。
+
+#### `PATCH /api/admin/managers/{managerId}`
+
+- **路由名**：`admin.manager.update`
+- **用途**：更新管理员资料、角色或密码；密码变更会撤销该管理员已有访问令牌。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+
+**请求参数**
+- Request 校验：`UpdateManagerRequest`
+- 支持 `name`、`nickname`、`email`、`mobile`、`password`、`role`。
+- 禁止提交 `status`、`remember_token`；账号启停使用独立状态接口。
+
+#### `PATCH /api/admin/managers/{managerId}/status`
+
+- **路由名**：`admin.manager.update-status`
+- **用途**：启用或禁用管理员账号；禁用后立即撤销该账号的全部 API 访问令牌。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+
+**请求参数**
+- Request 校验：`UpdateManagerStatusRequest`
+- `status`：必填，`active` 或 `disabled`。
+- 不允许禁用当前登录管理员或最后一个启用的超级管理员。
+
+#### `DELETE /api/admin/managers/{managerId}`
+
+- **路由名**：`admin.manager.destroy`
+- **用途**：删除管理员账号并撤销其全部访问令牌。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- 不允许删除当前登录管理员或最后一个启用的超级管理员。
+
 <a id="customercontroller"></a>
 ### 客户管理
 
@@ -170,6 +242,7 @@
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`
+- 列表项包含客户 `id`、姓名、昵称、手机号、`last_login_at`、状态和创建时间；不返回微信身份凭据。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -265,6 +338,7 @@
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`
+- 列表项包含员工 `id`、姓名、昵称、手机号、`last_login_at`、角色、状态及当前门店摘要；不返回微信身份凭据。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -468,6 +542,7 @@
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`
+- 列表项包含门店 `id`、`name`、`status`、店长摘要、有效员工数、创建时间及 `subscription`；订阅存在时包含套餐快照名称和 `expires_at`，未订阅时为 `null`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -480,9 +555,16 @@
 
 **请求参数**
 - Request 校验：`CreateStoreRequest`
+- 字段：
+  - `name`：必填，门店名称，最大 200 字符。
+  - `manager_name`：可选，店长姓名，最大 100 字符；与 `manager_mobile` 必须同时填写。
+  - `manager_mobile`：可选，店长手机号，格式为 `+?` 加 7-20 位数字；与 `manager_name` 必须同时填写。
+
+未传店长资料时创建无店长门店。传入店长资料时会同步创建或关联员工账号、店长角色和门店成员关系；冲突或员工已属于其他门店时不写入部分数据。
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: array{store: array<string, mixed>}}`
+- 门店对象包含 `manager`：已设置店长时为 `{ name, mobile }`，未设置店长时为 `null`；不返回认证凭据或其他员工敏感字段。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -514,9 +596,16 @@
 - 路径参数：
   - `storeId`：integer，必填。
 - Request 校验：`UpdateStoreRequest`
+- 字段：
+  - `name`：可选，门店名称，最大 200 字符。
+  - `manager_name`：可选，店长姓名，最大 100 字符；与 `manager_mobile` 必须同时填写。
+  - `manager_mobile`：可选，店长手机号，格式为 `+?` 加 7-20 位数字；与 `manager_name` 必须同时填写。
+
+至少提供 `name` 或一组店长资料。更新店长资料时保留门店创建者和既有成员、业务历史，店长交接以事务方式同步员工角色和门店成员关系。
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string|array<string, mixed>}`
+- 门店对象包含 `manager`：已设置店长时为 `{ name, mobile }`，未设置店长时为 `null`；不返回认证凭据或其他员工敏感字段。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 

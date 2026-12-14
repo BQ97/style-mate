@@ -28,7 +28,7 @@ async function bootstrap() {
 	setupStore(app);
 
 	// 挂载 Naive UI 脱离上下文的 API，供路由守卫和请求层使用
-	setupNaiveDiscreteApi();
+	setupNaiveDiscreteApi(app);
 
 	// Provider 仍需挂载，保证组件内使用 useMessage、useDialog 等 API
 	appProvider.mount('#appProvider', true);

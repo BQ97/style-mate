@@ -5,7 +5,7 @@ import type {
 	InternalAxiosRequestConfig,
 } from 'axios';
 
-import axios from 'axios';
+import axios, { AxiosHeaders } from 'axios';
 import { AxiosCanceler } from './axiosCancel';
 import { isFunction } from '@/utils/is';
 import { cloneDeep } from 'lodash';
@@ -114,7 +114,7 @@ export class VAxios {
 	/**
 	 * @description:  文件上传
 	 */
-	uploadFile<T = any>(config: AxiosRequestConfig, params: UploadFileParams) {
+	uploadFile<T = any>(config: AxiosRequestConfig, params: UploadFileParams): Promise<T> {
 		const formData = new window.FormData();
 		const customFilename = params.name || 'file';
 
@@ -138,15 +138,35 @@ export class VAxios {
 			});
 		}
 
-		return this.getAxios().request<T>({
+		const headers = new AxiosHeaders();
+		if (config.headers) {
+			for (const [name, value] of Object.entries(config.headers)) {
+				if (value !== undefined) {
+					headers.set(name, value);
+				}
+			}
+		}
+		headers.setContentType(ContentTypeEnum.FORM_DATA);
+		const requestConfig: AxiosRequestConfig = {
+			...config,
 			method: 'POST',
 			data: formData,
-			headers: {
-				'Content-type': ContentTypeEnum.FORM_DATA,
-				ignoreCancelToken: true,
-			},
-			...config,
-		});
+			headers,
+		};
+		const options = {
+			...this.options.requestOptions,
+			isTransformResponse: true,
+		};
+		const { transformRequestData } = this.getTransform() || {};
+
+		return this.getAxios()
+			.request<T, AxiosResponse<Result>>(requestConfig)
+			.then((response) => {
+				if (transformRequestData && !axios.isCancel(response)) {
+					return transformRequestData(response, options) as T;
+				}
+				return response as T;
+			});
 	}
 
 	/**
@@ -180,10 +200,7 @@ export class VAxios {
 				axiosCanceler.addPending(config);
 			}
 			if (requestInterceptors && isFunction(requestInterceptors)) {
-				config = requestInterceptors(
-					config,
-					this.options
-				) as InternalAxiosRequestConfig;
+				config = requestInterceptors(config, this.options) as InternalAxiosRequestConfig;
 			}
 			return config;
 		}, undefined);

@@ -39,10 +39,10 @@
 <script lang="ts" setup>
 import { MediaPreview } from '@/components/MediaGroup';
 import { ResultEnum } from '@/enums/httpEnum';
-import componentSetting from '@/settings/componentSetting';
-import { getImgUrl, compressImage, videoCover } from '@/utils/index';
+import { getImgUrl, videoCover } from '@/utils/index';
+import { validateAdminUploadFile } from '@/utils/adminUpload';
 import { uniqueId } from 'lodash';
-import { Result as ResultInterface } from '@/utils/http/axios/types';
+import type { Result as ResultInterface } from '@/utils/http/axios/types';
 import { getFileName } from '@/utils/downloadFile';
 import { ArchiveOutline } from '@vicons/ionicons5';
 import Sortable from 'sortablejs';
@@ -81,8 +81,8 @@ const props = withDefaults(
 		fileType: 'image',
 		dataType: 'string',
 		btntxt: '上传',
-		accept: '.jpg,.png,.jpeg,.docx,.mp4,.avi',
-		maxSize: 50,
+		accept: '.jpg,.jpeg,.png,.webp',
+		maxSize: 10,
 		max: 9,
 		multiple: false,
 		value: () => [],
@@ -135,7 +135,7 @@ const uploadProps = computed(() => {
 
 	if (props.fileType === 'image') {
 		data['list-type'] = 'image-card';
-		data['accept'] = 'image/*';
+		data['accept'] = '.jpg,.jpeg,.png,.webp';
 	} else if (props.fileType === 'video') {
 		data['list-type'] = 'image-card';
 		data['accept'] = 'video/*';
@@ -241,6 +241,24 @@ async function onChange(options: {
 	fileList: Array<UploadFileInfo>;
 	event?: Event;
 }) {
+	if (options.file.status === 'error' || options.file.status === 'finished') {
+		state.loading = false;
+	}
+	if (options.file.status === 'error') {
+		const target = options.event?.target as XMLHttpRequest | undefined;
+		if (target?.status === 401) {
+			userStore.showTokenExpireModal(() => {
+				userStore.clearAuth();
+				void router.replace(PageEnum.BASE_LOGIN);
+			});
+		} else if (target?.status && target.status >= 400) {
+			window.$message.error(
+				parseUploadResponse(target.response)?.msg || `上传失败（HTTP ${target.status}）`
+			);
+		} else if (target?.status === 0 || !target) {
+			window.$message.error('网络异常，图片上传未完成');
+		}
+	}
 	await nextTick();
 	if (options.fileList.every((item) => ['removed', 'finished'].includes(item.status))) {
 		emit('update:value', originalImgList.value);
@@ -280,10 +298,6 @@ watchEffect(() => {
 	}
 });
 
-function checkFileType(fileType: string) {
-	return componentSetting.upload.fileType.includes(fileType);
-}
-
 //上传之前
 async function beforeUpload(e: { file: UploadFileInfo; fileList: UploadFileInfo[] }) {
 	if (!e.file) {
@@ -294,18 +308,9 @@ async function beforeUpload(e: { file: UploadFileInfo; fileList: UploadFileInfo[
 		return false;
 	}
 
-	const fileInfo = props.fileType === 'image' ? await compressImage(file.file) : file.file;
-
-	// 设置最大值，则判断
-	if (fileInfo.size / 1024 / 1024 >= props.maxSize) {
-		window.$message.error(`上传文件最大值不能超过${props.maxSize}M`);
-		return false;
-	}
-
-	// 设置类型,则判断
-	const fileType = componentSetting.upload.fileType;
-	if (props.accept.split(',').length > 0 && !checkFileType(fileInfo.type)) {
-		window.$message.error(`只能上传文件类型为${fileType.join(',')}`);
+	const validationError = validateAdminUploadFile(file.file, props.maxSize);
+	if (validationError) {
+		window.$message.error(validationError);
 		return false;
 	}
 
@@ -323,22 +328,59 @@ async function beforeUpload(e: { file: UploadFileInfo; fileList: UploadFileInfo[
 //上传结束
 function finish(options: { event?: ProgressEvent; file: UploadFileInfo }) {
 	const target = options.event?.target as XMLHttpRequest;
-	const res = target.response as ResultInterface;
-	const infoField = componentSetting.upload.apiSetting.infoField;
+	const res = parseUploadResponse(target?.response);
+	const uploadedUrl =
+		res?.data &&
+		typeof res.data === 'object' &&
+		'url' in res.data &&
+		typeof res.data.url === 'string'
+			? res.data.url
+			: null;
 
 	state.loading = false;
-	//成功
-	if (res.ret === ResultEnum.SUCCESS) {
-		const imgUrl = getImgUrl(res[infoField].url);
+	if (res?.ret === ResultEnum.SUCCESS && uploadedUrl) {
+		const imgUrl = getImgUrl(uploadedUrl);
 		window.$message.success('上传成功');
 
 		options.file.url = imgUrl;
-		options.file.fullPath = res[infoField].url;
+		options.file.fullPath = uploadedUrl;
 		return options.file;
-	} else {
-		options.file.status = 'error';
-		window.$message.error(res.msg || '上传失败');
 	}
+
+	options.file.status = 'error';
+	if (res?.ret === ResultEnum.TIMEOUT) {
+		userStore.showTokenExpireModal(() => {
+			userStore.clearAuth();
+			void router.replace(PageEnum.BASE_LOGIN);
+		});
+		return options.file;
+	}
+	window.$message.error(res?.msg || '上传失败：响应格式无效');
+	return options.file;
+}
+
+function parseUploadResponse(response: unknown): ResultInterface<unknown> | null {
+	let result = response;
+	if (typeof response === 'string') {
+		try {
+			result = JSON.parse(response) as unknown;
+		} catch {
+			return null;
+		}
+	}
+	return isResultEnvelope(result) ? result : null;
+}
+
+function isResultEnvelope(value: unknown): value is ResultInterface<unknown> {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'ret' in value &&
+		typeof value.ret === 'number' &&
+		'data' in value &&
+		'msg' in value &&
+		typeof value.msg === 'string'
+	);
 }
 
 function createThumbnailUrl(_file: File | null, fileInfo: UploadSettledFileInfo) {

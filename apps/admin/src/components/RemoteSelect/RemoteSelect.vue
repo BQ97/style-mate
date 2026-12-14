@@ -17,7 +17,9 @@
 	></n-select>
 </template>
 <script lang="ts" setup>
+import { toValue, watch, type MaybeRefOrGetter } from 'vue';
 import componentSetting from '@/settings/componentSetting';
+import { mergeSelectedOptions, type RemoteOption } from './options';
 
 const emits = defineEmits<{
 	(e: 'update:value', ...args): void;
@@ -32,6 +34,7 @@ const props = withDefaults(
 		valueField?: string;
 		searchField?: string;
 		loadOptionsApi: (params: any) => any;
+		initialOptions?: MaybeRefOrGetter<RemoteOption[]>;
 		people?: boolean;
 		renderPeople?: {
 			nameField: string;
@@ -57,7 +60,19 @@ const queryParams = ref({
 });
 
 const { config, loadState, initOptions, onScroll } = useScrollPage({
-	requestApi: (page) => props.loadOptionsApi({ ...page, ...queryParams.value }),
+	requestApi: async (page) => {
+		const result = await props.loadOptionsApi({ ...page, ...queryParams.value });
+		const selectedValues = Array.isArray(props.value) ? props.value : [props.value];
+		if (page.current_page === 1) {
+			result.data = mergeSelectedOptions(
+				result.data,
+				toValue(props.initialOptions ?? []),
+				selectedValues,
+				props.valueField
+			);
+		}
+		return result;
+	},
 	loadedCallBack: (data) =>
 		data.map((item) => {
 			item.label = item[props.labelField];
@@ -85,6 +100,11 @@ function doSearch(title: string = '') {
 
 	throttleDoSearch(title);
 }
+
+watch(
+	() => toValue(props.initialOptions ?? []),
+	() => initOptions()
+);
 
 const renderPeople = computed(() => {
 	if (props.people) {

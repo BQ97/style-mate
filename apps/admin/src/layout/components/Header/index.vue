@@ -75,9 +75,11 @@
 					<div class="avatar">
 						<n-avatar round :src="userStore.avatar"></n-avatar>
 						<div class="avatar-info">
-							<span>{{ userStore.info.name }}</span>
+							<span>
+								{{ userStore.info?.nickname || userStore.info?.name || '' }}
+							</span>
 							<br />
-							<span>{{ userStore.info.mobile }}</span>
+							<span>{{ userStore.info?.mobile || '' }}</span>
 						</div>
 					</div>
 				</n-dropdown>
@@ -86,61 +88,19 @@
 	</div>
 	<!--项目配置-->
 	<ProjectSetting ref="drawerSetting" />
-
-	<n-modal
-		v-model:show="changePwdModal.show"
-		preset="dialog"
-		style="width: 600px"
-		title="修改密码"
-		positive-text="提交"
-		@positive-click="submitChangePwd"
-		:positive-button-props="{ size: 'medium', loading: changePwdModal.loading }"
-	>
-		<n-form
-			:label-width="80"
-			:model="changePwdModal.form"
-			:rules="changePwdModal.rules"
-			ref="changePwdFormRef"
-		>
-			<n-form-item label="旧密码" path="oldpwd">
-				<n-input
-					type="password"
-					v-model:value="changePwdModal.form.oldpwd"
-					placeholder="请输入旧密码"
-					show-password-on="click"
-				/>
-			</n-form-item>
-			<n-form-item label="新密码" path="newpwd">
-				<n-input
-					type="password"
-					v-model:value="changePwdModal.form.newpwd"
-					placeholder="请输入新密码"
-					show-password-on="click"
-				/>
-			</n-form-item>
-			<n-form-item label="确认密码" path="repwd">
-				<n-input
-					type="password"
-					v-model:value="changePwdModal.form.repwd"
-					placeholder="请确认密码"
-					show-password-on="click"
-				/>
-			</n-form-item>
-		</n-form>
-	</n-modal>
 </template>
 
 <script lang="ts">
 import { useRouter, useRoute } from 'vue-router';
 import components from './components';
-import { type FormInst, NDialogProvider, useDialog, useMessage } from 'naive-ui';
+import { NDialogProvider, useDialog, useMessage } from 'naive-ui';
 import { TABS_ROUTES } from '@/store/mutation-types';
 import { useUserStore } from '@/store/modules/user';
+import { useAsyncRouteStore } from '@/store/modules/asyncRoute';
 import ProjectSetting from './ProjectSetting.vue';
 import { AsideMenu } from '@/layout/components/Menu';
 import { useProjectSetting } from '@/hooks/setting/useProjectSetting';
 import { storage } from '@/utils/Storage';
-import { changePassword } from '@/api/system/user';
 
 export default defineComponent({
 	name: 'PageHeader',
@@ -155,6 +115,7 @@ export default defineComponent({
 	},
 	setup(props) {
 		const userStore = useUserStore();
+		const asyncRouteStore = useAsyncRouteStore();
 		const message = useMessage();
 		const dialog = useDialog();
 		const { navMode, navTheme, headerSetting, menuSetting, crumbsSetting } =
@@ -246,94 +207,23 @@ export default defineComponent({
 			}
 		};
 
-		const changePwdFormRef = ref<FormInst | null>(null);
-
-		const changePwdModal = ref({
-			show: false,
-			loading: false,
-			form: {
-				oldpwd: '',
-				newpwd: '',
-				repwd: '',
-			},
-			rules: {
-				oldpwd: [
-					{
-						required: true,
-						trigger: ['change', 'blur'],
-						message: '旧密码不能为空',
-					},
-				],
-				newpwd: [
-					{
-						required: true,
-						trigger: ['change', 'blur'],
-						message: '新密码不能为空',
-					},
-					{
-						min: 6,
-						trigger: ['change', 'blur'],
-						message: '请输入不少于6位的密码',
-					},
-					{
-						message: '新密码不能与旧密码相同',
-						trigger: ['change', 'blur'],
-						validator: (_, value) => changePwdModal.value.form.oldpwd !== value,
-					},
-				],
-				repwd: [
-					{
-						required: true,
-						trigger: ['change', 'blur'],
-						message: '请确认新密码',
-					},
-					{
-						message: '两次密码不一致',
-						trigger: ['change', 'blur'],
-						validator: (_, value) => changePwdModal.value.form.newpwd === value,
-					},
-				],
-			},
-		});
-
-		function submitChangePwd() {
-			return changePwdFormRef.value
-				?.validate()
-				.then(async () => {
-					changePwdModal.value.loading = true;
-					const result = await changePassword(changePwdModal.value.form);
-					changePwdModal.value.loading = false;
-					if (result) {
-						changePwdModal.value.show = false;
-						dialog.success({
-							title: '提示',
-							content: '修改成功',
-							positiveText: '重新登录',
-							onPositiveClick: () => {
-								userStore.logout().then(() => {
-									// 移除标签页
-									storage.remove(TABS_ROUTES);
-									setTimeout(() => {
-										router.replace(`/login?redirect=${route.fullPath}`);
-									}, 500);
-								});
-							},
-						});
-					}
-					return false;
-				})
-				.catch((error) => {
-					if (error) {
-						window.$message.error('表单验证失败');
-						return false;
-					}
-				});
+		async function logoutFromCurrentSession() {
+			try {
+				await userStore.logout();
+				message.success('成功退出登录');
+			} catch {
+				message.error('服务端退出失败，当前设备已清除登录状态');
+			} finally {
+				asyncRouteStore.resetRoutes(router);
+				storage.remove(TABS_ROUTES);
+				await router.replace(`/login?redirect=${encodeURIComponent(route.fullPath)}`);
+			}
 		}
 
 		const avatarOptions = [
 			{
-				key: 2,
-				label: '修改密码',
+				key: 1,
+				label: '个人资料',
 			},
 			{
 				label: '退出登录',
@@ -345,10 +235,7 @@ export default defineComponent({
 		const avatarSelect = (key) => {
 			switch (key) {
 				case 1:
-					router.push({ name: 'setting-account' });
-					break;
-				case 2:
-					changePwdModal.value.show = true;
+					router.push({ name: 'system_profile' });
 					break;
 				case 3:
 					dialog.info({
@@ -356,15 +243,8 @@ export default defineComponent({
 						content: '您确定要退出登录吗',
 						positiveText: '确定',
 						negativeText: '取消',
-						onPositiveClick: () => {
-							userStore.logout().then(() => {
-								message.success('成功退出登录');
-								// 移除标签页
-								storage.remove(TABS_ROUTES);
-								setTimeout(() => {
-									router.replace(`/login?redirect=${route.fullPath}`);
-								}, 500);
-							});
+						onPositiveClick: async () => {
+							await logoutFromCurrentSession();
 						},
 						onNegativeClick: () => {},
 					});
@@ -387,9 +267,6 @@ export default defineComponent({
 			getInverted,
 			getMenuLocation,
 			mixMenu,
-			changePwdModal,
-			submitChangePwd,
-			changePwdFormRef,
 		};
 	},
 });

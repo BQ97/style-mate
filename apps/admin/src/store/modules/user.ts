@@ -4,10 +4,13 @@ import { store } from '@/store';
 import { ACCESS_TOKEN, CURRENT_USER } from '@/store/mutation-types';
 import { ResultEnum } from '@/enums/httpEnum';
 import { getImgUrl } from '@/utils/index';
-import { getUserInfo, login, logout } from '@/api/system/user';
-import { createDiscreteApi } from 'naive-ui';
-
-const { dialog } = createDiscreteApi(['dialog']);
+import {
+	getUserInfo,
+	login,
+	logout,
+	type AdminLoginCredentials,
+	type AdminManager,
+} from '@/api/system/user';
 
 storage.remove('REFRESH-TOKEN');
 
@@ -33,8 +36,19 @@ export interface IUserState {
 	avatar: string;
 	create_time: string;
 	permissions: permissionsType;
-	info: any;
+	info: AdminManager | null;
 	tokenExpireModal: boolean;
+}
+
+function getPermissions(value: unknown): permissionsType {
+	if (!Array.isArray(value)) {
+		return [];
+	}
+
+	return value.filter(
+		(permission): permission is { label: string; value: string } =>
+			typeof permission?.label === 'string' && typeof permission?.value === 'string'
+	);
 }
 
 export const useUserStore = defineStore('app-user', {
@@ -45,7 +59,7 @@ export const useUserStore = defineStore('app-user', {
 		avatar: '',
 		create_time: '',
 		permissions: [],
-		info: storage.get(CURRENT_USER, {}),
+		info: storage.get(CURRENT_USER, null),
 		tokenExpireModal: false,
 	}),
 	getters: {
@@ -61,7 +75,7 @@ export const useUserStore = defineStore('app-user', {
 		getPermissions(): permissionsType {
 			return this.permissions;
 		},
-		getUserInfo(): object {
+		getUserInfo(): AdminManager | null {
 			return this.info;
 		},
 	},
@@ -73,42 +87,51 @@ export const useUserStore = defineStore('app-user', {
 		setAvatar(avatar: string) {
 			this.avatar = getImgUrl(avatar);
 		},
-		setPermissions(permissions: permissionsType) {
-			this.permissions = permissions;
+		setPermissions(permissions: unknown) {
+			this.permissions = getPermissions(permissions);
 		},
-		setUserInfo(info) {
-			storage.set(CURRENT_USER, info);
-			this.setAvatar(info?.avatar_url);
-			this.username = info?.name;
+		setUserInfo(info: AdminManager | null) {
+			if (info) {
+				storage.set(CURRENT_USER, info);
+			} else {
+				storage.remove(CURRENT_USER);
+			}
+			const avatarUrl = info?.avatar_url;
+			if (typeof avatarUrl === 'string') {
+				this.setAvatar(avatarUrl);
+			} else {
+				this.avatar = '';
+			}
+			this.username =
+				(typeof info?.nickname === 'string' && info.nickname) ||
+				(typeof info?.name === 'string' && info.name) ||
+				(typeof info?.username === 'string' && info.username) ||
+				'';
 			this.info = info;
 		},
 		// 登录
-		async login(params) {
-			try {
-				const response = await login(params);
-				const { data: result, ret } = response;
-				if (ret === ResultEnum.SUCCESS) {
-					this.setToken(result.access_token);
-					const userInfo = result.manager ?? result;
-					this.setUserInfo(userInfo);
-					this.setPermissions(
-						userInfo.permissions ?? result.permissions ?? result.menus ?? []
-					);
+		async login(params: AdminLoginCredentials) {
+			const response = await login(params);
+			const { data: result, ret } = response;
+			if (ret === ResultEnum.SUCCESS) {
+				if (!result?.access_token || result.token_type !== 'Bearer' || !result.manager) {
+					throw new Error('登录接口返回的管理员凭证格式无效');
 				}
-				return Promise.resolve(response);
-			} catch (e) {
-				return Promise.reject(e);
+				this.setToken(result.access_token);
+				this.setUserInfo(result.manager);
+				this.setPermissions(result.manager.permissions);
 			}
+			return response;
 		},
 
 		// 获取用户信息
 		async GetInfo() {
-			const res = await getUserInfo();
-			if (!res) {
-				return false;
+			const response = await getUserInfo();
+			if (!response.manager || typeof response.manager !== 'object') {
+				throw new Error('管理员资料接口返回格式无效');
 			}
-			const userInfo = res.manager ?? res;
-			this.setPermissions(userInfo.permissions ?? userInfo.menus ?? []);
+			const userInfo = response.manager;
+			this.setPermissions(userInfo.permissions);
 			this.setUserInfo(userInfo);
 			return userInfo;
 		},
@@ -120,7 +143,7 @@ export const useUserStore = defineStore('app-user', {
 
 			this.tokenExpireModal = true;
 
-			dialog.warning({
+			window.$dialog.warning({
 				title: '提示',
 				content: '登录身份已失效，请重新登录!',
 				positiveText: '确定',
@@ -136,15 +159,31 @@ export const useUserStore = defineStore('app-user', {
 			return null;
 		},
 
-		// 登出
-		async logout() {
-			this.setPermissions([]);
-			this.setUserInfo(null);
-			await logout();
-			storage.clear();
-			return '';
+		clearAuth() {
+			storage.remove(ACCESS_TOKEN);
+			storage.remove(CURRENT_USER);
+			storage.remove('REFRESH-TOKEN');
+			this.token = '';
+			this.username = '';
+			this.welcome = '';
+			this.avatar = '';
+			this.create_time = '';
+			this.permissions = [];
+			this.info = null;
+			this.tokenExpireModal = false;
 		},
 
+		// 登出
+		async logout() {
+			try {
+				const response = await logout();
+				if (response.revoked !== true) {
+					throw new Error('服务端未撤销当前管理员访问令牌');
+				}
+			} finally {
+				this.clearAuth();
+			}
+		},
 	},
 });
 

@@ -73,7 +73,9 @@ vp run dev:mock
 - `admin / 123456`：拥有完整示例权限。
 - `operator / 123456`：拥有受限示例权限。
 
-当前 Mock 覆盖登录、刷新 token、登录状态、用户信息、修改密码、退出和上传接口。配置位于 [.env.mock](.env.mock)，请求处理位于 [mock/handlers.ts](mock/handlers.ts)。
+当前 Mock 按 [API.md](API.md) 对齐管理员单 access token 登录、管理员资料读取、退出和图片上传；Mock 账号仅用于界面开发，不能作为真实接口联调结果。Mock 不实现刷新 token、登录检查或修改密码等未列出的后台接口。请求处理位于 [mock/handlers.ts](mock/handlers.ts)。
+
+门店管理对接真实管理员 API，支持按名称查询、新增、修改和启停门店。查看员工会跳转至员工列表并按门店筛选有效成员；当前员工页面仅提供查询。门店禁用后，服务端会阻止该门店的业务访问，包括店长和员工的付费任务；重新启用后仍需有效订阅才能创建付费任务。Mock 暂不提供门店和员工接口。
 
 自动化测试：
 
@@ -98,6 +100,8 @@ vp test run
 - `VITE_GLOB_API_URL_PREFIX`：接口业务前缀
 - `VITE_GLOB_UPLOAD_URL`：上传接口地址
 - `VITE_GLOB_PROJECT_VERSION`：前端展示版本号
+
+管理员 API 请求使用 `/api/admin` 前缀；图片上传地址为 `/api/admin/system/upload`。图片上传仅支持 JPG、PNG、WebP，最大 10240 KB，认证使用现有 access token 的 Bearer 头。
 
 界面品牌相关配置可在 [src/config/website.config.ts](src/config/website.config.ts) 中继续调整。
 

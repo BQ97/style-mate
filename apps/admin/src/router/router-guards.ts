@@ -6,6 +6,7 @@ import { ACCESS_TOKEN } from '@/store/mutation-types';
 import { storage } from '@/utils/Storage';
 import { PageEnum } from '@/enums/pageEnum';
 import { ErrorPageRoute } from '@/router/base';
+import type { AdminManager } from '@/api/system/user';
 
 const LOGIN_PATH = PageEnum.BASE_LOGIN;
 
@@ -53,7 +54,13 @@ export function createRouterGuards(router: Router) {
 			return true;
 		}
 
-		const userInfo = await userStore.GetInfo();
+		let userInfo: AdminManager;
+		try {
+			userInfo = await userStore.GetInfo();
+		} catch {
+			Loading?.finish();
+			return false;
+		}
 
 		const routes = await asyncRouteStore.generateRoutes(userInfo);
 

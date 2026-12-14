@@ -14,6 +14,7 @@ import { deepMerge, isUrl } from '@/utils';
 import { setObjToUrlParams } from '@/utils/urlUtils';
 
 import type { RequestOptions, Result, CreateAxiosOptions } from './types';
+import { AdminApiError, unwrapAdminEnvelope } from '@/utils/adminApi';
 
 import { useUserStoreWidthOut } from '@/store/modules/user';
 
@@ -59,8 +60,7 @@ const transform: AxiosTransform = {
 
 		if (!data) {
 			void commitErrMsg(res);
-			// return '[HTTP] Request has no return value';
-			throw new Error('请求出错，请稍候重试');
+			throw new AdminApiError('后台接口没有返回数据');
 		}
 
 		if (typeof data === 'string') {
@@ -69,13 +69,11 @@ const transform: AxiosTransform = {
 				title: '服务接口报错了',
 				content: data,
 			});
-			throw new Error(`响应出错，请稍后重试\n ${String(data)}`);
+			throw new AdminApiError(`后台接口响应格式无效：${String(data)}`);
 		}
 
-		//  这里 code，result，message为 后台统一的字段，需要修改为项目自己的接口返回格式
-		const { ret, data: result, msg } = data;
-		// 请求成功
-		const hasSuccess = data && Reflect.has(data, 'ret') && ret === ResultEnum.SUCCESS;
+		const { ret, msg } = data;
+		const hasSuccess = ret === ResultEnum.SUCCESS;
 		// 是否显示提示信息
 		if (isShowMessage) {
 			if (hasSuccess && (successMessageText || isShowSuccessMessage)) {
@@ -98,12 +96,12 @@ const transform: AxiosTransform = {
 			}
 		}
 
-		// 接口请求成功，直接返回结果
-		if (ret === ResultEnum.SUCCESS) {
-			return result;
+		if (hasSuccess) {
+			return unwrapAdminEnvelope(data);
 		}
+
 		// 接口请求错误，统一提示错误信息 这里逻辑可以根据项目进行修改
-		let errorMsg = msg;
+		let errorMsg = typeof msg === 'string' && msg.trim() ? msg : '后台接口业务请求失败';
 		switch (ret) {
 			case ResultEnum.TIMEOUT:
 				const userStore = useUserStoreWidthOut();
@@ -118,7 +116,7 @@ const transform: AxiosTransform = {
 					router.currentRoute.value?.name === LoginName
 						? '登录已失效，请重新登录'
 						: '登录状态失效，请重新登录!';
-				return Promise.reject(new Error(errorMsg));
+				throw new AdminApiError(errorMsg, ret);
 
 			case ResultEnum.PAYMENT_REQUIRED:
 				$dialog.error({
@@ -129,9 +127,12 @@ const transform: AxiosTransform = {
 				break;
 
 			default:
-				$message.error(errorMsg);
+				if (isShowMessage) {
+					$message.error(errorMsg);
+				}
 				break;
 		}
+		throw new AdminApiError(errorMsg, typeof ret === 'number' ? ret : undefined);
 	},
 
 	// 请求之前处理config
@@ -218,39 +219,45 @@ const transform: AxiosTransform = {
 		const $dialog = window['$dialog'];
 		const $message = window['$message'];
 		const { response, code, message } = error || {};
-		// TODO 此处要根据后端接口返回格式修改
 		const msg: string = response && response.data && response.data.msg ? response.data.msg : '';
 		const err: string = error.toString();
-		try {
-			if (code === 'ECONNABORTED' && message.indexOf('timeout') !== -1) {
-				$message.error('接口请求超时，请刷新页面重试!');
-				return;
-			}
-			if (err && err.includes('Network Error')) {
-				$dialog.error({
-					title: '网络异常',
-					content: '请检查您的网络连接是否正常',
-					positiveText: '确定',
-					//negativeText: '取消',
-					closable: false,
-					maskClosable: false,
-					onPositiveClick: () => {},
-					onNegativeClick: () => {},
-				});
-				return Promise.reject(error);
-			}
-		} catch (error) {
-			throw new Error(error as any);
+		if (code === 'ECONNABORTED' && typeof message === 'string' && message.includes('timeout')) {
+			$message.error('接口请求超时，请刷新页面重试!');
+			return Promise.reject(error);
 		}
+		if (err.includes('Network Error')) {
+			$dialog.error({
+				title: '网络异常',
+				content: '请检查您的网络连接是否正常',
+				positiveText: '确定',
+				closable: false,
+				maskClosable: false,
+				onPositiveClick: () => {},
+			});
+			return Promise.reject(error);
+		}
+
+		if (response?.status === 401) {
+			const userStore = useUserStoreWidthOut();
+			if (router.currentRoute.value?.name !== PageEnum.BASE_LOGIN_NAME) {
+				userStore.showTokenExpireModal(() => {
+					userStore.clearAuth();
+					void router.replace(PageEnum.BASE_LOGIN);
+				});
+			} else {
+				$message.error(msg || '手机号/邮箱或密码错误，或登录状态已失效');
+			}
+			return Promise.reject(error);
+		}
+
 		// 请求是否被取消
 		const isCancel = axios.isCancel(error);
 		if (!isCancel) {
-			checkStatus(error.response && error.response.status, msg);
+			checkStatus(response && response.status, msg);
 		} else {
 			console.warn(error, '请求被取消！');
 		}
-		//return Promise.reject(error);
-		return Promise.reject(response?.data);
+		return Promise.reject(error);
 	},
 };
 
