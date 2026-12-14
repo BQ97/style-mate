@@ -2,33 +2,44 @@
 
 namespace App\Ai\Agents;
 
-use App\Ai\Tools\ListAvailableGarments;
+use App\Ai\PromptContract;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasStructuredOutput;
-use Laravel\Ai\Contracts\HasTools;
 use Laravel\Ai\Promptable;
 
-class OutfitPlanAgent implements Agent, HasStructuredOutput, HasTools
+class OutfitPlanAgent implements Agent, HasStructuredOutput
 {
     use Promptable;
 
-    public function __construct(public int $taskId) {}
+    /**
+     * @param  array<string, array<string, mixed>>  $candidates
+     * @param  array<string, mixed>  $preferences
+     * @param  array<string, mixed>  $conditions
+     */
+    public function __construct(
+        public array $candidates = [],
+        public array $preferences = [],
+        public array $conditions = [],
+    ) {}
 
     /**
-     * 只根据当前任务的真实候选衣物生成方案。
+     * Generate a plan only from the candidate data supplied for this call.
      */
     public function instructions(): string
     {
-        return '先调用可用衣物查询工具，取得当前任务仍有效的衣物编号和属性。只能从工具返回的衣物中选择，绝不能编造编号；没有可用衣物时不要编造方案。选择最多四件不同衣物，按穿着顺序排列。遵守排除颜色和整体预算，分别说明每件衣物的搭配理由及整体方案。理由与说明均使用中文，仅返回约定的结构化结果。';
+        return PromptContract::outfitPlan($this->candidates, $this->preferences, $this->conditions);
     }
 
-    /**
-     * @return iterable<ListAvailableGarments>
-     */
-    public function tools(): iterable
+    public function requestPrompt(): string
     {
-        return [new ListAvailableGarments($this->taskId)];
+        $prompt = 'Generate an outfit plan using only the candidate keys in the agent instructions: '.implode(', ', array_keys($this->candidates));
+
+        if (mb_strlen($this->instructions()) + mb_strlen($prompt) > PromptContract::MAX_OUTFIT_PROMPT_LENGTH) {
+            throw new \LengthException('Outfit planning input exceeds the supported prompt length.');
+        }
+
+        return $prompt;
     }
 
     /**
@@ -37,12 +48,12 @@ class OutfitPlanAgent implements Agent, HasStructuredOutput, HasTools
     public function schema(JsonSchema $schema): array
     {
         return [
-            'items' => $schema->array()->items($schema->object(fn (JsonSchema $schema): array => [
-                'garment_id' => $schema->integer()->required(),
+            'items' => $schema->array()->max(4)->items($schema->object(fn (JsonSchema $schema): array => [
+                'candidate_key' => $schema->string()->max(120)->required(),
                 'position' => $schema->integer()->min(1)->max(4)->required(),
-                'reason' => $schema->string()->required(),
+                'reason' => $schema->string()->max(500)->required(),
             ]))->required(),
-            'description' => $schema->string()->required(),
+            'description' => $schema->string()->max(2000)->required(),
         ];
     }
 }

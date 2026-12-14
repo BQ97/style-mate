@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Ai\Agents\RecognitionAgent;
+use App\Ai\PromptContract;
 use App\Models\AiTask;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
@@ -66,7 +67,7 @@ class ProcessRecognitionTask implements ShouldQueue
         }
 
         $response = (new RecognitionAgent)->prompt(
-            'Identify the garment in this single image and provide editable attribute candidates.',
+            PromptContract::recognition('仅从附件获取具体衣物外观。'),
             attachments: [ImageAttachment::fromStorage($imageRef, 'public')],
             timeout: 45,
         );

@@ -7,7 +7,9 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -56,6 +58,21 @@ class PaymentOrder extends Model
     public function attempts(): HasMany
     {
         return $this->hasMany(PaymentAttempt::class);
+    }
+
+    public function latestAttempt(): HasOne
+    {
+        return $this->hasOne(PaymentAttempt::class)->latestOfMany();
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    public function createdByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'created_by_employee_id');
     }
 
     protected function casts(): array

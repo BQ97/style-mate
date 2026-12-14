@@ -65,6 +65,9 @@ class VisualTaskIssuer
         return $this->queue($actor, $storeId, 'outfit', [
             'operation' => 'mannequin_render',
             'outfit_id' => $outfit->id,
+            'subject_image_ref' => 'man/dummy.png',
+            'subject_description' => 'A mannequin in the supplied reference image.',
+            'image_mode' => 'composite',
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'fingerprint' => $fingerprint,
@@ -142,6 +145,9 @@ class VisualTaskIssuer
         return $this->queue($actor, $storeId, 'try_on', [
             'operation' => 'try_on',
             'person_image_ref' => $input['person_image_ref'],
+            'subject_image_ref' => $input['person_image_ref'],
+            'subject_description' => 'A person in the supplied reference image.',
+            'image_mode' => 'composite',
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'outfit_id' => $outfitId,

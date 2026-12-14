@@ -204,7 +204,14 @@ test('a visual task stores its generated image on the public disk', function () 
     $task = AiTask::factory()->create([
         'created_by_customer_id' => $customer->id, 'created_by_employee_id' => null,
         'task_type' => 'outfit', 'outfit_id' => $outfit->id, 'status' => 'pending',
-        'input' => ['operation' => 'mannequin_render', 'image_refs' => [$ref], 'fingerprint' => $issuer->fingerprint($outfit)],
+        'input' => [
+            'operation' => 'mannequin_render',
+            'subject_image_ref' => 'man/dummy.png',
+            'subject_description' => 'A mannequin in the supplied reference image.',
+            'image_mode' => 'composite',
+            'image_refs' => [$ref],
+            'fingerprint' => $issuer->fingerprint($outfit),
+        ],
     ]);
     $generated = base64_encode(UploadedFile::fake()->image('generated.png')->getContent());
     Image::fake([$generated]);
@@ -246,8 +253,23 @@ test('queued recognition and visual tasks can use images on a public disk', func
     foreach (['recognition', 'mannequin_render', 'try_on'] as $operation) {
         $input = match ($operation) {
             'recognition' => ['image_ref' => $garmentRef],
-            'mannequin_render' => ['operation' => $operation, 'image_refs' => [$garmentRef], 'fingerprint' => $issuer->fingerprint($outfit)],
-            'try_on' => ['operation' => $operation, 'image_refs' => [$garmentRef], 'person_image_ref' => $personRef, 'garment_ids' => [$garment->id]],
+            'mannequin_render' => [
+                'operation' => $operation,
+                'subject_image_ref' => 'man/dummy.png',
+                'subject_description' => 'A mannequin in the supplied reference image.',
+                'image_mode' => 'composite',
+                'image_refs' => [$garmentRef],
+                'fingerprint' => $issuer->fingerprint($outfit),
+            ],
+            'try_on' => [
+                'operation' => $operation,
+                'subject_image_ref' => $personRef,
+                'subject_description' => 'A person in the supplied reference image.',
+                'image_mode' => 'composite',
+                'image_refs' => [$garmentRef],
+                'person_image_ref' => $personRef,
+                'garment_ids' => [$garment->id],
+            ],
         };
         $task = AiTask::factory()->create([
             'created_by_customer_id' => $customer->id,

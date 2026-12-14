@@ -8,6 +8,7 @@ use App\Models\Outfit;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
+use App\Support\VisualGenerationInput;
 use App\Support\VisualImageGenerator;
 use App\Support\VisualTaskIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -95,11 +96,28 @@ class ProcessVisualTask implements ShouldQueue
             return null;
         }
 
-        $response = VisualImageGenerator::generate(
-            $refs,
-            $task->input['person_image_ref'] ?? null,
+        $subjectImageRef = $task->input['subject_image_ref'] ?? null;
+        $subjectDescription = $task->input['subject_description'] ?? null;
+        $imageMode = $task->input['image_mode'] ?? null;
+
+        if (
+            ! is_string($subjectImageRef) || ! $images->exists($subjectImageRef)
+            || ! is_string($subjectDescription) || trim($subjectDescription) === ''
+            || ! is_string($imageMode) || ! in_array($imageMode, ['composite', 'separate'], true)
+        ) {
+            $this->failTask($task, 'invalid_generation_input', '生成图片所需的主体描述或输入模式无效。');
+
+            return null;
+        }
+
+        $response = VisualImageGenerator::generate(new VisualGenerationInput(
+            scene: $operation === 'mannequin_render' ? 'mannequin' : 'person',
+            subjectImageRef: $subjectImageRef,
+            subjectDescription: $subjectDescription,
+            garmentRefs: $refs,
             garmentAttributes: $task->input['garment_attributes'] ?? [],
-        );
+            mode: $imageMode,
+        ));
         $extension = match ($response->firstImage()->mime()) {
             'image/jpeg' => 'jpg',
             'image/webp' => 'webp',

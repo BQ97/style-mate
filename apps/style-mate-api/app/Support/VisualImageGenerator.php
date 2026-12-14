@@ -2,7 +2,6 @@
 
 namespace App\Support;
 
-use App\Ai\Agents\VisualContextAgent;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -18,34 +17,24 @@ use RuntimeException;
 
 class VisualImageGenerator
 {
-    private const DEFAULT_PERSON_REF = 'man/dummy.png';
-
     private const MAX_INPUT_WIDTH = 1536;
 
     private const MAX_INPUT_HEIGHT = 1024;
 
-    /**
-     * @param  list<string>  $garmentRefs
-     * @param  list<array<string, mixed>>  $garmentAttributes
-     */
-    public static function generate(array $garmentRefs, ?string $personRef = null, bool $retry = false, array $garmentAttributes = []): ImageResponse
+    public static function generate(VisualGenerationInput $input): ImageResponse
     {
-        if ($garmentRefs === []) {
-            throw new InvalidArgumentException('At least one garment is required to generate an image.');
+        self::assertInputFilesExist([$input->subjectImageRef, ...$input->garmentRefs]);
+
+        $prompt = self::sharedPrompt($input->scene, $input->subjectDescription);
+        $prompt = $prompt."\n\n".self::garmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
+
+        if ($input->mode === 'separate') {
+            return self::generateFromSeparateImages($input->garmentRefs, $input->subjectImageRef, self::multipleImagePrompt(count($input->garmentRefs), $prompt));
         }
 
-        if ($garmentAttributes !== [] && count($garmentAttributes) !== count($garmentRefs)) {
-            throw new InvalidArgumentException('Garment attributes must match the reference image order.');
-        }
+        $composite = self::stitchImages([$input->subjectImageRef, ...$input->garmentRefs]);
 
-        $personRef ??= self::DEFAULT_PERSON_REF;
-        $composite = self::stitchImages([$personRef, ...$garmentRefs]);
-        $context = self::analyzeContext($composite, count($garmentRefs));
-        $prompt = self::sharedPrompt()."\n\n".self::contextPrompt($context, $garmentAttributes);
-
-        return $retry
-            ? self::generateFromSeparateImages($garmentRefs, $personRef, self::multipleImagePrompt(count($garmentRefs), $prompt))
-            : self::requestImage(self::singleImagePrompt(count($garmentRefs), $prompt), [$composite]);
+        return self::requestImage(self::singleImagePrompt(count($input->garmentRefs), $prompt), [$composite]);
     }
 
     /**
@@ -55,11 +44,15 @@ class VisualImageGenerator
      * @param  list<array<string, mixed>>  $garmentAttributes
      * @return array{composite_path: string, generated_path: string}
      */
-    public static function generateAndSaveMannequinPreview(array $garmentRefs, array $garmentAttributes = []): array
+    public static function generateAndSaveMannequinPreview(VisualGenerationInput $input): array
     {
-        $composite = self::stitchImages([self::DEFAULT_PERSON_REF, ...$garmentRefs]);
+        if ($input->scene !== 'mannequin') {
+            throw new InvalidArgumentException('A mannequin preview requires a mannequin scene.');
+        }
+
+        $composite = self::stitchImages([$input->subjectImageRef, ...$input->garmentRefs]);
         $compositePath = self::saveCompositePreview($composite, 'mannequin-input');
-        $generated = self::generate($garmentRefs, garmentAttributes: $garmentAttributes);
+        $generated = self::generate($input);
 
         return [
             'composite_path' => $compositePath,
@@ -74,11 +67,15 @@ class VisualImageGenerator
      * @param  list<array<string, mixed>>  $garmentAttributes
      * @return array{composite_path: string, generated_path: string}
      */
-    public static function generateAndSaveTryOnPreview(string $personRef, array $garmentRefs, bool $retry = false, array $garmentAttributes = []): array
+    public static function generateAndSaveTryOnPreview(VisualGenerationInput $input): array
     {
-        $composite = self::stitchImages([$personRef, ...$garmentRefs]);
+        if ($input->scene !== 'person') {
+            throw new InvalidArgumentException('A try-on preview requires a person scene.');
+        }
+
+        $composite = self::stitchImages([$input->subjectImageRef, ...$input->garmentRefs]);
         $compositePath = self::saveCompositePreview($composite, 'try-on-input');
-        $generated = self::generate($garmentRefs, $personRef, $retry, $garmentAttributes);
+        $generated = self::generate($input);
 
         return [
             'composite_path' => $compositePath,
@@ -101,7 +98,13 @@ class VisualImageGenerator
 
     private static function separateImageAttachment(string $ref): Base64Image|ImageAttachment
     {
-        $image = InterventionImage::decodeBinary(Storage::disk('public')->get($ref));
+        $contents = Storage::disk('public')->get($ref);
+
+        if (! is_string($contents) || $contents === '') {
+            throw new InvalidArgumentException('The subject or garment image is missing.');
+        }
+
+        $image = InterventionImage::decodeBinary($contents);
 
         if ($image->width() <= self::MAX_INPUT_WIDTH && $image->height() <= self::MAX_INPUT_HEIGHT) {
             return ImageAttachment::fromStorage($ref, 'public');
@@ -132,51 +135,13 @@ class VisualImageGenerator
     }
 
     /**
-     * @return array{subject: string, garments: list<array{type: string, color: string, construction: string, coverage: string}>}
-     */
-    private static function analyzeContext(Base64Image $composite, int $garmentCount): array
-    {
-        $layout = match ($garmentCount) {
-            1 => 'One garment is centered on the right.',
-            2 => 'Two garments are stacked on the right, top then bottom.',
-            default => 'The garments form a right-hand grid, read left to right and top to bottom.',
-        };
-        $response = (new VisualContextAgent)->prompt(
-            "Describe the subject and all {$garmentCount} garment references in this image. {$layout}",
-            attachments: [$composite],
-            timeout: 25,
-        )->toArray();
-
-        if (! is_string($response['subject'] ?? null)
-            || ! is_array($response['garments'] ?? null)
-            || count($response['garments']) !== $garmentCount) {
-            throw new RuntimeException('Visual context analysis did not match the garment references.');
-        }
-
-        foreach ($response['garments'] as $garment) {
-            if (! is_array($garment)) {
-                throw new RuntimeException('Visual context analysis returned an invalid garment.');
-            }
-
-            foreach (['type', 'color', 'construction', 'coverage'] as $field) {
-                if (! is_string($garment[$field] ?? null)) {
-                    throw new RuntimeException('Visual context analysis returned an invalid garment detail.');
-                }
-            }
-        }
-
-        return $response;
-    }
-
-    /**
-     * @param  array{subject: string, garments: list<array{type: string, color: string, construction: string, coverage: string}>}  $context
      * @param  list<array<string, mixed>>  $garmentAttributes
      */
-    private static function contextPrompt(array $context, array $garmentAttributes): string
+    private static function garmentPrompt(int $garmentCount, array $garmentAttributes): string
     {
-        $lines = ['Current subject and scene: '.self::promptDetail($context['subject'])];
+        $lines = [];
 
-        foreach ($context['garments'] as $index => $visual) {
+        for ($index = 0; $index < $garmentCount; $index++) {
             $attributes = $garmentAttributes[$index] ?? [];
             $confirmed = [];
 
@@ -186,19 +151,11 @@ class VisualImageGenerator
                 }
             }
 
-            $observed = [];
-
-            foreach (['type', 'color', 'construction', 'coverage'] as $field) {
-                if (trim($visual[$field]) !== '') {
-                    $observed[] = $field.': '.self::promptDetail($visual[$field]);
-                }
-            }
-
             $number = $index + 1;
-            $lines[] = "Garment reference {$number}: confirmed attributes [".implode('; ', $confirmed).']; visible details ['.implode('; ', $observed).']. Apply these details only to garment '.$number.'.';
+            $lines[] = "Garment reference {$number}: confirmed attributes [".implode('; ', $confirmed).']. Apply these details only to garment '.$number.'.';
         }
 
-        $lines[] = 'Use confirmed garment attributes as the intended identity of each item. Use the corresponding visual details to preserve its actual shape and coverage. If an attribute conflicts with a visible feature, follow the reference image for the visible feature. Preserve the described subject pose and original scene.';
+        $lines[] = 'Use confirmed garment attributes as the intended identity of each item. Use the corresponding original garment photo to preserve shape, construction, coverage, and visible details.';
 
         return implode("\n", $lines);
     }
@@ -208,9 +165,11 @@ class VisualImageGenerator
         return mb_substr(preg_replace('/\s+/u', ' ', trim($value)) ?? '', 0, 240);
     }
 
-    private static function sharedPrompt(): string
+    private static function sharedPrompt(string $scene, string $subjectDescription): string
     {
-        return <<<'PROMPT'
+        $subject = 'Scene: '.$scene.'. Subject description: '.self::promptDetail($subjectDescription);
+
+        return $subject."\n\n".<<<'PROMPT'
             Generate exactly one complete outfit image by dressing the subject in all the reference garments. Preserve the subject's identity, face or faceless mannequin head, hair if present, body shape, pose, camera view, and background. Keep a mannequin faceless when the subject is a mannequin. Replace the original clothing completely in the covered areas, including old underlayers, neckwear, and collars. Ignore people, bodies, and backgrounds in garment reference photos.
 
             Reproduce each garment's construction, silhouette, coverage, hem length, color, pattern, seams, and visible details. For a lower-body garment, carry its fabric continuously from the waist to its original hem, retaining the leg openings and slit positions if visible. Fabric below the photo crop continues out of frame. Output one continuous image of the dressed subject, without a collage or multiple views.
@@ -237,6 +196,18 @@ class VisualImageGenerator
     }
 
     /**
+     * @param  list<string|null>  $refs
+     */
+    private static function assertInputFilesExist(array $refs): void
+    {
+        foreach ($refs as $ref) {
+            if (! is_string($ref) || trim($ref) === '' || ! Storage::disk('public')->exists($ref)) {
+                throw new InvalidArgumentException('The subject or garment image is missing.');
+            }
+        }
+    }
+
+    /**
      * @param  list<string>  $imageRefs
      */
     private static function stitchImages(array $imageRefs): Base64Image
@@ -245,10 +216,15 @@ class VisualImageGenerator
             throw new InvalidArgumentException('A subject and at least one garment are required to create a composite.');
         }
 
-        $images = array_map(
-            fn (string $ref): ImageInterface => InterventionImage::decodeBinary(Storage::disk('public')->get($ref)),
-            $imageRefs,
-        );
+        $images = array_map(function (string $ref): ImageInterface {
+            $contents = Storage::disk('public')->get($ref);
+
+            if (! is_string($contents) || $contents === '') {
+                throw new InvalidArgumentException("Image reference is missing: {$ref}");
+            }
+
+            return InterventionImage::decodeBinary($contents);
+        }, $imageRefs);
         $canvasWidth = 1536;
         $canvasHeight = 1024;
         $canvas = InterventionImage::createImage($canvasWidth, $canvasHeight)->fill('ffffff');

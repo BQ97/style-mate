@@ -9,6 +9,7 @@ use App\Support\CurrentStore;
 use App\Support\OutfitPlanIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Str;
 use Laravel\Ai\Responses\AgentResponse;
 use Throwable;
 
@@ -73,16 +74,51 @@ class ProcessOutfitPlanTask implements ShouldQueue
         $preferences = $task->created_by_customer_id === null ? null : $actor->stylePreference;
         $excludedColors = $input['excluded_colors'] ?? $preferences?->avoided_colors ?? [];
         $budgetMax = $input['budget_max'] ?? $preferences?->budget_max;
-        $prompt = '请先查询当前任务的可用衣物，再依据查询结果生成穿搭方案。搭配条件：'.json_encode([
-            '场合' => $input['occasion'],
-            '风格' => $input['style'] ?? null,
-            '季节' => $input['seasons'] ?? [],
+        $candidateData = [];
+        $candidateKeyToId = [];
+
+        foreach ($candidates as $garment) {
+            $candidateKey = 'candidate_'.Str::uuid()->toString();
+            $candidateKeyToId[$candidateKey] = $garment->id;
+            $candidateData[$candidateKey] = [
+                '分类' => $garment->category,
+                '细分类' => $garment->subcategory,
+                '颜色' => $garment->color,
+                '图案' => $garment->pattern,
+                '季节' => $garment->seasons,
+                '场合' => $garment->occasions,
+                '尺码' => $garment->size,
+                '价格' => $garment->price,
+            ];
+        }
+
+        $preferences = [
+            '常见场合' => $preferences?->occasions ?? [],
+            '风格' => $preferences?->styles ?? [],
             '偏好颜色' => $input['preferred_colors'] ?? $preferences?->preferred_colors ?? [],
             '排除颜色' => $excludedColors,
+            '季节' => $input['seasons'] ?? $preferences?->seasons ?? [],
             '预算上限' => $budgetMax,
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            '尺码偏好' => $preferences?->size_preferences ?? [],
+        ];
+        $conditions = [
+            '场合' => $input['occasion'],
+            '指定风格' => $input['style'] ?? null,
+            '指定季节' => $input['seasons'] ?? [],
+        ];
 
-        $response = (new OutfitPlanAgent($task->id))->prompt($prompt, timeout: 45);
+        try {
+            $agent = new OutfitPlanAgent($candidateData, $preferences, $conditions);
+            $response = $agent->prompt($agent->requestPrompt(), timeout: 45);
+        } catch (\LengthException) {
+            $task->update([
+                'status' => 'failed',
+                'error_code' => 'candidate_set_too_large',
+                'error_message' => '可选衣物数量过多，无法在当前 AI 输入限制内生成方案。',
+            ]);
+
+            return null;
+        }
         $output = $response->toArray();
         $items = $output['items'] ?? null;
 
@@ -98,18 +134,27 @@ class ProcessOutfitPlanTask implements ShouldQueue
         $totalPrice = 0;
 
         foreach ($items as $item) {
-            if (! is_array($item) || ! is_int($item['garment_id'] ?? null) || ! in_array($item['garment_id'], $authorizedIds, true)
-                || ! is_int($item['position'] ?? null) || $item['position'] < 1 || $item['position'] > 4
-                || ! is_string($item['reason'] ?? null) || trim($item['reason']) === '' || mb_strlen($item['reason']) > 500
-                || in_array($item['garment_id'], $selectedIds, true) || in_array($item['position'], $positions, true)) {
+            if (! is_array($item) || array_key_exists('garment_id', $item)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果无法使用，请重试。']);
 
                 return $response;
             }
 
-            $selectedIds[] = $item['garment_id'];
+            $candidateKey = $item['candidate_key'] ?? null;
+            $garmentId = is_string($candidateKey) ? ($candidateKeyToId[$candidateKey] ?? null) : null;
+
+            if (! is_int($garmentId) || ! in_array($garmentId, $authorizedIds, true)
+                || ! is_int($item['position'] ?? null) || $item['position'] < 1 || $item['position'] > 4
+                || ! is_string($item['reason'] ?? null) || trim($item['reason']) === '' || mb_strlen($item['reason']) > 500
+                || in_array($garmentId, $selectedIds, true) || in_array($item['position'], $positions, true)) {
+                $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果无法使用，请重试。']);
+
+                return $response;
+            }
+
+            $selectedIds[] = $garmentId;
             $positions[] = $item['position'];
-            $garment = $candidates->firstWhere('id', $item['garment_id']);
+            $garment = $candidates->firstWhere('id', $garmentId);
 
             if (in_array($garment->color, $excludedColors, true)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果包含已排除颜色。']);
@@ -139,6 +184,13 @@ class ProcessOutfitPlanTask implements ShouldQueue
         }
 
         usort($items, fn (array $left, array $right): int => $left['position'] <=> $right['position']);
+        $items = array_map(function (array $item) use ($candidateKeyToId): array {
+            $garmentId = $candidateKeyToId[$item['candidate_key']];
+            unset($item['candidate_key']);
+            $item['garment_id'] = $garmentId;
+
+            return $item;
+        }, $items);
         $task->update(['status' => 'succeeded', 'result' => [
             'items' => $items,
             'description' => trim($output['description']),

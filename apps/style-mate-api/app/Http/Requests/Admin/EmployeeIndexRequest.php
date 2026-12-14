@@ -14,7 +14,7 @@ class EmployeeIndexRequest extends PaginatedRequest
     public function rules(): array
     {
         return array_merge(parent::rules(), [
-            'keyword' => ['sometimes', 'string', 'max:100'],
+            'keyword' => ['sometimes', 'nullable', 'string', 'max:100'],
             'status' => ['sometimes', 'in:active,disabled'],
             'role' => ['sometimes', 'in:store_manager,employee'],
             'store_id' => ['sometimes', 'integer', 'min:1'],

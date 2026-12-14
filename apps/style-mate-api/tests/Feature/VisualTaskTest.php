@@ -1,7 +1,6 @@
 <?php
 
 use App\Ai\Agents\RecognitionAgent;
-use App\Ai\Agents\VisualContextAgent;
 use App\Jobs\ProcessRecognitionTask;
 use App\Jobs\ProcessVisualTask;
 use App\Models\AiTask;
@@ -27,19 +26,6 @@ use Laravel\Ai\Image;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 uses(LazilyRefreshDatabase::class);
-
-function fakeVisualContext(int $garmentCount): void
-{
-    VisualContextAgent::fake([[
-        'subject' => 'One person standing in the original scene',
-        'garments' => array_fill(0, $garmentCount, [
-            'type' => 'garment',
-            'color' => 'visible color',
-            'construction' => 'visible seams',
-            'coverage' => 'original hem',
-        ]),
-    ]]);
-}
 
 test('uploaded relative paths work through wardrobe recognition and try-on without image registration', function (string $role) {
     Storage::fake('public');
@@ -87,7 +73,6 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->first()->path === $garmentRef
         && $prompt->attachments->first()->disk === 'public');
 
-    fakeVisualContext(1);
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
     $tryOn = $this->actingAs($actor, 'sanctum')
         ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId], 'person_image_ref' => $personRef])
@@ -130,6 +115,12 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()
         ->assertJsonPath('data.status', 'pending');
+    expect(AiTask::findOrFail($created->json('data.task_id'))->input)
+        ->toMatchArray([
+            'subject_image_ref' => 'man/dummy.png',
+            'subject_description' => 'A mannequin in the supplied reference image.',
+            'image_mode' => 'composite',
+        ]);
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()->assertJsonPath('data.task_id', $created->json('data.task_id'));
@@ -150,7 +141,6 @@ test('a mannequin task uses the default image provider and model', function () {
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
-    fakeVisualContext(1);
     Image::fake([base64_encode(UploadedFile::fake()->image('generated.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')
@@ -163,7 +153,8 @@ test('a mannequin task uses the default image provider and model', function () {
         ->assertJsonPath('data.status', 'succeeded');
 
     Image::assertGenerated(fn ($prompt): bool => $prompt->provider->name() === 'custome-image'
-        && $prompt->model === 'test-image-model');
+        && $prompt->model === 'test-image-model'
+        && $prompt->contains('Subject description: A mannequin in the supplied reference image.'));
 });
 
 test('a draft outfit cannot queue a mannequin render', function () {
@@ -234,7 +225,6 @@ test('a configured mannequin task stores its result when the outfit has not chan
         'image_ref' => $imageRef, 'category' => 'tops', 'color' => 'white',
     ]]);
     $generatedImage = UploadedFile::fake()->image('generated.png')->getContent();
-    fakeVisualContext(1);
     Image::fake([base64_encode($generatedImage)]);
 
     $created = $this->actingAs($customer, 'sanctum')
@@ -388,7 +378,6 @@ test('a configured try-on task deletes its result but retains the shared uploade
         'customer_id' => $customer->id, 'image_ref' => $garmentRef,
         'category' => 'tops', 'subcategory' => 'hoodie', 'color' => 'white',
     ]);
-    fakeVisualContext(1);
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
@@ -408,8 +397,6 @@ test('a configured try-on task deletes its result but retains the shared uploade
         && $prompt->model === 'test-image-model'
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
-    VisualContextAgent::assertPromptedTimes(1);
-
     $this->actingAs($customer, 'sanctum')->deleteJson("/api/customer/try-on/tasks/{$taskId}")
         ->assertOk()->assertJsonPath('data.deleted', true);
     Storage::disk($disk)->assertMissing($resultRef);
@@ -433,7 +420,6 @@ test('a try-on from an outfit uses its saved garment images in outfit order', fu
         'outfit_id' => $outfit->id, 'position' => 0,
         'item_snapshot' => ['image_ref' => $bottomRef, 'subcategory' => 'flared_jeans', 'color' => 'black'],
     ]);
-    fakeVisualContext(2);
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [

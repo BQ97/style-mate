@@ -153,7 +153,7 @@ class OutfitPlanIssuer
             });
         }
 
-        return $query->orderBy('id')->limit(20)->get()
+        return $query->orderBy('id')->get()
             ->filter(fn (Garment $garment): bool => $garment->taxonomy_version_id === null
                 || $this->taxonomy->acceptsGarmentAttributes($garment->toArray(), $garment->taxonomy_version_id))
             ->values();

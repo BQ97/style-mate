@@ -16,7 +16,7 @@ class RecognitionAgent implements Agent, HasStructuredOutput
      */
     public function instructions(): string
     {
-        return 'Identify the single garment in the attached image. Return category as tops, bottoms, outerwear, dresses, shoes, accessories, or other. Return seasons as spring, summer, autumn, winter. Use null for uncertain text attributes and an empty array for uncertain lists. Never infer brand, size, or price. Confidence scores are numbers between 0 and 1.';
+        return 'Identify observable candidates for the single garment in the attached image only. Return category as tops, bottoms, outerwear, dresses, shoes, accessories, or other. Return seasons as spring, summer, autumn, winter. Use null for uncertain text attributes and an empty array for uncertain lists. Never infer brand, size, price, or person details. Confidence scores are numbers between 0 and 1.';
     }
 
     /**
@@ -26,13 +26,13 @@ class RecognitionAgent implements Agent, HasStructuredOutput
     {
         return [
             'attributes' => $schema->object(fn (JsonSchema $schema): array => [
-                'category' => $schema->string()->nullable()->required(),
-                'subcategory' => $schema->string()->nullable()->required(),
-                'color' => $schema->string()->nullable()->required(),
-                'secondary_color' => $schema->string()->nullable()->required(),
-                'pattern' => $schema->string()->nullable()->required(),
-                'seasons' => $schema->array()->items($schema->string())->required(),
-                'occasions' => $schema->array()->items($schema->string())->required(),
+                'category' => $schema->string()->max(80)->nullable()->required(),
+                'subcategory' => $schema->string()->max(120)->nullable()->required(),
+                'color' => $schema->string()->max(80)->nullable()->required(),
+                'secondary_color' => $schema->string()->max(80)->nullable()->required(),
+                'pattern' => $schema->string()->max(80)->nullable()->required(),
+                'seasons' => $schema->array()->max(4)->items($schema->string()->max(20))->required(),
+                'occasions' => $schema->array()->max(12)->items($schema->string()->max(40))->required(),
             ])->required(),
             'confidence' => $schema->object(fn (JsonSchema $schema): array => [
                 'category' => $schema->number()->min(0)->max(1)->required(),
