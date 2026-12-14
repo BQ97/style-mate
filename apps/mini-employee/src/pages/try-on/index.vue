@@ -4,7 +4,13 @@ import type { TryOnTask } from '@/api/try-on'
 import { fetchPrivateImage, retrySubjectPhoto, uploadSubjectPhoto } from '@/api/images'
 import { getOutfit, listOutfits, listStoreGarments } from '@/api/outfit'
 import { createTryOnTask, deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
-import { getOutfitSessionSnapshot, isSameOutfitSession } from '@/pages/outfit/session'
+import {
+  createTryOnTaskRecoveryRecord,
+  getOutfitSessionSnapshot,
+  getTryOnTaskStorageKey,
+  isSameOutfitSession,
+  parseTryOnTaskRecoveryRecord,
+} from '@/pages/outfit/session'
 import { requireBusinessAccess } from '@/router/access'
 
 definePage({ style: { navigationBarTitleText: '本人照片试穿' } })
@@ -19,6 +25,7 @@ const personPhoto = ref('')
 const subjectId = ref<number | null>(null)
 const subjectTaskId = ref<number | null>(null)
 const subjectStatus = ref<'pending' | 'processing' | 'succeeded' | 'failed' | null>(null)
+const subjectUsed = ref(false)
 const subjectError = ref('')
 const subjectUploading = ref(false)
 const subjectRetrying = ref(false)
@@ -80,6 +87,7 @@ function clearState() {
   subjectId.value = null
   subjectTaskId.value = null
   subjectStatus.value = null
+  subjectUsed.value = false
   subjectError.value = ''
   subjectUploading.value = false
   subjectRetrying.value = false
@@ -252,6 +260,7 @@ function choosePersonPhoto() {
         subjectId.value = null
         subjectTaskId.value = null
         subjectStatus.value = null
+        subjectUsed.value = false
         subjectError.value = ''
         submitError.value = ''
       }
@@ -278,6 +287,7 @@ async function retrySubjectAnalysis() {
       return
     subjectTaskId.value = result.subject_analysis_task_id
     subjectStatus.value = result.status
+    subjectUsed.value = result.status !== 'succeeded'
     if (result.status !== 'succeeded')
       subjectError.value = result.error_message || '人物主体分析仍未完成，请稍后重试。'
   }
@@ -308,22 +318,28 @@ async function submitTryOn() {
   submitting.value = true
   submitError.value = ''
   try {
-    subjectUploading.value = true
-    subjectError.value = ''
-    const uploaded = await uploadSubjectPhoto(photo)
-    subjectUploading.value = false
-    if (!current(scope, epoch))
-      return
-    subjectId.value = uploaded.subject_id
-    subjectTaskId.value = uploaded.subject_analysis_task_id
-    subjectStatus.value = uploaded.status
-    if (uploaded.status !== 'succeeded') {
-      subjectError.value = uploaded.error_message || '人物主体分析失败，请重试。'
-      return
+    let activeSubjectId = subjectId.value
+    if (!activeSubjectId || subjectStatus.value !== 'succeeded' || subjectUsed.value) {
+      subjectUploading.value = true
+      subjectError.value = ''
+      const uploaded = await uploadSubjectPhoto(photo)
+      subjectUploading.value = false
+      if (!current(scope, epoch))
+        return
+      subjectId.value = uploaded.subject_id
+      subjectTaskId.value = uploaded.subject_analysis_task_id
+      subjectStatus.value = uploaded.status
+      subjectUsed.value = false
+      if (uploaded.status !== 'succeeded') {
+        subjectError.value = uploaded.error_message || '人物主体分析失败，请重试。'
+        return
+      }
+      activeSubjectId = uploaded.subject_id
     }
+    subjectUsed.value = true
     const id = outfit
-      ? await createTryOnTask({ subject_id: uploaded.subject_id, outfit_id: outfit.id })
-      : await createTryOnTask({ subject_id: uploaded.subject_id, garment_ids: garmentIds })
+      ? await createTryOnTask({ subject_id: activeSubjectId, outfit_id: outfit.id })
+      : await createTryOnTask({ subject_id: activeSubjectId, garment_ids: garmentIds })
     if (!current(scope, epoch))
       return
     personPhoto.value = ''
@@ -426,6 +442,7 @@ function openTask(id: number) {
   const scope = getOutfitSessionSnapshot()
   if (!scope || !active)
     return
+  uni.setStorageSync(getTryOnTaskStorageKey(scope), createTryOnTaskRecoveryRecord(scope, id))
   stopPolling()
   resultRequest++
   resultImage.value = ''
@@ -457,6 +474,10 @@ function confirmDelete(id: number) {
         await deleteTryOnTask(id)
         if (!current(scope, epoch))
           return
+        const recoveryKey = getTryOnTaskStorageKey(scope)
+        const recoveryTaskId = parseTryOnTaskRecoveryRecord(uni.getStorageSync(recoveryKey), scope)
+        if (recoveryTaskId === id)
+          uni.removeStorageSync(recoveryKey)
         if (requestedTaskId === id) {
           stopPolling()
           requestedTaskId = null
@@ -489,6 +510,16 @@ onShow(() => {
   active = true
   void loadSelection()
   void loadHistory()
+  if (!requestedTaskId) {
+    const scope = getOutfitSessionSnapshot()
+    if (scope) {
+      const key = getTryOnTaskStorageKey(scope)
+      const value: unknown = uni.getStorageSync(key)
+      requestedTaskId = parseTryOnTaskRecoveryRecord(value, scope)
+      if (value !== undefined && value !== null && requestedTaskId === null)
+        uni.removeStorageSync(key)
+    }
+  }
   if (requestedTaskId)
     openTask(requestedTaskId)
 })

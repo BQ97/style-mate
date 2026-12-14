@@ -22,13 +22,17 @@ vi.mock('@/api/outfit', () => mocks)
 vi.mock('@/api/try-on', () => mocks)
 vi.mock('@/api/images', () => mocks)
 vi.mock('@/router/access', () => mocks)
-vi.mock('@/pages/outfit/session', () => ({
-  getOutfitSessionSnapshot: () => mocks.scope?.value,
-  isSameOutfitSession: (scope: { employeeId: number, storeId: number, accessToken: string }) =>
-    scope.employeeId === mocks.scope?.value?.employeeId
-    && scope.storeId === mocks.scope?.value?.storeId
-    && scope.accessToken === mocks.scope?.value?.accessToken,
-}))
+vi.mock('@/pages/outfit/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/pages/outfit/session')>()
+  return {
+    ...actual,
+    getOutfitSessionSnapshot: () => mocks.scope?.value,
+    isSameOutfitSession: (scope: { employeeId: number, storeId: number, accessToken: string }) =>
+      scope.employeeId === mocks.scope?.value?.employeeId
+      && scope.storeId === mocks.scope?.value?.storeId
+      && scope.accessToken === mocks.scope?.value?.accessToken,
+  }
+})
 
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
@@ -59,6 +63,7 @@ beforeEach(() => {
   mocks.listOutfits.mockResolvedValue(page)
   mocks.listStoreGarments.mockResolvedValue(page)
   mocks.listTryOnTasks.mockResolvedValue(page)
+  vi.mocked(uni.getStorageSync).mockReturnValue(null)
 })
 
 afterEach(() => vi.useRealTimers())
@@ -97,6 +102,91 @@ describe('try-on creation and history', () => {
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledWith('/tmp/person.png')
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
     expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
+    wrapper.unmount()
+  })
+
+  it('reuses the photo subject after a successful subject-analysis retry', async () => {
+    mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
+    mocks.getOutfit.mockResolvedValue({
+      outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
+      items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
+    })
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'failed',
+      error_code: 'analysis_failed',
+      error_message: '主体分析失败',
+    })
+    mocks.retrySubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 23,
+      status: 'succeeded',
+      error_code: null,
+      error_message: null,
+    })
+    mocks.createTryOnTask.mockResolvedValue(8)
+    mocks.getTryOnTask.mockResolvedValue(pending)
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await nextTick()
+    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
+    await flushPromises()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+
+    await wrapper.findAll('button').find(item => item.text().includes('重试主体分析'))!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(1)
+    expect(mocks.retrySubjectPhoto).toHaveBeenCalledWith(21)
+    expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
+    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
+    wrapper.unmount()
+  })
+
+  it('uploads a new subject when retrying a try-on request after submission', async () => {
+    mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
+    mocks.getOutfit.mockResolvedValue({
+      outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
+      items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
+    })
+    const successfulUpload = {
+      image_url: 'uploads/person.png',
+      subject_analysis_task_id: 22,
+      status: 'succeeded',
+      error_code: null,
+      error_message: null,
+    }
+    mocks.uploadSubjectPhoto
+      .mockResolvedValueOnce({ ...successfulUpload, subject_id: 21 })
+      .mockResolvedValueOnce({ ...successfulUpload, subject_id: 23 })
+    mocks.createTryOnTask.mockRejectedValueOnce(new Error('网络中断')).mockResolvedValueOnce(9)
+    mocks.getTryOnTask.mockResolvedValue({ ...pending, task_id: 9 })
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await nextTick()
+    const submit = () => wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
+
+    await submit()
+    await flushPromises()
+    await submit()
+    await flushPromises()
+
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(2)
+    expect(mocks.createTryOnTask).toHaveBeenNthCalledWith(1, { subject_id: 21, outfit_id: 4 })
+    expect(mocks.createTryOnTask).toHaveBeenNthCalledWith(2, { subject_id: 23, outfit_id: 4 })
     wrapper.unmount()
   })
 
@@ -168,6 +258,28 @@ describe('try-on creation and history', () => {
     await vi.advanceTimersByTimeAsync(4000)
     expect(mocks.getTryOnTask).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('任务 #8')
+    wrapper.unmount()
+  })
+
+  it('restores the last selected task after the page is recreated', async () => {
+    vi.mocked(uni.getStorageSync).mockReturnValue({
+      version: 1,
+      employeeId: 1,
+      storeId: 2,
+      taskId: 8,
+    })
+    mocks.getTryOnTask.mockResolvedValue(pending)
+    const wrapper = openPage()
+    await flushPromises()
+
+    expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
+    expect(wrapper.text()).toContain('任务 #8：排队中')
+    expect(uni.setStorageSync).toHaveBeenCalledWith('outfit:v2:try-on-task:1:2', {
+      version: 1,
+      employeeId: 1,
+      storeId: 2,
+      taskId: 8,
+    })
     wrapper.unmount()
   })
 

@@ -34,6 +34,8 @@ const current = ref<TryOnTask | null>(null)
 const resultImageFailed = ref(false)
 const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
 const busy = ref(false)
+const createUncertain = ref(false)
+const uncertainHistoryChecked = ref(false)
 const error = ref('')
 const choiceError = ref('')
 const historyError = ref('')
@@ -43,6 +45,9 @@ let detailRevision = 0
 let selectionRevision = 0
 let historyRevision = 0
 let usageRevision = 0
+let taskTimer: ReturnType<typeof setTimeout> | undefined
+let visible = false
+let photoRevision = 0
 
 function message(e: unknown, fallback: string) {
   return e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' ? e.message : fallback
@@ -59,9 +64,16 @@ function clearChoices() {
   choiceLoading.value = false
   choiceError.value = ''
 }
+function stopTaskPolling() {
+  if (taskTimer)
+    clearTimeout(taskTimer)
+  taskTimer = undefined
+  detailRevision++
+}
 function reset() {
   revision++
-  detailRevision++
+  photoRevision++
+  stopTaskPolling()
   selectionRevision++
   historyRevision++
   usageRevision++
@@ -80,6 +92,8 @@ function reset() {
   resultImageFailed.value = false
   usage.value = null
   busy.value = false
+  createUncertain.value = false
+  uncertainHistoryChecked.value = false
   error.value = ''
   historyError.value = ''
   mode.value = 'outfit'
@@ -103,16 +117,21 @@ async function loadDefaultSubject() {
   }
 }
 function choosePersonPhoto() {
-  if (!token.ensureValidSession())
+  if (busy.value || personPhoto.status === 'choosing' || personPhoto.status === 'uploading' || !token.ensureValidSession())
     return
+  const start = session()
+  const rev = revision
+  const photoRequest = ++photoRevision
   personPhoto.status = 'choosing'
   personPhoto.error = ''
   uni.chooseMedia({
     count: 1,
     mediaType: ['image'],
     success(result) {
+      if (!active(start, rev) || photoRequest !== photoRevision)
+        return
       const file = result.tempFiles[0]
-      if (!file?.tempFilePath || file.size <= 0 || file.size > 10 * 1024 * 1024) {
+      if (!file?.tempFilePath || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 10 * 1024 * 1024) {
         personPhoto.status = 'failed'
         personPhoto.error = '请选择不超过 10 MB 的本人照片'
         return
@@ -121,15 +140,27 @@ function choosePersonPhoto() {
       personPhoto.status = 'empty'
       subject.value = null
     },
+    fail() {
+      if (active(start, rev) && photoRequest === photoRevision) {
+        personPhoto.status = 'failed'
+        personPhoto.error = '未能选择本人照片，请重试'
+      }
+    },
   })
 }
 async function uploadPersonPhoto() {
-  if (!personPhoto.localPath || personPhoto.status === 'uploading')
+  if (!personPhoto.localPath || personPhoto.status === 'uploading' || !token.ensureValidSession())
     return
+  const start = session()
+  const rev = revision
+  const filePath = personPhoto.localPath
+  const photoRequest = photoRevision
   personPhoto.status = 'uploading'
   personPhoto.error = ''
   try {
-    const result = await uploadCustomerSubject(personPhoto.localPath)
+    const result = await uploadCustomerSubject(filePath)
+    if (!active(start, rev) || photoRequest !== photoRevision || personPhoto.localPath !== filePath)
+      return
     subject.value = result
     personPhoto.status = result.status === 'succeeded' ? 'succeeded' : 'failed'
     personPhoto.error = result.status === 'failed'
@@ -137,23 +168,32 @@ async function uploadPersonPhoto() {
       : ''
   }
   catch (e) {
-    personPhoto.status = 'failed'
-    personPhoto.error = message(e, '本人照片上传或主体分析失败')
+    if (active(start, rev) && photoRequest === photoRevision && personPhoto.localPath === filePath) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '本人照片上传或主体分析失败')
+    }
   }
 }
 async function retryPersonSubject() {
-  if (!subject.value)
+  if (!subject.value || !token.ensureValidSession())
     return
+  const start = session()
+  const rev = revision
+  const subjectId = subject.value.subject_id
   personPhoto.status = 'uploading'
   try {
-    const result = await retryCustomerSubject(subject.value.subject_id)
+    const result = await retryCustomerSubject(subjectId)
+    if (!active(start, rev) || subject.value?.subject_id !== subjectId)
+      return
     subject.value = result
     personPhoto.status = result.status === 'succeeded' ? 'succeeded' : 'failed'
     personPhoto.error = result.status === 'failed' ? (result.error_message || '主体分析失败') : ''
   }
   catch (e) {
-    personPhoto.status = 'failed'
-    personPhoto.error = message(e, '主体分析重试失败')
+    if (active(start, rev) && subject.value?.subject_id === subjectId) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '主体分析重试失败')
+    }
   }
 }
 
@@ -214,6 +254,8 @@ async function loadChoices() {
   }
 }
 function switchMode(value: typeof mode.value) {
+  if (busy.value)
+    return
   const changingType = (mode.value === 'outfit') !== (value === 'outfit')
   mode.value = value
   if (changingType) {
@@ -225,7 +267,7 @@ function switchMode(value: typeof mode.value) {
   void loadChoices()
 }
 async function selectOutfit(id: number) {
-  if (!token.ensureValidSession())
+  if (busy.value || !token.ensureValidSession())
     return
   const start = session()
   const rev = revision
@@ -248,6 +290,8 @@ async function selectOutfit(id: number) {
   }
 }
 function togglePiece(item: Piece) {
+  if (busy.value)
+    return
   const index = selectedPieces.value.findIndex(piece => piece.id === item.id)
   if (index >= 0) {
     selectedPieces.value.splice(index, 1)
@@ -289,60 +333,99 @@ async function loadHistory() {
       historyLoading.value = false
   }
 }
-function refreshHistory() {
+async function refreshHistory() {
   historyRevision++
   history.value = []
   historyPage.value = 0
   historyLast.value = 1
   historyLoading.value = false
-  void loadHistory()
+  await loadHistory()
+  if (createUncertain.value)
+    uncertainHistoryChecked.value = !historyError.value
 }
 async function openTask(id: number) {
   if (!token.ensureValidSession())
     return
+  stopTaskPolling()
   const start = session()
   const rev = revision
-  const request = ++detailRevision
+  const request = detailRevision
   current.value = null
+  bindingPrompt.value = false
   resultImageFailed.value = false
   error.value = ''
+  await loadTask(id, start, rev, request)
+}
+async function loadTask(id: number, start: string, rev: number, request: number) {
   try {
     const result = await getTryOnTask(id)
-    if (active(start, rev) && request === detailRevision) {
-      current.value = result
-      if (result.status === 'succeeded' && result.binding_status === 'replacement_pending')
-        bindingPrompt.value = true
-      if (result.status === 'succeeded' && result.binding_status === 'bound' && result.subject_id)
-        defaultSubject.value = { subject_id: result.subject_id, status: 'succeeded', image_url: subject.value?.subject_id === result.subject_id ? subject.value.image_url : defaultSubject.value?.image_url ?? null }
+    if (!visible || !active(start, rev) || request !== detailRevision)
+      return
+    current.value = result
+    history.value = history.value.map(item => item.task_id === result.task_id ? result : item)
+    if (result.status === 'succeeded' && result.binding_status === 'replacement_pending')
+      bindingPrompt.value = true
+    if (result.status === 'succeeded' && result.binding_status === 'bound' && result.subject_id) {
+      if (subject.value?.subject_id === result.subject_id) {
+        defaultSubject.value = { subject_id: result.subject_id, status: 'succeeded', image_url: subject.value.image_url }
+      }
+      else {
+        void loadDefaultSubject()
+      }
+    }
+    if (result.status === 'pending' || result.status === 'processing') {
+      taskTimer = setTimeout(() => {
+        taskTimer = undefined
+        void loadTask(id, start, rev, request)
+      }, 3000)
     }
   }
   catch (e) {
-    if (active(start, rev) && request === detailRevision)
+    if (visible && active(start, rev) && request === detailRevision)
       error.value = message(e, '任务加载失败')
   }
 }
 async function submit() {
-  if (busy.value || !token.ensureValidSession())
+  if (busy.value || createUncertain.value || !token.ensureValidSession())
     return
   const start = session()
   const rev = revision
   error.value = ''
-  const subjectId = subject.value?.status === 'succeeded'
-    ? subject.value.subject_id
+  const hasNewPhoto = !!personPhoto.localPath
+  const subjectId = hasNewPhoto
+    ? (subject.value?.status === 'succeeded' ? subject.value.subject_id : null)
     : defaultSubject.value?.subject_id
   if (!subjectId) {
     error.value = '请先上传并完成本人照片主体分析，或使用已绑定的默认主体'
     return
   }
+  if (mode.value === 'outfit' && !selectedOutfit.value) {
+    error.value = '请先选择一个已保存方案'
+    return
+  }
+  if (mode.value !== 'outfit' && (selectedPieces.value.length < 1 || selectedPieces.value.length > 4)) {
+    error.value = '请选择 1–4 件衣物'
+    return
+  }
   const previousDefaultId = defaultSubject.value?.subject_id ?? null
   const input: TryOnInput = mode.value === 'outfit'
-    ? { subject_id: subjectId, outfit_id: selectedOutfit.value?.outfit.id || 0 }
+    ? { subject_id: subjectId, outfit_id: selectedOutfit.value.outfit.id }
     : { subject_id: subjectId, garment_ids: selectedPieces.value.map(piece => piece.id) }
   busy.value = true
   try {
     const id = await createTryOnTask(input)
     if (!active(start, rev))
       return
+    current.value = {
+      task_id: id,
+      status: 'pending',
+      subject_id: subjectId,
+      binding_status: 'none',
+      outfit_id: input.outfit_id ?? null,
+      result: null,
+      error_code: null,
+      error_message: null,
+    }
     await openTask(id)
     if (active(start, rev)) {
       if (current.value?.status === 'succeeded') {
@@ -360,6 +443,15 @@ async function submit() {
   catch (e) {
     if (active(start, rev)) {
       error.value = message(e, '提交失败，请重试')
+      const code = e && typeof e === 'object' && 'statusCode' in e && typeof e.statusCode === 'number'
+        ? e.statusCode
+        : e && typeof e === 'object' && 'code' in e && typeof e.code === 'number' ? e.code : 0
+      if (![401, 403, 422, 429].includes(code)) {
+        createUncertain.value = true
+        uncertainHistoryChecked.value = false
+        error.value += ' 请求可能已创建任务；请先检查下方历史，确认没有新任务后再显式重试。'
+        void refreshHistory()
+      }
       void loadUsage()
     }
   }
@@ -369,6 +461,9 @@ async function submit() {
   }
 }
 function clearPersonPhoto() {
+  if (busy.value)
+    return
+  photoRevision++
   personPhoto.localPath = ''
   personPhoto.status = 'empty'
   personPhoto.error = ''
@@ -376,30 +471,70 @@ function clearPersonPhoto() {
   subject.value = null
 }
 async function confirmReplaceDefault() {
-  if (!subject.value)
+  if (busy.value || !token.ensureValidSession())
     return
+  const task = current.value
+  if (task?.status !== 'succeeded' || task.binding_status !== 'replacement_pending' || !task.subject_id)
+    return
+  const start = session()
+  const rev = revision
+  const subjectId = task.subject_id
+  const taskId = task.task_id
+  const expectedDefaultSubjectId = defaultSubject.value?.subject_id ?? null
+  busy.value = true
   try {
-    defaultSubject.value = await setDefaultCustomerSubject(
-      subject.value.subject_id,
-      defaultSubject.value?.subject_id ?? null,
-    )
-    bindingPrompt.value = false
+    const result = await setDefaultCustomerSubject(subjectId, expectedDefaultSubjectId)
+    if (active(start, rev) && current.value?.task_id === taskId) {
+      defaultSubject.value = result
+      current.value.binding_status = 'bound'
+      bindingPrompt.value = false
+    }
   }
   catch (e) {
-    error.value = message(e, '更换默认主体失败')
+    if (active(start, rev))
+      error.value = message(e, '更换默认主体失败')
+  }
+  finally {
+    if (active(start, rev))
+      busy.value = false
   }
 }
 async function declineReplaceDefault() {
-  if (!current.value)
+  if (busy.value || !current.value || !token.ensureValidSession())
     return
+  const start = session()
+  const rev = revision
+  const taskId = current.value.task_id
+  busy.value = true
   try {
-    await dismissTryOnBinding(current.value.task_id)
-    current.value.binding_status = 'dismissed'
-    bindingPrompt.value = false
+    await dismissTryOnBinding(taskId)
+    if (active(start, rev) && current.value?.task_id === taskId) {
+      current.value.binding_status = 'dismissed'
+      bindingPrompt.value = false
+    }
   }
   catch (e) {
-    error.value = message(e, '暂不更换失败，请重试')
+    if (active(start, rev))
+      error.value = message(e, '暂不更换失败，请重试')
   }
+  finally {
+    if (active(start, rev))
+      busy.value = false
+  }
+}
+function retryUncertainCreate() {
+  if (!uncertainHistoryChecked.value)
+    return
+  const start = session()
+  const rev = revision
+  uni.showModal({
+    title: '确认重新提交',
+    content: '请先刷新并检查试穿历史。若之前的请求已创建任务，再次提交会产生重复任务。',
+    success: (result) => {
+      if (result.confirm && active(start, rev))
+        createUncertain.value = uncertainHistoryChecked.value = false
+    },
+  })
 }
 function confirmDelete(task: TryOnTask) {
   const start = session()
@@ -415,6 +550,10 @@ function confirmDelete(task: TryOnTask) {
         await deleteTryOnTask(task.task_id)
         if (!active(start, rev))
           return
+        if (current.value?.task_id === task.task_id) {
+          stopTaskPolling()
+          bindingPrompt.value = false
+        }
         detailRevision++
         if (current.value?.task_id === task.task_id)
           current.value = null
@@ -449,7 +588,6 @@ function statusText(status: TryOnTask['status']) {
 }
 onLoad((query) => {
   void loadChoices()
-  void loadDefaultSubject()
   if (query?.outfit_id !== undefined) {
     const id = routeId(query.outfit_id)
     if (id)
@@ -458,11 +596,29 @@ onLoad((query) => {
       choiceError.value = '方案编号无效'
   }
 })
-onShow(() => {
+onShow(async () => {
+  visible = true
   void loadUsage()
   void loadDefaultSubject()
-  if (!historyPage.value)
-    void loadHistory()
+  if (current.value && (current.value.status === 'pending' || current.value.status === 'processing')) {
+    stopTaskPolling()
+    const start = session()
+    const rev = revision
+    const request = detailRevision
+    void loadTask(current.value.task_id, start, rev, request)
+  }
+  else {
+    if (!historyPage.value)
+      await loadHistory()
+    else
+      await refreshHistory()
+    if (!current.value && history.value[0])
+      void openTask(history.value[0].task_id)
+  }
+})
+onHide(() => {
+  visible = false
+  stopTaskPolling()
 })
 </script>
 
@@ -483,13 +639,13 @@ onShow(() => {
     <view class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block font-semibold">选择方案或衣物（互斥）</text>
       <view class="mt-2 flex flex-wrap gap-2">
-        <button size="mini" @click="switchMode('outfit')">
+        <button size="mini" :disabled="busy" @click="switchMode('outfit')">
           {{ mode === 'outfit' ? '✓ ' : '' }}已存方案
         </button>
-        <button size="mini" @click="switchMode('personal')">
+        <button size="mini" :disabled="busy" @click="switchMode('personal')">
           {{ mode === 'personal' ? '✓ ' : '' }}个人衣橱
         </button>
-        <button size="mini" @click="switchMode('product')">
+        <button size="mini" :disabled="busy" @click="switchMode('product')">
           {{ mode === 'product' ? '✓ ' : '' }}获准门店商品
         </button>
       </view>
@@ -521,7 +677,7 @@ onShow(() => {
       <text v-if="personPhoto.status === 'uploading'" class="block">主体分析中…</text>
       <text v-if="personPhoto.status === 'succeeded'" class="block">本人照片主体分析已完成，可创建试穿任务</text>
       <view class="mt-2 flex flex-wrap gap-2">
-        <button size="mini" :disabled="personPhoto.status === 'uploading'" @click="choosePersonPhoto">
+        <button size="mini" :disabled="busy || personPhoto.status === 'uploading' || personPhoto.status === 'choosing'" @click="choosePersonPhoto">
           选择本人照片
         </button>
         <button v-if="personPhoto.localPath && personPhoto.status !== 'succeeded'" size="mini" :disabled="personPhoto.status === 'uploading'" @click="uploadPersonPhoto">
@@ -530,7 +686,7 @@ onShow(() => {
         <button v-if="personPhoto.status === 'failed' && subject" size="mini" @click="retryPersonSubject">
           重试主体分析
         </button>
-        <button size="mini" @click="clearPersonPhoto">
+        <button size="mini" :disabled="busy" @click="clearPersonPhoto">
           清除照片
         </button>
       </view>
@@ -538,17 +694,25 @@ onShow(() => {
     <view v-if="bindingPrompt" class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block">本次试穿成功，但新主体与当前默认主体不同。是否将新主体设为默认？</text>
       <view class="mt-2 flex gap-2">
-        <button size="mini" type="primary" @click="confirmReplaceDefault">
+        <button size="mini" type="primary" :disabled="busy" @click="confirmReplaceDefault">
           确认更换
         </button>
-        <button size="mini" @click="declineReplaceDefault">
+        <button size="mini" :disabled="busy" @click="declineReplaceDefault">
           暂不处理
         </button>
       </view>
     </view>
-    <button class="mt-4" type="primary" :disabled="busy" @click="submit">
+    <button class="mt-4" type="primary" :disabled="busy || createUncertain" @click="submit">
       {{ busy ? '处理中' : '创建试穿任务' }}
     </button>
+    <view v-if="createUncertain" class="mt-2 flex gap-2">
+      <button size="mini" :disabled="historyLoading" @click="refreshHistory">
+        刷新试穿历史核对
+      </button>
+      <button size="mini" :disabled="!uncertainHistoryChecked" @click="retryUncertainCreate">
+        已检查历史，确认重新提交
+      </button>
+    </view>
     <text v-if="error" class="mt-3 block text-[#b54747]">{{ error }}</text>
     <view v-if="current" class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block font-semibold">任务 #{{ current.task_id }} · {{ statusText(current.status) }}</text>

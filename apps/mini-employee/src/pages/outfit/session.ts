@@ -17,6 +17,11 @@ export interface MannequinTaskRecoveryRecord extends OutfitSessionScope {
   taskId: number
 }
 
+export interface TryOnTaskRecoveryRecord extends OutfitSessionScope {
+  version: 1
+  taskId: number
+}
+
 export function getOutfitSessionSnapshot(): OutfitSessionSnapshot | null {
   const employeeId = Number(useUserStore().userInfo.userId)
   const storeId = Number(useBranchStore().currentBranch?.id)
@@ -55,6 +60,10 @@ export function getMannequinTaskStorageKey(scope: OutfitSessionScope, outfitId: 
   return `${getOutfitStorageKey('mannequin-task', scope)}:${outfitId}`
 }
 
+export function getTryOnTaskStorageKey(scope: OutfitSessionScope): string {
+  return getOutfitStorageKey('try-on-task', scope)
+}
+
 export function clearLegacyOutfitStorage() {
   const legacyPrefixes = [
     'outfit:selected-garments:',
@@ -91,6 +100,32 @@ export function parseMannequinTaskRecoveryRecord(
     || record.employeeId !== scope.employeeId
     || record.storeId !== scope.storeId
     || record.outfitId !== outfitId
+    || !Number.isSafeInteger(record.taskId)
+    || (record.taskId ?? 0) < 1) {
+    return null
+  }
+
+  return record.taskId as number
+}
+
+export function createTryOnTaskRecoveryRecord(
+  scope: OutfitSessionScope,
+  taskId: number,
+): TryOnTaskRecoveryRecord {
+  return { version: 1, employeeId: scope.employeeId, storeId: scope.storeId, taskId }
+}
+
+export function parseTryOnTaskRecoveryRecord(
+  value: unknown,
+  scope: OutfitSessionScope,
+): number | null {
+  if (!value || typeof value !== 'object')
+    return null
+
+  const record = value as Partial<TryOnTaskRecoveryRecord>
+  if (record.version !== 1
+    || record.employeeId !== scope.employeeId
+    || record.storeId !== scope.storeId
     || !Number.isSafeInteger(record.taskId)
     || (record.taskId ?? 0) < 1) {
     return null

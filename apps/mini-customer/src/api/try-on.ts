@@ -73,7 +73,7 @@ export async function uploadCustomerSubject(filePath: string): Promise<CustomerS
       success(response) {
         try {
           const envelope = JSON.parse(response.data) as unknown
-          if (!record(envelope) || response.statusCode < 200 || response.statusCode >= 300 || envelope.ret !== 200
+          if (!record(envelope) || !Number.isInteger(response.statusCode) || response.statusCode < 200 || response.statusCode >= 300 || envelope.ret !== 200
             || !record(envelope.data)) {
             const message = envelope && record(envelope) && typeof envelope.msg === 'string'
               ? envelope.msg

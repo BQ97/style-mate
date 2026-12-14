@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpDelete, httpGet, httpPost } from '@/http/http'
-import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, routeId, setDefaultCustomerSubject, validateTryOnInput } from './try-on'
+import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject, validateTryOnInput } from './try-on'
 import type { TryOnInput } from './try-on'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
@@ -45,6 +45,35 @@ describe('customer try-on contract', () => {
     vi.mocked(httpPost).mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
     await expect(setDefaultCustomerSubject(13, 12)).resolves.toEqual({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
     expect(httpPost).toHaveBeenCalledWith('/api/customer/subjects/13/default', { expected_default_subject_id: 12 }, undefined, undefined, { hideErrorToast: true })
+  })
+  it('uploads the selected photo to the synchronous subject-analysis endpoint', async () => {
+    const subject = { subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', error_code: null, error_message: null }
+    vi.mocked(uni.uploadFile).mockImplementation((options) => {
+      options.success?.({ statusCode: 200, data: JSON.stringify({ ret: 200, data: subject }) })
+      return {} as UniApp.UploadTask
+    })
+    await expect(uploadCustomerSubject('/tmp/person.jpg')).resolves.toEqual(subject)
+    expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/api/customer/subjects',
+      filePath: '/tmp/person.jpg',
+      name: 'file',
+    }))
+  })
+  it('rejects malformed subject uploads and validates the retry response', async () => {
+    vi.mocked(uni.uploadFile).mockImplementation((options) => {
+      options.success?.({ statusCode: 200, data: JSON.stringify({ ret: 200, data: { subject_id: 13 } }) })
+      return {} as UniApp.UploadTask
+    })
+    await expect(uploadCustomerSubject('/tmp/person.jpg')).rejects.toThrow('主体分析结果')
+    vi.mocked(httpPost).mockResolvedValueOnce({
+      subject_id: 13,
+      subject_analysis_task_id: 16,
+      image_url: 'subjects/new.jpg',
+      status: 'succeeded',
+      error_code: null,
+      error_message: null,
+    })
+    await expect(retryCustomerSubject(13)).resolves.toMatchObject({ subject_id: 13, subject_analysis_task_id: 16 })
   })
   it('records a dismissed binding prompt', async () => {
     vi.mocked(httpPost).mockResolvedValueOnce({ task_id: 7, binding_status: 'dismissed' })
