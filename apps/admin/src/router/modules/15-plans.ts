@@ -14,11 +14,8 @@ const routes: RouteRecordRaw[] = [
 			{
 				path: 'index',
 				name: 'plans_index',
-				component: () => import('@/views/placeholder/index.vue'),
-				meta: {
-					title: '套餐管理',
-					description: '维护门店订阅套餐目录。',
-				},
+				component: () => import('@/views/plans/index.vue'),
+				meta: { title: '套餐管理' },
 			},
 		],
 	},

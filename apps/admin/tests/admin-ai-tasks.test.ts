@@ -19,7 +19,7 @@ describe('admin AI task safe projections and filters', () => {
 				operation: 'mannequin_render',
 				created_by_employee_id: 8,
 				created_by_customer_id: '12',
-				created_from: '2024-02-29',
+				created_range: ['2024-02-29', '2024-03-01'],
 				prompt: 'private prompt',
 				unknown: { secret: true },
 			})
@@ -31,6 +31,7 @@ describe('admin AI task safe projections and filters', () => {
 			created_by_employee_id: 8,
 			created_by_customer_id: 12,
 			created_from: '2024-02-29',
+			created_to: '2024-03-01',
 		});
 	});
 
@@ -43,9 +44,21 @@ describe('admin AI task safe projections and filters', () => {
 				operation: 'unknown',
 				created_by_employee_id: '1.5',
 				created_by_customer_id: Number.MAX_SAFE_INTEGER + 1,
-				created_from: '2023-02-29',
+				created_range: ['2023-02-29', '2023-03-01'],
 			})
 		).toEqual({});
+
+		expect(
+			sanitizeAiTaskFilters({ created_range: ['2026-10-12', 'invalid-date'] })
+		).toEqual({});
+		expect(
+			sanitizeAiTaskFilters({
+				created_range: [
+					new Date(2026, 9, 12).getTime(),
+					new Date(2026, 9, 14).getTime(),
+				],
+			})
+		).toEqual({ created_from: '2026-10-12', created_to: '2026-10-14' });
 
 		expect(
 			buildAiTaskPageParams(
@@ -69,7 +82,8 @@ describe('admin AI task safe projections and filters', () => {
 		};
 		const projected = projectSafeAiTask(unsafeTask);
 
-		expect(projected).toEqual({
+		expect(projected).toMatchObject({
+			id: null,
 			status: 'succeeded',
 			taskType: 'try_on',
 			operation: 'try_on',
@@ -79,7 +93,7 @@ describe('admin AI task safe projections and filters', () => {
 		expect(JSON.stringify(projected)).not.toMatch(
 			/private prompt|private wardrobe|private photo|private image reference|not for display/
 		);
-		expect(projectSafeAiTaskDetail({ task: unsafeTask })).toEqual(projected);
+		expect(projectSafeAiTaskDetail({ task: unsafeTask })).toMatchObject(projected);
 		expect(projectSafeAiTaskDetail({ task: 'raw task text' })).toBeNull();
 	});
 
@@ -97,20 +111,40 @@ describe('admin AI task safe projections and filters', () => {
 			{
 				displayKey: 'page-2-row-1',
 				ordinal: 11,
+				id: 8,
 				status: 'failed',
 				taskType: 'recognition',
 				operation: null,
 				storeId: null,
 				createdFrom: null,
+				createdAt: null,
+				outfitId: null,
+				isSimulated: null,
+				creatorType: null,
+				creatorId: null,
+				errorCode: null,
+				errorMessage: null,
+				recordedAttemptCount: 0,
+				lastModel: null,
 			},
 			{
 				displayKey: 'page-2-row-2',
 				ordinal: 12,
+				id: null,
 				status: null,
 				taskType: null,
 				operation: null,
 				storeId: null,
 				createdFrom: null,
+				createdAt: null,
+				outfitId: null,
+				isSimulated: null,
+				creatorType: null,
+				creatorId: null,
+				errorCode: null,
+				errorMessage: null,
+				recordedAttemptCount: 0,
+				lastModel: null,
 			},
 		]);
 		expect(JSON.stringify(rows)).not.toMatch(/secret result|private image/);

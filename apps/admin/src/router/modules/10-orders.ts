@@ -14,11 +14,8 @@ const routes: RouteRecordRaw[] = [
 			{
 				path: 'index',
 				name: 'orders_index',
-				component: () => import('@/views/placeholder/index.vue'),
-				meta: {
-					title: '订单管理',
-					description: '查看门店订阅套餐的订单与付款记录。',
-				},
+				component: () => import('@/views/orders/index.vue'),
+				meta: { title: '订单管理' },
 			},
 		],
 	},

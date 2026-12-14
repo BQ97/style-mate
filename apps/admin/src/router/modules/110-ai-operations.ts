@@ -21,6 +21,34 @@ const routes: Array<RouteRecordRaw> = [
 				name: `${routeName}_tasks`,
 				meta: {
 					title: '任务记录',
+					category: 'recognition',
+				},
+				component: () => import('@/views/operations/ai-tasks/index.vue'),
+			},
+			{
+				path: 'recognition',
+				name: `${routeName}_recognition`,
+				meta: {
+					title: '衣物识别',
+					category: 'recognition',
+				},
+				component: () => import('@/views/operations/ai-tasks/index.vue'),
+			},
+			{
+				path: 'outfit',
+				name: `${routeName}_outfit`,
+				meta: {
+					title: 'AI 穿搭生成',
+					category: 'outfit',
+				},
+				component: () => import('@/views/operations/ai-tasks/index.vue'),
+			},
+			{
+				path: 'try-on',
+				name: `${routeName}_try_on`,
+				meta: {
+					title: '虚拟试穿',
+					category: 'try_on',
 				},
 				component: () => import('@/views/operations/ai-tasks/index.vue'),
 			},

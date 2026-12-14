@@ -1,6 +1,12 @@
 const taskStatuses = ['pending', 'processing', 'succeeded', 'failed'] as const;
 const taskTypes = ['recognition', 'try_on', 'outfit'] as const;
-const taskOperations = ['recognition', 'plan', 'mannequin_render', 'try_on'] as const;
+const taskOperations = [
+	'recognition',
+	'subject_recognition',
+	'plan',
+	'mannequin_render',
+	'try_on',
+] as const;
 
 export type AiTaskStatus = (typeof taskStatuses)[number];
 export type AiTaskType = (typeof taskTypes)[number];
@@ -14,19 +20,50 @@ export interface AiTaskFilters {
 	created_by_employee_id?: number;
 	created_by_customer_id?: number;
 	created_from?: string;
+	created_to?: string;
 }
 
 export interface SafeAiTaskMetadata {
+	id: number | null;
 	status: AiTaskStatus | null;
 	taskType: AiTaskType | null;
 	operation: AiTaskOperation | null;
 	storeId: number | null;
 	createdFrom: string | null;
+	createdAt: string | null;
+	outfitId: number | null;
+	isSimulated: boolean | null;
+	creatorType: 'employee' | 'customer' | null;
+	creatorId: number | null;
+	errorCode: string | null;
+	errorMessage: string | null;
+}
+
+export interface SafeAiTaskAttempt {
+	attemptNumber: number | null;
+	status: AiTaskStatus | null;
+	provider: string | null;
+	model: string | null;
+	startedAt: string | null;
+	completedAt: string | null;
+	durationSeconds: number | null;
+	inputTokens: number | null;
+	outputTokens: number | null;
+	costAmount: number | null;
+	costCurrency: string | null;
+	errorCode: string | null;
+}
+
+export interface SafeAiTaskDetail extends SafeAiTaskMetadata {
+	recordedAttemptCount: number;
+	attempts: SafeAiTaskAttempt[];
 }
 
 export interface SafeAiTaskRow extends SafeAiTaskMetadata {
 	displayKey: string;
 	ordinal: number;
+	recordedAttemptCount: number;
+	lastModel: string | null;
 }
 
 export interface SafeAiConfigStatus {
@@ -73,6 +110,26 @@ function isDateString(value: unknown): value is string {
 	return day >= 1 && day <= daysInMonth[month - 1];
 }
 
+function dateFilterValue(value: unknown): string | null {
+	if (isDateString(value)) {
+		return value;
+	}
+	if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+		return null;
+	}
+
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) {
+		return null;
+	}
+
+	const year = date.getFullYear();
+	const month = String(date.getMonth() + 1).padStart(2, '0');
+	const day = String(date.getDate()).padStart(2, '0');
+	const formatted = `${String(year).padStart(4, '0')}-${month}-${day}`;
+	return isDateString(formatted) ? formatted : null;
+}
+
 function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T | null {
 	return typeof value === 'string' && allowed.includes(value as T)
 		? (value as T)
@@ -87,6 +144,7 @@ export function sanitizeAiTaskFilters(values: Record<string, unknown>): AiTaskFi
 	const status = enumValue(values.status, taskStatuses);
 	const taskType = enumValue(values.task_type, taskTypes);
 	const operation = enumValue(values.operation, taskOperations);
+	const createdRange = values.created_range;
 
 	if (storeId !== null) filters.store_id = storeId;
 	if (employeeId !== null) filters.created_by_employee_id = employeeId;
@@ -94,7 +152,18 @@ export function sanitizeAiTaskFilters(values: Record<string, unknown>): AiTaskFi
 	if (status) filters.status = status;
 	if (taskType) filters.task_type = taskType;
 	if (operation) filters.operation = operation;
-	if (isDateString(values.created_from)) filters.created_from = values.created_from;
+	if (Array.isArray(createdRange) && createdRange.length === 2) {
+		const [createdFrom, createdTo] = createdRange;
+		const startDate = dateFilterValue(createdFrom);
+		const endDate = dateFilterValue(createdTo);
+		if (startDate && endDate) {
+			filters.created_from = startDate;
+			filters.created_to = endDate;
+		}
+	} else if (createdRange === undefined || createdRange === null) {
+		if (isDateString(values.created_from)) filters.created_from = values.created_from;
+		if (isDateString(values.created_to)) filters.created_to = values.created_to;
+	}
 
 	return filters;
 }
@@ -116,22 +185,98 @@ export function buildAiTaskPageParams(
 
 export function projectSafeAiTask(value: unknown): SafeAiTaskMetadata {
 	const record = isRecord(value) ? value : {};
+	const creator = isRecord(record.creator) ? record.creator : null;
 
 	return {
+		id: positiveInteger(record.id),
 		status: enumValue(record.status, taskStatuses),
 		taskType: enumValue(record.task_type, taskTypes),
 		operation: enumValue(record.operation, taskOperations),
 		storeId: positiveInteger(record.store_id),
 		createdFrom: isDateString(record.created_from) ? record.created_from : null,
+		createdAt: typeof record.created_at === 'string' ? record.created_at : null,
+		outfitId: positiveInteger(record.outfit_id),
+		isSimulated: typeof record.is_simulated === 'boolean' ? record.is_simulated : null,
+		creatorType:
+			creator?.type === 'employee' || creator?.type === 'customer'
+				? creator.type
+				: null,
+		creatorId: positiveInteger(creator?.id),
+		errorCode: typeof record.error_code === 'string' ? record.error_code : null,
+		errorMessage:
+			typeof record.error_message === 'string' && record.error_message
+				? record.error_message
+				: null,
 	};
 }
 
-export function projectSafeAiTaskDetail(value: unknown): SafeAiTaskMetadata | null {
+export function projectSafeAiTaskDetail(value: unknown): SafeAiTaskDetail | null {
 	if (!isRecord(value) || !isRecord(value.task)) {
 		return null;
 	}
 
-	return projectSafeAiTask(value.task);
+	const task = value.task;
+	const rawAttempts = Array.isArray(task.attempts) ? task.attempts : [];
+	const attempts = rawAttempts
+		.filter(isRecord)
+		.map((attempt): SafeAiTaskAttempt => {
+			const costAmount =
+				typeof attempt.cost_amount === 'number'
+					? attempt.cost_amount
+					: typeof attempt.cost_amount === 'string' && Number.isFinite(Number(attempt.cost_amount))
+						? Number(attempt.cost_amount)
+						: null;
+			return {
+				attemptNumber: positiveInteger(attempt.attempt_number),
+				status: enumValue(attempt.status, taskStatuses),
+				provider:
+					typeof attempt.provider === 'string' && attempt.provider
+						? attempt.provider
+						: null,
+				model:
+					typeof attempt.model === 'string' && attempt.model
+						? attempt.model
+						: null,
+				startedAt: typeof attempt.started_at === 'string' ? attempt.started_at : null,
+				completedAt:
+					typeof attempt.completed_at === 'string' ? attempt.completed_at : null,
+				durationSeconds:
+					typeof attempt.duration_seconds_approx === 'number' &&
+					Number.isFinite(attempt.duration_seconds_approx) &&
+					attempt.duration_seconds_approx >= 0
+						? attempt.duration_seconds_approx
+						: null,
+				inputTokens:
+					typeof attempt.input_tokens === 'number' &&
+					Number.isSafeInteger(attempt.input_tokens) &&
+					attempt.input_tokens >= 0
+						? attempt.input_tokens
+						: null,
+				outputTokens:
+					typeof attempt.output_tokens === 'number' &&
+					Number.isSafeInteger(attempt.output_tokens) &&
+					attempt.output_tokens >= 0
+						? attempt.output_tokens
+						: null,
+				costAmount: costAmount !== null && costAmount >= 0 ? costAmount : null,
+				costCurrency:
+					typeof attempt.cost_currency === 'string' && attempt.cost_currency
+						? attempt.cost_currency
+						: null,
+				errorCode: typeof attempt.error_code === 'string' ? attempt.error_code : null,
+			};
+		});
+
+	return {
+		...projectSafeAiTask(task),
+		recordedAttemptCount:
+			typeof task.recorded_attempt_count === 'number' &&
+			Number.isSafeInteger(task.recorded_attempt_count) &&
+			task.recorded_attempt_count >= 0
+				? task.recorded_attempt_count
+				: attempts.length,
+		attempts,
+	};
 }
 
 export function projectSafeAiTaskRows(
@@ -142,11 +287,16 @@ export function projectSafeAiTaskRows(
 	const safePage = positiveInteger(currentPage) ?? 1;
 	const safePerPage = positiveInteger(perPage) ?? 10;
 
-	return items.map((item, index) => ({
-		displayKey: `page-${safePage}-row-${index + 1}`,
-		ordinal: (safePage - 1) * safePerPage + index + 1,
-		...projectSafeAiTask(item),
-	}));
+	return items.map((item, index) => {
+		const metadata = projectSafeAiTask(item);
+		return {
+			displayKey: `page-${safePage}-row-${index + 1}`,
+			ordinal: (safePage - 1) * safePerPage + index + 1,
+			...metadata,
+			recordedAttemptCount: 0,
+			lastModel: null,
+		};
+	});
 }
 
 export function projectSafeAiConfig(value: unknown): SafeAiConfigStatus {

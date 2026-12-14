@@ -1,28 +1,47 @@
 <script setup lang="ts">
-import { h, onMounted, shallowRef } from 'vue';
+import { computed, h, shallowRef } from 'vue';
+import { useRoute } from 'vue-router';
 import { BasicForm, useForm, type FormSchema } from '@/components/Form';
+import { RemoteSelect } from '@/components/RemoteSelect';
 import {
 	BasicTable,
 	TableAction,
 	type BasicColumn,
 	type TableActionType,
 } from '@/components/Table';
+import { getCustomerPage } from '@/api/admin/customers';
+import { getEmployeePage } from '@/api/admin/employees';
+import { getStorePage } from '@/api/admin/stores';
 import type { ITableActions } from '/#/utils';
-import {
-	getAdminAiConfig,
-	getAdminAiTask,
-	getAdminAiTaskPage,
-} from '@/api/admin/aiTasks';
+import { getAdminAiTask, getAdminAiTaskPage } from '@/api/admin/aiTasks';
 import {
 	buildAiTaskPageParams,
-	isValidAiTaskId,
-	projectSafeAiConfig,
 	projectSafeAiTaskDetail,
 	projectSafeAiTaskRows,
 	sanitizeAiTaskFilters,
-	type SafeAiConfigStatus,
+	type SafeAiTaskDetail,
 	type SafeAiTaskRow,
 } from '@/utils/adminAiTasks';
+
+type Category = 'recognition' | 'outfit' | 'try_on';
+
+const route = useRoute();
+const category = computed<Category>(() => {
+	const value = route.meta.category;
+	return value === 'outfit' || value === 'try_on' ? value : 'recognition';
+});
+const pageTitle = computed(() => {
+	if (category.value === 'outfit') return 'AI 穿搭生成';
+	if (category.value === 'try_on') return '虚拟试穿';
+	return '衣物识别';
+});
+const fixedTaskType = computed(() =>
+	category.value === 'outfit'
+		? 'outfit'
+		: category.value === 'try_on'
+			? 'try_on'
+			: 'recognition'
+);
 
 const taskStatusOptions = [
 	{ label: '等待中', value: 'pending' },
@@ -30,148 +49,233 @@ const taskStatusOptions = [
 	{ label: '已成功', value: 'succeeded' },
 	{ label: '失败', value: 'failed' },
 ];
-const taskTypeOptions = [
-	{ label: '衣物识别', value: 'recognition' },
-	{ label: '虚拟试穿', value: 'try_on' },
-	{ label: '穿搭任务', value: 'outfit' },
-];
-const operationOptions = [
-	{ label: '衣物识别', value: 'recognition' },
-	{ label: '穿搭方案', value: 'plan' },
-	{ label: '假人展示图', value: 'mannequin_render' },
-	{ label: '虚拟试穿', value: 'try_on' },
-];
+const operationOptions = computed(() => {
+	if (category.value === 'outfit') {
+		return [
+			{ label: '穿搭方案', value: 'plan' },
+			{ label: '假人展示图', value: 'mannequin_render' },
+		];
+	}
+	if (category.value === 'try_on') {
+		return [
+			{ label: '主体分析', value: 'subject_recognition' },
+			{ label: '虚拟试穿', value: 'try_on' },
+		];
+	}
+	return [{ label: '衣物识别', value: 'recognition' }];
+});
 
 const searchSchemas: FormSchema[] = [
 	{
 		field: 'store_id',
-		label: '门店 ID',
-		component: 'NInputNumber',
-		componentProps: { min: 1, precision: 0, placeholder: '门店 ID' },
+		label: '门店',
+		component: RemoteSelect,
+		componentProps: {
+			placeholder: '搜索并选择门店',
+			labelField: 'name',
+			valueField: 'id',
+			searchField: 'keyword',
+			loadOptionsApi: getStorePage,
+		},
 	},
 	{
 		field: 'status',
 		label: '状态',
 		component: 'NSelect',
-		componentProps: { options: taskStatusOptions, clearable: true, placeholder: '全部状态' },
-	},
-	{
-		field: 'task_type',
-		label: '任务类型',
-		component: 'NSelect',
-		componentProps: { options: taskTypeOptions, clearable: true, placeholder: '全部类型' },
+		componentProps: {
+			options: taskStatusOptions,
+			clearable: true,
+			placeholder: '全部状态',
+		},
 	},
 	{
 		field: 'operation',
-		label: '操作类型',
+		label: '操作',
 		component: 'NSelect',
-		componentProps: { options: operationOptions, clearable: true, placeholder: '全部操作' },
+		componentProps: {
+			options: operationOptions.value,
+			clearable: true,
+			placeholder: '全部操作',
+		},
 	},
 	{
 		field: 'created_by_employee_id',
-		label: '员工 ID',
-		component: 'NInputNumber',
-		componentProps: { min: 1, precision: 0, placeholder: '创建员工 ID' },
+		label: '员工',
+		component: RemoteSelect,
+		componentProps: {
+			placeholder: '搜索并选择员工',
+			labelField: 'mobile',
+			valueField: 'id',
+			searchField: 'keyword',
+			loadOptionsApi: getEmployeePage,
+		},
 	},
 	{
 		field: 'created_by_customer_id',
-		label: '客户 ID',
-		component: 'NInputNumber',
-		componentProps: { min: 1, precision: 0, placeholder: '创建客户 ID' },
+		label: '客户',
+		component: RemoteSelect,
+		componentProps: {
+			placeholder: '搜索并选择客户',
+			labelField: 'mobile',
+			valueField: 'id',
+			searchField: 'keyword',
+			loadOptionsApi: getCustomerPage,
+		},
 	},
 	{
-		field: 'created_from',
+		field: 'created_range',
 		label: '创建日期',
-		component: 'NInput',
-		componentProps: { type: 'date', placeholder: 'YYYY-MM-DD' },
+		component: 'NDatePicker',
+		componentProps: {
+			type: 'daterange',
+			format: 'yyyy-MM-dd',
+			startPlaceholder: '开始日期',
+			endPlaceholder: '结束日期',
+			clearable: true,
+		},
 	},
 ];
 
 const [registerSearch, { getFieldsValue }] = useForm({
 	schemas: searchSchemas,
 	layout: 'inline',
+	gridProps: { cols: 4, xGap: 16 },
 	showAdvancedButton: true,
 });
 
 const tableRef = shallowRef<TableActionType | null>(null);
 const listError = shallowRef('');
-const detailHint = shallowRef('');
-const detailError = shallowRef('');
-const detailLoading = shallowRef(false);
-const detailStatus = shallowRef<'idle' | 'loaded' | 'unavailable'>('idle');
-const detailMetadata = shallowRef<ReturnType<typeof projectSafeAiTaskDetail>>(null);
-const taskId = shallowRef<number | null>(null);
-const capabilityError = shallowRef('');
-const capabilityStatus = shallowRef<SafeAiConfigStatus | null>(null);
+const expandedRowKeys = shallowRef<number[]>([]);
+const detailCache = shallowRef<Record<number, SafeAiTaskDetail>>({});
+const detailLoading = shallowRef<Record<number, boolean>>({});
+const detailErrors = shallowRef<Record<number, string>>({});
 
-const taskStatusLabels: Record<string, string> = {
+const statusLabels: Record<string, string> = {
 	pending: '等待中',
 	processing: '处理中',
 	succeeded: '已成功',
 	failed: '失败',
 };
-const taskTypeLabels: Record<string, string> = {
-	recognition: '衣物识别',
-	try_on: '虚拟试穿',
-	outfit: '穿搭任务',
-};
 const operationLabels: Record<string, string> = {
 	recognition: '衣物识别',
+	subject_recognition: '主体分析',
 	plan: '穿搭方案',
 	mannequin_render: '假人展示图',
 	try_on: '虚拟试穿',
 };
-const unavailableValue = '未提供或不符合已知范围';
+
+function formatDate(value: string | null): string {
+	return value ? value.replace('T', ' ').replace('Z', '') : '未提供';
+}
 
 const columns: BasicColumn<SafeAiTaskRow>[] = [
-	{ title: '当前页序号', key: 'ordinal', width: 110 },
+	{ title: '任务 ID', key: 'id', width: 100, render: (row) => row.id ?? '未提供' },
+	{
+		title: '创建时间',
+		key: 'createdAt',
+		width: 180,
+		render: (row) => formatDate(row.createdAt),
+	},
+	{
+		title: '发起人 / 门店',
+		key: 'creator',
+		width: 170,
+		render: (row) => {
+			const creator =
+				row.creatorType === 'employee'
+					? `员工 ${row.creatorId ?? '未提供'}`
+					: row.creatorType === 'customer'
+						? `客户 ${row.creatorId ?? '未提供'}`
+						: '未提供';
+			return `${creator} / 门店 ${row.storeId ?? '未提供'}`;
+		},
+	},
+	{
+		title: '操作',
+		key: 'operation',
+		width: 150,
+		render: (row) => (row.operation ? operationLabels[row.operation] : '未提供'),
+	},
 	{
 		title: '状态',
 		key: 'status',
-		width: 120,
-		render: (row) => (row.status ? taskStatusLabels[row.status] : unavailableValue),
+		width: 110,
+		render: (row) =>
+			h(
+				'span',
+				{ class: row.status === 'failed' ? 'text-red-500' : '' },
+				row.status ? statusLabels[row.status] : '未提供'
+			),
 	},
 	{
-		title: '任务类型',
-		key: 'taskType',
-		width: 130,
-		render: (row) => (row.taskType ? taskTypeLabels[row.taskType] : unavailableValue),
+		title: '模型调用',
+		key: 'attemptCount',
+		width: 110,
+		render: (row) => row.recordedAttemptCount,
 	},
 	{
-		title: '操作类型',
-		key: 'operation',
-		width: 140,
-		render: (row) => (row.operation ? operationLabels[row.operation] : unavailableValue),
+		title: '最近模型',
+		key: 'lastModel',
+		width: 180,
+		render: (row) => row.lastModel ?? '未提供',
 	},
 	{
-		title: '门店 ID',
-		key: 'storeId',
-		width: 100,
-		render: (row) => (row.storeId === null ? unavailableValue : row.storeId),
-	},
-	{
-		title: '创建日期',
-		key: 'createdFrom',
-		width: 130,
-		render: (row) => row.createdFrom ?? unavailableValue,
+		title: '错误摘要',
+		key: 'errorMessage',
+		width: 220,
+		render: (row) => row.errorMessage ?? '无',
 	},
 ];
+
+async function loadDetail(row: SafeAiTaskRow) {
+	if (row.id === null || detailCache.value[row.id]) return;
+	detailLoading.value = { ...detailLoading.value, [row.id]: true };
+	detailErrors.value = { ...detailErrors.value, [row.id]: '' };
+	try {
+		const response = await getAdminAiTask(row.id);
+		const detail = projectSafeAiTaskDetail(response);
+		if (!detail) {
+			detailErrors.value = {
+				...detailErrors.value,
+				[row.id]: '详情响应中没有可展示的任务数据。',
+			};
+			return;
+		}
+		detailCache.value = { ...detailCache.value, [row.id]: detail };
+	} catch {
+		detailErrors.value = {
+			...detailErrors.value,
+			[row.id]: '任务详情暂不可用，请确认管理员权限或稍后重试。',
+		};
+	} finally {
+		detailLoading.value = { ...detailLoading.value, [row.id]: false };
+	}
+}
+
+function toggleExpand(row: SafeAiTaskRow) {
+	if (row.id === null) return;
+	const exists = expandedRowKeys.value.includes(row.id);
+	expandedRowKeys.value = exists
+		? expandedRowKeys.value.filter((id) => id !== row.id)
+		: [...expandedRowKeys.value, row.id];
+	if (!exists) void loadDetail(row);
+}
 
 const actionColumn: BasicColumn<SafeAiTaskRow> = {
 	title: '操作',
 	key: 'action',
-	width: 150,
+	width: 110,
 	fixed: 'right',
-	render: () =>
+	render: (row) =>
 		h(TableAction, {
 			style: 'text',
 			actions: [
 				{
-					label: '查询详情',
-					onClick: () => {
-						detailHint.value =
-							'列表响应未约定任务 ID 字段，请在详情查询中输入已知任务 ID。';
-					},
+					label: row.id !== null && expandedRowKeys.value.includes(row.id)
+						? '收起'
+						: '展开',
+					disabled: row.id === null,
+					onClick: () => toggleExpand(row),
 				},
 			],
 		}),
@@ -181,12 +285,16 @@ const table: ITableActions<SafeAiTaskRow> = {
 	columns,
 	actionColumn,
 	reloadTable: () => {
+		expandedRowKeys.value = [];
 		void tableRef.value?.reload({ current_page: 1 });
 	},
 	async loadDataTable(page) {
 		listError.value = '';
 		const filters = sanitizeAiTaskFilters(getFieldsValue());
-		const params = buildAiTaskPageParams(page, filters);
+		const params = buildAiTaskPageParams(page, {
+			...filters,
+			task_type: fixedTaskType.value,
+		});
 
 		try {
 			const result = await getAdminAiTaskPage(params);
@@ -213,179 +321,93 @@ const scrollX = computed(
 		(Number(actionColumn.width) || 0)
 );
 
-const detailFields = computed(() => {
-	if (!detailMetadata.value) {
-		return [];
-	}
-
-	const metadata = detailMetadata.value;
-	return [
-		{ label: '状态', value: metadata.status ? taskStatusLabels[metadata.status] : null },
-		{ label: '任务类型', value: metadata.taskType ? taskTypeLabels[metadata.taskType] : null },
-		{ label: '操作类型', value: metadata.operation ? operationLabels[metadata.operation] : null },
-		{ label: '门店 ID', value: metadata.storeId },
-		{ label: '创建日期', value: metadata.createdFrom },
-	].filter((field) => field.value !== null);
-});
-
-function handleSearch() {
-	table.reloadTable();
+function rowKey(row: Recordable): string {
+	const task = row as SafeAiTaskRow;
+	return task.id === null ? `missing-${task.displayKey}` : String(task.id);
 }
 
-function handleReset() {
-	table.reloadTable();
+function onExpandedRowKeys(keys: Array<string | number>) {
+	expandedRowKeys.value = keys
+		.map((key) => (typeof key === 'number' ? key : Number(key)))
+		.filter((key) => Number.isSafeInteger(key) && key > 0);
 }
 
-async function loadCapabilityStatus() {
-	capabilityError.value = '';
-	try {
-		capabilityStatus.value = projectSafeAiConfig(await getAdminAiConfig());
-	} catch {
-		capabilityStatus.value = null;
-		capabilityError.value = '能力配置暂不可用，请确认管理员权限或稍后重试。';
+function renderDetail(row: SafeAiTaskRow) {
+	if (row.id === null) return h('p', '任务 ID 未提供，无法读取详情。');
+	if (detailLoading.value[row.id]) return h('p', { class: 'py-3 text-gray-500' }, '正在读取详情...');
+	if (detailErrors.value[row.id]) {
+		return h('n-alert', { type: 'warning', title: detailErrors.value[row.id] });
 	}
+	const detail = detailCache.value[row.id];
+	if (!detail) return h('p', { class: 'py-3 text-gray-500' }, '详情尚未加载。');
+
+	const attemptRows = detail.attempts.map((attempt) =>
+		h('div', { class: 'rounded border p-3', key: attempt.attemptNumber ?? undefined }, [
+			h('div', { class: 'font-medium' }, `第 ${attempt.attemptNumber ?? '—'} 次调用`),
+			h('div', `供应商 / 模型：${attempt.provider ?? '未提供'} / ${attempt.model ?? '未提供'}`),
+			h('div', `状态：${attempt.status ? statusLabels[attempt.status] : '未提供'}`),
+			h(
+				'div',
+				`耗时：${attempt.durationSeconds === null ? '未提供' : `${attempt.durationSeconds} 秒`}`
+			),
+			h(
+				'div',
+				`Token：输入 ${attempt.inputTokens ?? '未提供'} / 输出 ${attempt.outputTokens ?? '未提供'}`
+			),
+			h(
+				'div',
+				attempt.costAmount !== null && attempt.costCurrency
+					? `费用：${attempt.costAmount} ${attempt.costCurrency}`
+					: '费用：未提供'
+			),
+			h('div', `错误：${attempt.errorCode ?? '无'}`),
+		])
+	);
+
+	return h('div', { class: 'space-y-3 p-3' }, [
+		h('div', { class: 'grid gap-2 md:grid-cols-3' }, [
+			h('div', `操作：${detail.operation ? operationLabels[detail.operation] : '未提供'}`),
+			h('div', `状态：${detail.status ? statusLabels[detail.status] : '未提供'}`),
+			h('div', `方案 ID：${detail.outfitId ?? '未提供'}`),
+		]),
+		h('div', `错误：${detail.errorMessage ?? '无'}`),
+		h('div', { class: 'font-medium' }, `模型调用（${detail.recordedAttemptCount} 次）`),
+		h(
+			'div',
+			{ class: 'grid gap-3 lg:grid-cols-2' },
+			attemptRows.length ? attemptRows : [h('p', '暂无模型调用记录。')]
+		),
+	]);
 }
 
-async function lookupTaskDetail() {
-	detailHint.value = '';
-	detailError.value = '';
-	detailMetadata.value = null;
-	detailStatus.value = 'idle';
-
-	if (!isValidAiTaskId(taskId.value)) {
-		detailError.value = '请输入大于 0 的整数任务 ID。';
-		return;
-	}
-
-	detailLoading.value = true;
-	try {
-		const response = await getAdminAiTask(taskId.value);
-		detailMetadata.value = projectSafeAiTaskDetail(response);
-		detailStatus.value = detailMetadata.value ? 'loaded' : 'unavailable';
-	} catch {
-		detailStatus.value = 'unavailable';
-		detailError.value = '任务详情暂不可用，请确认任务 ID、管理员权限或稍后重试。';
-	} finally {
-		detailLoading.value = false;
-	}
+function rowProps(row: SafeAiTaskRow) {
+	return {
+		style: row.id !== null ? 'cursor: pointer;' : '',
+		onClick: () => toggleExpand(row),
+	};
 }
-
-onMounted(() => {
-	void loadCapabilityStatus();
-});
 </script>
 
 <template>
-	<n-card title="AI 任务运营" :bordered="false">
-		<div class="space-y-4">
-			<n-alert type="info" title="安全展示限制">
-				仅显示通过白名单校验的状态、类型、操作、门店 ID 和日期。API 文档未定义任务响应字段，
-				因此不展示任务 ID、诊断原文、输入/结果、图片引用或任何未识别字段。
-			</n-alert>
-
-			<n-card size="small" title="能力状态">
-				<n-alert v-if="capabilityError" type="warning" :title="capabilityError" />
-				<div v-else-if="capabilityStatus" class="space-y-2">
-					<p>
-						能力配置接口已响应；
-						operations
-						{{ capabilityStatus.operationsPresent ? '字段已返回' : '字段缺失' }}。
-						其内部结构未在 API 契约中定义，未展示原始能力值。
-					</p>
-					<p>
-						配额强制状态：
-						{{
-							capabilityStatus.quotaEnforced === null
-								? '未提供有效布尔状态'
-								: capabilityStatus.quotaEnforced
-									? '已启用'
-									: '未启用'
-						}}
-						。配额明细不展示且不可编辑。
-					</p>
-				</div>
-				<p v-else>正在读取能力状态。</p>
-			</n-card>
-
-			<n-card size="small" title="任务列表">
-				<BasicForm
-					@register="registerSearch"
-					@submit="handleSearch"
-					@reset="handleReset"
-				/>
-				<n-alert
-					v-if="listError"
-					class="my-3"
-					type="warning"
-					:title="listError"
-				/>
-				<BasicTable
-					ref="tableRef"
-					class="mt-4"
-					:columns="table.columns"
-					:action-column="table.actionColumn"
-					:request="table.loadDataTable"
-					:scroll-x="scrollX"
-					row-key="displayKey"
-				/>
-			</n-card>
-
-			<n-card size="small" title="安全详情查询">
-				<div class="flex flex-wrap items-center gap-3">
-					<n-input-number
-						v-model:value="taskId"
-						:min="1"
-						:precision="0"
-						placeholder="输入任务 ID"
-					/>
-					<n-button
-						type="primary"
-						:loading="detailLoading"
-						@click="lookupTaskDetail"
-					>
-						读取详情
-					</n-button>
-				</div>
-				<p class="mt-2 text-gray-500">
-					列表响应未文档化任务 ID 字段，详情只能通过已知的数字任务 ID 查询。
-				</p>
-				<n-alert
-					v-if="detailHint"
-					class="mt-3"
-					type="info"
-					:title="detailHint"
-				/>
-				<n-alert
-					v-if="detailError"
-					class="mt-3"
-					type="warning"
-					:title="detailError"
-				/>
-				<div v-if="detailStatus === 'loaded'" class="mt-4">
-					<p class="mb-2">
-						详情接口已返回 task。API 契约未定义其字段，因此仅显示已知且通过校验的安全元数据。
-					</p>
-					<n-descriptions v-if="detailFields.length" bordered :column="1">
-						<n-descriptions-item
-							v-for="field in detailFields"
-							:key="field.label"
-							:label="field.label"
-						>
-							{{ field.value }}
-						</n-descriptions-item>
-					</n-descriptions>
-					<n-empty
-						v-else
-						description="没有可按已知字段和枚举安全展示的详情数据。"
-					/>
-				</div>
-				<n-alert
-					v-else-if="detailStatus === 'unavailable' && !detailError"
-					class="mt-3"
-					type="warning"
-					title="详情响应未包含文档约定的 task 字段；未展示响应内容。"
-				/>
-			</n-card>
-		</div>
+	<n-card :title="pageTitle" :bordered="false">
+		<BasicForm
+			@register="registerSearch"
+			@submit="table.reloadTable"
+			@reset="table.reloadTable"
+		/>
+		<n-alert v-if="listError" class="my-3" type="warning" :title="listError" />
+		<BasicTable
+			ref="tableRef"
+			class="mt-4"
+			:columns="table.columns"
+			:action-column="table.actionColumn"
+			:request="table.loadDataTable"
+			:scroll-x="scrollX"
+			:row-key="rowKey"
+			:expanded-row-keys="expandedRowKeys"
+			:render-expand="renderDetail"
+			:row-props="rowProps"
+			@update:expanded-row-keys="onExpandedRowKeys"
+		/>
 	</n-card>
 </template>
