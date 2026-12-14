@@ -92,6 +92,7 @@ class AiTaskDiagnostics
                 ->get([
                     'attempt_number', 'status', 'provider', 'model', 'started_at', 'completed_at',
                     'input_tokens', 'output_tokens', 'cost_amount', 'cost_currency', 'error_code',
+                    'image_mode', 'template_version', 'inference_parameters',
                 ])
                 ->map(function (object $attempt): array {
                     $started = Carbon::parse($attempt->started_at);
@@ -111,6 +112,11 @@ class AiTaskDiagnostics
                         'cost_amount' => $attempt->cost_amount,
                         'cost_currency' => $attempt->cost_currency,
                         'error_code' => $this->safeErrorCode($attempt->error_code),
+                        'image_mode' => $attempt->image_mode,
+                        'template_version' => $attempt->template_version,
+                        'inference_parameters' => is_string($attempt->inference_parameters)
+                            ? json_decode($attempt->inference_parameters, true)
+                            : null,
                     ];
                 })->all(),
         ];

@@ -17,6 +17,10 @@ use RuntimeException;
 
 class VisualImageGenerator
 {
+    public const PROMPT_TEMPLATE_VERSION = VisualGenerationInput::PROMPT_TEMPLATE_VERSION;
+
+    public const INFERENCE_PARAMETERS = VisualGenerationInput::INFERENCE_PARAMETERS;
+
     private const MAX_INPUT_WIDTH = 1536;
 
     private const MAX_INPUT_HEIGHT = 1024;
@@ -25,16 +29,33 @@ class VisualImageGenerator
     {
         self::assertInputFilesExist([$input->subjectImageRef, ...$input->garmentRefs]);
 
+        $prompt = self::promptForTemplate($input);
+
+        return $input->mode === 'separate'
+            ? self::generateFromSeparateImages($input->garmentRefs, $input->subjectImageRef, $prompt, $input->inferenceParameters)
+            : self::requestImage(
+                $prompt,
+                [self::stitchImages([$input->subjectImageRef, ...$input->garmentRefs])],
+                $input->inferenceParameters,
+            );
+    }
+
+    private static function promptForTemplate(VisualGenerationInput $input): string
+    {
+        return match ($input->templateVersion) {
+            self::PROMPT_TEMPLATE_VERSION => self::visualGenerationV1Prompt($input),
+            default => throw new InvalidArgumentException('The prompt template version is not supported.'),
+        };
+    }
+
+    private static function visualGenerationV1Prompt(VisualGenerationInput $input): string
+    {
         $prompt = self::sharedPrompt($input->scene, $input->subjectDescription);
-        $prompt = $prompt."\n\n".self::garmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
+        $prompt .= "\n\n".self::garmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
 
-        if ($input->mode === 'separate') {
-            return self::generateFromSeparateImages($input->garmentRefs, $input->subjectImageRef, self::multipleImagePrompt(count($input->garmentRefs), $prompt));
-        }
-
-        $composite = self::stitchImages([$input->subjectImageRef, ...$input->garmentRefs]);
-
-        return self::requestImage(self::singleImagePrompt(count($input->garmentRefs), $prompt), [$composite]);
+        return $input->mode === 'separate'
+            ? self::multipleImagePrompt(count($input->garmentRefs), $prompt)
+            : self::singleImagePrompt(count($input->garmentRefs), $prompt);
     }
 
     /**
@@ -86,14 +107,14 @@ class VisualImageGenerator
     /**
      * @param  list<string>  $garmentRefs
      */
-    private static function generateFromSeparateImages(array $garmentRefs, string $personRef, string $prompt): ImageResponse
+    private static function generateFromSeparateImages(array $garmentRefs, string $personRef, string $prompt, array $inferenceParameters): ImageResponse
     {
         $attachments = array_map(
             self::separateImageAttachment(...),
             [$personRef, ...$garmentRefs],
         );
 
-        return self::requestImage($prompt, $attachments);
+        return self::requestImage($prompt, $attachments, $inferenceParameters);
     }
 
     private static function separateImageAttachment(string $ref): Base64Image|ImageAttachment
@@ -178,16 +199,13 @@ class VisualImageGenerator
 
     /**
      * @param  list<Base64Image|ImageAttachment>  $attachments
+     * @param  array<string, mixed>  $inferenceParameters
      */
-    private static function requestImage(string $prompt, array $attachments): ImageResponse
+    private static function requestImage(string $prompt, array $attachments, array $inferenceParameters): ImageResponse
     {
         return Image::of($prompt)
             ->attachments($attachments)
-            ->withProviderOptions([
-                'size' => '1024x1024',
-                'num_inference_steps' => 4,
-                'guidance_scale' => 1,
-            ])
+            ->withProviderOptions($inferenceParameters)
             ->withHeaders([
                 'X-Failover-Enabled' => 'true',
             ])

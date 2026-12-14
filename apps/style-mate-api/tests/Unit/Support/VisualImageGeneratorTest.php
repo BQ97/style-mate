@@ -211,6 +211,18 @@ test('generation rejects attributes that do not match the reference order', func
         ->toThrow(InvalidArgumentException::class);
 });
 
+test('generation input rejects an unsupported prompt template version', function () {
+    expect(fn () => new VisualGenerationInput(
+        'person',
+        'person.png',
+        'A person standing indoors',
+        ['garments/top.png'],
+        [],
+        'composite',
+        'visual-generation-v2',
+    ))->toThrow(InvalidArgumentException::class, 'The prompt template version is not supported.');
+});
+
 test('generation changes the image prompt when subject and garment attributes change', function () {
     Storage::fake('public');
     $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
@@ -244,6 +256,37 @@ test('generation changes the image prompt when subject and garment attributes ch
         ->and($prompts[0])->toContain('standing by a window', 'color: red', 'coat')
         ->and($prompts[1])->toContain('sitting in a garden', 'color: blue', 'coat')
         ->and($prompts[0])->not->toBe($prompts[1]);
+});
+
+test('generation keeps garment attributes attached to their reference order and sanitizes empty values', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/coat.png', $image);
+    Storage::disk('public')->put('garments/trousers.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        'standing person',
+        ['garments/coat.png', 'garments/trousers.png'],
+        [
+            ['category' => 'outerwear', 'color' => 'navy', 'secondary_color' => ''],
+            ['category' => 'bottoms', 'color' => '  ', 'pattern' => str_repeat('x', 300)],
+        ],
+        'separate',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('Garment reference 1: confirmed attributes [category: outerwear; color: navy]')
+        ->toContain('Garment reference 2: confirmed attributes [category: bottoms; pattern:')
+        ->not->toContain('Garment reference 1: confirmed attributes [category: outerwear; color: navy]. Apply these details only to garment 2.');
 });
 
 test('generation rejects a missing public image reference', function () {

@@ -17,6 +17,13 @@ use Illuminate\Support\Facades\Gate;
 
 class VisualTaskIssuer
 {
+    // Populate these only with product-approved copy.
+    private const MANNEQUIN_POSE_DESCRIPTION = '';
+
+    private const MANNEQUIN_FRAMING_DESCRIPTION = '';
+
+    private const MANNEQUIN_BACKGROUND_DESCRIPTION = '';
+
     public function __construct(
         public OutfitStore $outfits,
         public AiQueueGuard $queueGuard,
@@ -67,8 +74,10 @@ class VisualTaskIssuer
             'operation' => 'mannequin_render',
             'outfit_id' => $outfit->id,
             'subject_image_ref' => 'man/dummy.png',
-            'subject_description' => 'A mannequin in the supplied reference image.',
+            'subject_description' => $this->mannequinDescription(),
             'image_mode' => 'composite',
+            'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
+            'inference_parameters' => VisualImageGenerator::INFERENCE_PARAMETERS,
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'fingerprint' => $fingerprint,
@@ -176,6 +185,8 @@ class VisualTaskIssuer
             'subject_description' => $this->subjectDescription($subjectAnalysis),
             'subject_analysis' => $subjectAnalysis,
             'image_mode' => 'composite',
+            'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
+            'inference_parameters' => VisualImageGenerator::INFERENCE_PARAMETERS,
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'outfit_id' => $outfitId,
@@ -348,6 +359,17 @@ class VisualTaskIssuer
         $clothing = $clothing === '' ? 'not specified' : mb_substr($clothing, 0, 56);
 
         return "Person; pose: {$pose}; framing: {$framing}; background: {$background}; current clothing: {$clothing}";
+    }
+
+    private function mannequinDescription(): string
+    {
+        $details = array_filter([
+            self::MANNEQUIN_POSE_DESCRIPTION,
+            self::MANNEQUIN_FRAMING_DESCRIPTION,
+            self::MANNEQUIN_BACKGROUND_DESCRIPTION,
+        ], fn (string $description): bool => trim($description) !== '');
+
+        return implode(' ', ['A mannequin in the supplied reference image.', ...$details]);
     }
 
     public function sourcesAvailable(AiTask $task, Employee|Customer $actor): bool

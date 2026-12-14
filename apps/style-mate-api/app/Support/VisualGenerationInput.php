@@ -6,9 +6,23 @@ use InvalidArgumentException;
 
 class VisualGenerationInput
 {
+    public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v1';
+
+    public const SUPPORTED_PROMPT_TEMPLATE_VERSIONS = [
+        self::PROMPT_TEMPLATE_VERSION,
+    ];
+
+    public const INFERENCE_PARAMETERS = [
+        'size' => '1024x1024',
+        'num_inference_steps' => 4,
+        'guidance_scale' => 1,
+    ];
+
     public readonly array $garmentRefs;
 
     public readonly array $garmentAttributes;
+
+    public readonly array $inferenceParameters;
 
     /**
      * @param  list<string>  $garmentRefs
@@ -21,6 +35,8 @@ class VisualGenerationInput
         array $garmentRefs,
         array $garmentAttributes,
         public readonly string $mode,
+        public readonly string $templateVersion = self::PROMPT_TEMPLATE_VERSION,
+        array $inferenceParameters = [],
     ) {
         if (! in_array($scene, ['mannequin', 'person'], true)) {
             throw new InvalidArgumentException('Scene must be mannequin or person.');
@@ -28,6 +44,10 @@ class VisualGenerationInput
 
         if (! in_array($mode, ['composite', 'separate'], true)) {
             throw new InvalidArgumentException('Mode must be composite or separate.');
+        }
+
+        if (! in_array($templateVersion, self::SUPPORTED_PROMPT_TEMPLATE_VERSIONS, true)) {
+            throw new InvalidArgumentException('The prompt template version is not supported.');
         }
 
         if ($garmentRefs === []) {
@@ -59,5 +79,20 @@ class VisualGenerationInput
 
         $this->garmentRefs = array_values($garmentRefs);
         $this->garmentAttributes = array_values($garmentAttributes);
+        $unknownParameters = array_diff(array_keys($inferenceParameters), array_keys(self::INFERENCE_PARAMETERS));
+
+        if ($unknownParameters !== []) {
+            throw new InvalidArgumentException('Inference parameters contain unsupported options.');
+        }
+
+        if (
+            isset($inferenceParameters['size']) && (! is_string($inferenceParameters['size']) || trim($inferenceParameters['size']) === '')
+            || isset($inferenceParameters['num_inference_steps']) && (! is_int($inferenceParameters['num_inference_steps']) || $inferenceParameters['num_inference_steps'] < 1)
+            || isset($inferenceParameters['guidance_scale']) && (! is_int($inferenceParameters['guidance_scale']) && ! is_float($inferenceParameters['guidance_scale']))
+        ) {
+            throw new InvalidArgumentException('Inference parameters are invalid.');
+        }
+
+        $this->inferenceParameters = [...self::INFERENCE_PARAMETERS, ...$inferenceParameters];
     }
 }

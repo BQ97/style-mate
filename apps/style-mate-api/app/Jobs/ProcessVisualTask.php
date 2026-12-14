@@ -101,14 +101,19 @@ class ProcessVisualTask implements ShouldQueue
 
         $subjectImageRef = $task->input['subject_image_ref'] ?? null;
         $subjectDescription = $task->input['subject_description'] ?? null;
-        $imageMode = $task->input['image_mode'] ?? null;
+        $imageMode = $task->input['image_mode'] ?? 'composite';
+        $templateVersion = $task->input['template_version'] ?? VisualImageGenerator::PROMPT_TEMPLATE_VERSION;
+        $inferenceParameters = $task->input['inference_parameters'] ?? VisualImageGenerator::INFERENCE_PARAMETERS;
 
         if (
             ! is_string($subjectImageRef) || ! $images->exists($subjectImageRef)
             || ! is_string($subjectDescription) || trim($subjectDescription) === ''
             || ! is_string($imageMode) || ! in_array($imageMode, ['composite', 'separate'], true)
+            || ! is_string($templateVersion)
+            || ! in_array($templateVersion, VisualGenerationInput::SUPPORTED_PROMPT_TEMPLATE_VERSIONS, true)
+            || ! is_array($inferenceParameters)
         ) {
-            $this->failTask($task, 'invalid_generation_input', '生成图片所需的主体描述或输入模式无效。');
+            $this->failTask($task, 'invalid_generation_input', '生成图片所需的主体描述、模板版本或输入参数无效。');
 
             return null;
         }
@@ -120,6 +125,8 @@ class ProcessVisualTask implements ShouldQueue
             garmentRefs: $refs,
             garmentAttributes: $task->input['garment_attributes'] ?? [],
             mode: $imageMode,
+            templateVersion: $templateVersion,
+            inferenceParameters: $inferenceParameters,
         ));
         $extension = match ($response->firstImage()->mime()) {
             'image/jpeg' => 'jpg',

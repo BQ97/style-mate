@@ -25,6 +25,8 @@ use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Files\Base64Image;
 use Laravel\Ai\Image;
 use Laravel\Ai\Prompts\AgentPrompt;
+use Laravel\Ai\Prompts\ImagePrompt;
+use RuntimeException;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -163,6 +165,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
             'subject_image_ref' => 'man/dummy.png',
             'subject_description' => 'A mannequin in the supplied reference image.',
             'image_mode' => 'composite',
+            'template_version' => 'visual-generation-v1',
         ]);
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -175,6 +178,88 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
 
     Queue::assertPushed(ProcessVisualTask::class, 1);
 })->with(['public']);
+
+test('visual task retries preserve the saved image mode template and inference options', function () {
+    Storage::fake('public');
+    Queue::fake();
+    Storage::disk('public')->put('man/dummy.png', UploadedFile::fake()->image('dummy.png')->getContent());
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
+    $outfit = Outfit::factory()->create([
+        'customer_id' => $customer->id,
+        'created_by_customer_id' => $customer->id,
+        'status' => 'saved',
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id,
+        'item_snapshot' => ['image_ref' => $imageRef, 'category' => 'tops', 'color' => 'navy'],
+    ]);
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
+        ->assertOk();
+    $task = AiTask::findOrFail($created->json('data.task_id'));
+    $task->update(['input' => [
+        ...$task->input,
+        'image_mode' => 'separate',
+        'inference_parameters' => [
+            'size' => '1024x1024',
+            'num_inference_steps' => 6,
+            'guidance_scale' => 1.5,
+        ],
+    ]]);
+    $savedGenerationOptions = [
+        'image_mode' => 'separate',
+        'template_version' => 'visual-generation-v1',
+        'inference_parameters' => [
+            'size' => '1024x1024',
+            'num_inference_steps' => 6,
+            'guidance_scale' => 1.5,
+        ],
+    ];
+    $requests = [];
+    Image::fake(function (ImagePrompt $prompt) use (&$requests): string {
+        $requests[] = [
+            'prompt' => $prompt->prompt,
+            'provider_options' => $prompt->providerOptions,
+            'attachment_count' => $prompt->attachments->count(),
+        ];
+
+        if (count($requests) === 1) {
+            throw new RuntimeException('Transient image provider failure.');
+        }
+
+        return base64_encode(UploadedFile::fake()->image('generated.png')->getContent());
+    });
+    $job = new ProcessVisualTask($task->id);
+
+    expect(fn () => $job->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class)))
+        ->toThrow(RuntimeException::class, 'Transient image provider failure.');
+    expect(AiTask::findOrFail($task->id)->input)->toMatchArray($savedGenerationOptions);
+
+    $job->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class));
+
+    expect(AiTask::findOrFail($task->id)->status)->toBe('succeeded')
+        ->and(AiTask::findOrFail($task->id)->input)->toMatchArray($savedGenerationOptions)
+        ->and($requests)->toHaveCount(2);
+
+    foreach ($requests as $request) {
+        expect($request['provider_options'])->toBe($savedGenerationOptions['inference_parameters'])
+            ->and($request['attachment_count'])->toBe(2)
+            ->and($request['prompt'])->toContain('The first attached image is the subject.')
+            ->and($request['prompt'])->toContain('Garment reference 1: confirmed attributes [category: tops; color: navy].');
+    }
+
+    $attempts = DB::table('ai_task_attempts')
+        ->where('ai_task_id', $task->id)
+        ->orderBy('attempt_number')
+        ->get();
+    expect($attempts)->toHaveCount(2)
+        ->and($attempts->pluck('status')->all())->toBe(['failed', 'succeeded'])
+        ->and($attempts->pluck('image_mode')->all())->toBe(['separate', 'separate'])
+        ->and($attempts->pluck('template_version')->all())->toBe(['visual-generation-v1', 'visual-generation-v1'])
+        ->and($attempts->map(fn (object $attempt): array => json_decode($attempt->inference_parameters, true))->all())
+        ->toBe([$savedGenerationOptions['inference_parameters'], $savedGenerationOptions['inference_parameters']]);
+});
 
 test('a mannequin task uses the default image provider and model', function () {
     Storage::fake('public');
@@ -273,8 +358,16 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk();
-    expect(AiTask::findOrFail($created->json('data.task_id'))->input['garment_attributes'])
-        ->toBe([['category' => 'tops', 'color' => 'white']]);
+    $task = AiTask::findOrFail($created->json('data.task_id'));
+    expect($task->input['garment_attributes'])
+        ->toBe([['category' => 'tops', 'color' => 'white']])
+        ->and($task->input['image_mode'])->toBe('composite')
+        ->and($task->input['template_version'])->toBe('visual-generation-v1')
+        ->and($task->input['inference_parameters'])->toBe([
+            'size' => '1024x1024',
+            'num_inference_steps' => 4,
+            'guidance_scale' => 1,
+        ]);
 
     $resultRef = $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/outfit-renders/'.$created->json('data.task_id'))
@@ -288,6 +381,7 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
+        'image_mode' => 'composite', 'template_version' => 'visual-generation-v1',
     ]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless')
         && $prompt->contains('category: tops; color: white')

@@ -22,6 +22,11 @@ class AiTaskAttemptRecorder
                 'ai_task_id' => $task->id,
                 'attempt_number' => $number,
                 'status' => 'processing',
+                'image_mode' => is_string($task->input['image_mode'] ?? null) ? $task->input['image_mode'] : null,
+                'template_version' => is_string($task->input['template_version'] ?? null) ? $task->input['template_version'] : null,
+                'inference_parameters' => is_array($task->input['inference_parameters'] ?? null)
+                    ? json_encode($task->input['inference_parameters'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                    : null,
                 'started_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -32,7 +37,7 @@ class AiTaskAttemptRecorder
             $response = $execute();
 
             if ($response instanceof AgentResponse || $response instanceof ImageResponse) {
-                $this->recordResponseMetadata($attemptId, $response);
+                $this->recordResponseMetadata($attemptId, $task, $response);
             }
         } catch (Throwable $exception) {
             $this->finish($attemptId, 'failed', 'execution_error');
@@ -45,13 +50,18 @@ class AiTaskAttemptRecorder
         }
     }
 
-    private function recordResponseMetadata(int $attemptId, AgentResponse|ImageResponse $response): void
+    private function recordResponseMetadata(int $attemptId, AiTask $task, AgentResponse|ImageResponse $response): void
     {
         DB::table('ai_task_attempts')->where('id', $attemptId)->update([
             'provider' => $response->meta->provider,
             'model' => $response->meta->model,
             'input_tokens' => $response->usage->inputTokens > 0 ? $response->usage->inputTokens : null,
             'output_tokens' => $response->usage->outputTokens > 0 ? $response->usage->outputTokens : null,
+            'image_mode' => is_string($task->input['image_mode'] ?? null) ? $task->input['image_mode'] : null,
+            'template_version' => is_string($task->input['template_version'] ?? null) ? $task->input['template_version'] : null,
+            'inference_parameters' => is_array($task->input['inference_parameters'] ?? null)
+                ? json_encode($task->input['inference_parameters'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                : null,
             'updated_at' => now(),
         ]);
     }
