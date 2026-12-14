@@ -23,7 +23,7 @@ class ProcessVisualTask implements ShouldQueue
 
     public int $tries = 4;
 
-    public int $timeout = 60;
+    public int $timeout = 80;
 
     public bool $failOnTimeout = true;
 
@@ -79,12 +79,8 @@ class ProcessVisualTask implements ShouldQueue
             return null;
         }
 
-        $garmentAttributes = [];
-
         if ($operation === 'try_on') {
-            $garmentAttributes = $issuer->tryOnGarmentAttributes($task, $actor);
-
-            if ($garmentAttributes === null || ! $images->uploadedImageExists($task->input['person_image_ref'] ?? '')) {
+            if (! $issuer->sourcesAvailable($task, $actor) || ! $images->uploadedImageExists($task->input['person_image_ref'] ?? '')) {
                 $this->failTask($task, 'source_unavailable', '本人照片已失效。');
 
                 return null;
@@ -99,16 +95,11 @@ class ProcessVisualTask implements ShouldQueue
             return null;
         }
 
-        if ($operation === 'mannequin_render') {
-            $garmentAttributes = $outfit->items->pluck('item_snapshot')->all();
-        }
-
-        $garments = array_map(
-            fn (int $index, string $ref): array => [...($garmentAttributes[$index] ?? []), 'image_ref' => $ref],
-            array_keys($refs),
+        $response = VisualImageGenerator::generate(
             $refs,
+            $task->input['person_image_ref'] ?? null,
+            garmentAttributes: $task->input['garment_attributes'] ?? [],
         );
-        $response = VisualImageGenerator::generate($garments, $task->input['person_image_ref'] ?? null);
         $extension = match ($response->firstImage()->mime()) {
             'image/jpeg' => 'jpg',
             'image/webp' => 'webp',

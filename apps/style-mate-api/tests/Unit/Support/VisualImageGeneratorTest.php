@@ -1,14 +1,12 @@
 <?php
 
-use App\Ai\Agents\RecognitionAgent;
+use App\Ai\Agents\VisualContextAgent;
 use App\Support\VisualImageGenerator;
-use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Intervention\Image\Format;
 use Intervention\Image\Laravel\Facades\Image as InterventionImage;
 use InvalidArgumentException;
-use Laravel\Ai\Exceptions\ProviderConnectionException;
 use Laravel\Ai\Files\Base64Image;
 use Laravel\Ai\Files\Image as ImageAttachment;
 use Laravel\Ai\Image;
@@ -26,6 +24,13 @@ test('mannequin generation sends a single composite of the garment references', 
     Storage::disk('public')->put('man/dummy.png', (string) $mannequin->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/top.png', (string) $firstGarment->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/pants.png', (string) $secondGarment->encodeUsingFormat(Format::PNG));
+    VisualContextAgent::fake([[
+        'subject' => 'Blue faceless mannequin standing against a white wall',
+        'garments' => [
+            ['type' => 'shirt', 'color' => 'red', 'construction' => 'button front', 'coverage' => 'waist length'],
+            ['type' => 'trousers', 'color' => 'green', 'construction' => 'two separate legs', 'coverage' => 'ankle length'],
+        ],
+    ]]);
     $capturedPrompt = null;
     Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
         $capturedPrompt = $prompt;
@@ -33,7 +38,10 @@ test('mannequin generation sends a single composite of the garment references', 
         return base64_encode('generated-image');
     });
 
-    $previewPaths = VisualImageGenerator::generateAndSaveMannequinPreview(['garments/top.png', 'garments/pants.png']);
+    $previewPaths = VisualImageGenerator::generateAndSaveMannequinPreview(
+        ['garments/top.png', 'garments/pants.png'],
+        [['category' => 'tops', 'color' => 'red'], ['category' => 'bottoms', 'color' => 'green']],
+    );
 
     expect(File::exists($previewPaths['composite_path']))->toBeTrue()
         ->and($previewPaths['composite_path'])->toStartWith(storage_path('app/visual-image-previews').DIRECTORY_SEPARATOR)
@@ -46,7 +54,13 @@ test('mannequin generation sends a single composite of the garment references', 
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains('exactly one complete outfit image'))->toBeTrue()
         ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue()
+        ->and($capturedPrompt->contains('Blue faceless mannequin standing against a white wall'))->toBeTrue()
+        ->and($capturedPrompt->contains('category: tops'))->toBeTrue()
+        ->and($capturedPrompt->contains('two separate legs'))->toBeTrue()
         ->and($capturedPrompt->contains('Do not reproduce the grid'))->toBeTrue();
+    VisualContextAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
+        && $prompt->attachments->first() instanceof Base64Image
+        && $prompt->contains('all 2 garment references'));
 
     $composite = InterventionImage::decodeBinary($capturedPrompt->attachments->first()->content());
 
@@ -57,7 +71,7 @@ test('mannequin generation sends a single composite of the garment references', 
         ->and($composite->colorAt(1280, 768)->toHex())->toBe('00ff00');
 });
 
-test('try-on generation describes the garment cells in its composite', function (array $garmentRefs, array $attributes, string $layout, array $garmentPixels, ?array $recognized = null) {
+test('try-on generation analyzes the current image and lays out garment references', function (array $garmentRefs, string $layout, array $garmentPixels) {
     Storage::fake('public');
     $person = InterventionImage::createImage(64, 96)->fill('ff0000');
     $shirt = InterventionImage::createImage(64, 96)->fill('00ff00');
@@ -67,16 +81,15 @@ test('try-on generation describes the garment cells in its composite', function 
     Storage::disk('public')->put('garments/shirt.png', (string) $shirt->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/pants.png', (string) $pants->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/coat.png', (string) $coat->encodeUsingFormat(Format::PNG));
-    Exceptions::fake();
-
-    if ($recognized !== null) {
-        RecognitionAgent::fake(array_map(fn (array $item): array => ['attributes' => $item], $recognized))->preventStrayPrompts();
-    } elseif ($attributes === []) {
-        RecognitionAgent::fake(fn () => throw ProviderConnectionException::forProvider('test'));
-    } else {
-        RecognitionAgent::fake()->preventStrayPrompts();
-    }
-
+    VisualContextAgent::fake([[
+        'subject' => 'Person posing in a red coat before a brick wall',
+        'garments' => array_map(fn (string $ref): array => [
+            'type' => str_contains($ref, 'pants') ? 'long trousers' : 'upper garment',
+            'color' => 'from current reference',
+            'construction' => 'visible seams',
+            'coverage' => 'original length',
+        ], $garmentRefs),
+    ]]);
     $capturedPrompt = null;
     Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
         $capturedPrompt = $prompt;
@@ -84,7 +97,7 @@ test('try-on generation describes the garment cells in its composite', function 
         return base64_encode('generated-image');
     });
 
-    $previewPaths = VisualImageGenerator::generateAndSaveTryOnPreview('person.png', $garmentRefs, $attributes);
+    $previewPaths = VisualImageGenerator::generateAndSaveTryOnPreview('person.png', $garmentRefs);
 
     expect(File::exists($previewPaths['composite_path']))->toBeTrue()
         ->and($previewPaths['composite_path'])->toStartWith(storage_path('app/visual-image-previews').DIRECTORY_SEPARATOR)
@@ -93,31 +106,17 @@ test('try-on generation describes the garment cells in its composite', function 
     $savedComposite = InterventionImage::decodeBinary(File::get($previewPaths['composite_path']));
     expect($savedComposite->width())->toBe(1536)->and($savedComposite->height())->toBe(1024);
     File::delete([$previewPaths['composite_path'], $previewPaths['generated_path']]);
-
-    if ($attributes === []) {
-        RecognitionAgent::assertPromptedTimes(count($garmentRefs));
-
-        foreach ($garmentRefs as $ref) {
-            RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
-                && $prompt->attachments->first()->path === $ref);
-        }
-    } else {
-        RecognitionAgent::assertNeverPrompted();
-    }
-
-    if ($attributes === [] && $recognized === null) {
-        Exceptions::assertReported(ProviderConnectionException::class);
-    }
+    VisualContextAgent::assertPromptedTimes(1);
 
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains($layout))->toBeTrue()
+        ->and($capturedPrompt->contains('Person posing in a red coat before a brick wall'))->toBeTrue()
+        ->and($capturedPrompt->contains('Garment reference 1:'))->toBeTrue()
         ->and($capturedPrompt->contains('carry its fabric continuously from the waist to its original hem'))->toBeTrue()
-        ->and($capturedPrompt->contains('old underlayers, neckwear, and collars'))->toBeTrue()
         ->and($capturedPrompt->contains('one continuous image of the dressed subject'))->toBeTrue();
 
     $attachment = $capturedPrompt->attachments->first();
     expect($attachment)->toBeInstanceOf(Base64Image::class);
-
     $composite = InterventionImage::decodeBinary($attachment->content());
     $personPixelX = count($garmentRefs) > 2 ? 384 : 512;
 
@@ -129,38 +128,43 @@ test('try-on generation describes the garment cells in its composite', function 
         expect($composite->colorAt($x, $y)->toHex())->toBe($color);
     }
 })->with([
-    'one centered reference when the recognition provider is unavailable' => [
+    'one centered garment' => [
         ['garments/pants.png'],
-        [],
-        'The garment is in the centered right-hand reference.',
+        'Use the garment in the centered right-hand reference.',
         [[1280, 512, '0000ff']],
     ],
-    'two stacked references with the lower garment supplied first' => [
+    'two stacked garments' => [
         ['garments/pants.png', 'garments/shirt.png'],
-        [['category' => 'bottoms', 'subcategory' => 'flared_jeans', 'color' => 'black'], ['category' => 'tops', 'pattern' => 'striped']],
-        'The black flared jeans is in the upper-right reference and the striped top is in the lower-right reference.',
+        'Use the garment in the upper-right reference and the garment in the lower-right reference.',
         [[1280, 256, '0000ff'], [1280, 768, '00ff00']],
     ],
-    'two references with attributes inferred from the garment photos' => [
-        ['garments/shirt.png', 'garments/pants.png'],
-        [],
-        'The white hoodie is in the upper-right reference and the black full-length trousers is in the lower-right reference.',
-        [[1280, 256, '00ff00'], [1280, 768, '0000ff']],
-        [['subcategory' => 'hoodie', 'color' => 'white'], ['subcategory' => 'full-length trousers', 'color' => 'black']],
-    ],
-    'three references in two columns' => [
+    'three garments in two columns' => [
         ['garments/shirt.png', 'garments/pants.png', 'garments/coat.png'],
-        [['category' => 'tops'], [], ['category' => 'outerwear', 'color' => 'yellow']],
-        'Read the right-hand garment grid from left to right, row by row, starting at the top: top; garment; yellow outerwear.',
+        'Read the right-hand garment grid from left to right, row by row, starting at the top.',
         [[940, 220, '00ff00'], [1320, 220, '0000ff'], [940, 730, 'ffff00']],
     ],
 ]);
 
-test('retry mode sends the person and each garment as separate ordered images', function () {
+test('retry mode scales oversized images and preserves attachment order and source files', function () {
     Storage::fake('public');
-    foreach (['person.png', 'garments/pants.png', 'garments/shirt.png'] as $ref) {
-        Storage::disk('public')->put($ref, (string) InterventionImage::createImage(64, 96)->fill('ff0000')->encodeUsingFormat(Format::PNG));
+    $sourceImages = [
+        'person.png' => [64, 96, 'ff0000'],
+        'garments/pants.png' => [1200, 1235, '00ff00'],
+        'garments/shirt.png' => [1800, 800, '0000ff'],
+    ];
+    $originalContents = [];
+
+    foreach ($sourceImages as $ref => [$width, $height, $color]) {
+        $originalContents[$ref] = (string) InterventionImage::createImage($width, $height)->fill($color)->encodeUsingFormat(Format::PNG);
+        Storage::disk('public')->put($ref, $originalContents[$ref]);
     }
+    VisualContextAgent::fake([[
+        'subject' => 'Person standing upright',
+        'garments' => [
+            ['type' => 'trousers', 'color' => 'green', 'construction' => 'two legs', 'coverage' => 'ankle length'],
+            ['type' => 'shirt', 'color' => 'blue', 'construction' => 'crew neck', 'coverage' => 'waist length'],
+        ],
+    ]]);
     $capturedPrompt = null;
     Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
         $capturedPrompt = $prompt;
@@ -171,16 +175,30 @@ test('retry mode sends the person and each garment as separate ordered images', 
     $previewPaths = VisualImageGenerator::generateAndSaveTryOnPreview('person.png', [
         'garments/pants.png',
         'garments/shirt.png',
-    ], [
-        ['subcategory' => 'flared jeans', 'color' => 'black'],
-        ['category' => 'tops', 'color' => 'white'],
     ], retry: true);
 
     expect($capturedPrompt->attachments)->toHaveCount(3)
-        ->and($capturedPrompt->attachments->pluck('path')->all())->toBe(['person.png', 'garments/pants.png', 'garments/shirt.png'])
-        ->and($capturedPrompt->attachments->every(fn ($attachment): bool => $attachment instanceof ImageAttachment && $attachment->disk === 'public'))->toBeTrue()
-        ->and($capturedPrompt->contains('image 2: black flared jeans; image 3: white top'))->toBeTrue()
+        ->and($capturedPrompt->attachments[0])->toBeInstanceOf(ImageAttachment::class)
+        ->and($capturedPrompt->attachments[0]->path)->toBe('person.png')
+        ->and($capturedPrompt->attachments[1])->toBeInstanceOf(Base64Image::class)
+        ->and($capturedPrompt->attachments[2])->toBeInstanceOf(Base64Image::class)
+        ->and($capturedPrompt->contains('The following 2 images are individual garment references'))->toBeTrue()
+        ->and($capturedPrompt->contains('Garment reference 1:'))->toBeTrue()
+        ->and($capturedPrompt->contains('Garment reference 2:'))->toBeTrue()
         ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue();
+
+    foreach ([1 => ['00ff00', 1200 / 1235], 2 => ['0000ff', 1800 / 800]] as $index => [$color, $ratio]) {
+        $attachment = InterventionImage::decodeBinary($capturedPrompt->attachments[$index]->content());
+        expect($attachment->width())->toBeLessThanOrEqual(1536)
+            ->and($attachment->height())->toBeLessThanOrEqual(1024)
+            ->and($attachment->colorAt(intdiv($attachment->width(), 2), intdiv($attachment->height(), 2))->toHex())->toBe($color)
+            ->and(abs($attachment->width() / $attachment->height() - $ratio))->toBeLessThan(0.002);
+    }
+
+    foreach ($originalContents as $ref => $contents) {
+        expect(Storage::disk('public')->get($ref))->toBe($contents);
+    }
+
     expect(File::exists($previewPaths['composite_path']))->toBeTrue()
         ->and(File::get($previewPaths['generated_path']))->toBe('generated-image');
     File::delete([$previewPaths['composite_path'], $previewPaths['generated_path']]);
@@ -188,4 +206,51 @@ test('retry mode sends the person and each garment as separate ordered images', 
 
 test('generation requires at least one garment', function () {
     expect(fn () => VisualImageGenerator::generate([]))->toThrow(InvalidArgumentException::class);
+});
+
+test('generation rejects attributes that do not match the reference order', function () {
+    expect(fn () => VisualImageGenerator::generate(['one.png', 'two.png'], garmentAttributes: [['color' => 'red']]))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+test('generation changes the image prompt when the current image analysis changes', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garment.png', $image);
+    VisualContextAgent::fake([
+        ['subject' => 'standing by a window', 'garments' => [
+            ['type' => 'coat', 'color' => 'red', 'construction' => 'double breasted', 'coverage' => 'knee length'],
+        ]],
+        ['subject' => 'sitting in a garden', 'garments' => [
+            ['type' => 'coat', 'color' => 'blue', 'construction' => 'single breasted', 'coverage' => 'hip length'],
+        ]],
+    ]);
+    $prompts = [];
+    Image::fake(function (ImagePrompt $prompt) use (&$prompts): string {
+        $prompts[] = $prompt->prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(['garment.png'], 'person.png');
+    VisualImageGenerator::generate(['garment.png'], 'person.png');
+
+    expect($prompts)->toHaveCount(2)
+        ->and($prompts[0])->toContain('standing by a window', 'double breasted', 'knee length')
+        ->and($prompts[1])->toContain('sitting in a garden', 'single breasted', 'hip length')
+        ->and($prompts[0])->not->toBe($prompts[1]);
+});
+
+test('generation stops when visual analysis omits a garment reference', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garment.png', $image);
+    VisualContextAgent::fake([['subject' => 'standing person', 'garments' => []]]);
+    Image::fake();
+
+    expect(fn () => VisualImageGenerator::generate(['garment.png'], 'person.png'))
+        ->toThrow(RuntimeException::class);
+    Image::assertNothingGenerated();
 });

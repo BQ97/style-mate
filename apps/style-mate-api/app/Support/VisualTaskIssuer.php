@@ -50,7 +50,11 @@ class VisualTaskIssuer
             return [422, '请先保存方案再生成假人展示图。'];
         }
 
-        $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
+        $snapshots = $outfit->items->pluck('item_snapshot')->all();
+        $refs = array_map(fn (array $snapshot): ?string => $snapshot['image_ref'] ?? null, $snapshots);
+        $attributes = array_map(fn (array $snapshot): array => Arr::only($snapshot, [
+            'category', 'subcategory', 'color', 'secondary_color', 'pattern',
+        ]), $snapshots);
 
         if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn ($ref): bool => ! $this->images->exists($ref))) {
             return [422, '方案衣物原图不可用，请重新上传。'];
@@ -62,6 +66,7 @@ class VisualTaskIssuer
             'operation' => 'mannequin_render',
             'outfit_id' => $outfit->id,
             'image_refs' => $refs,
+            'garment_attributes' => $attributes,
             'fingerprint' => $fingerprint,
         ], $outfit->id, $outfit->taxonomy_version_id ?? $this->outfits->taxonomy->publishedVersionId());
     }
@@ -92,7 +97,11 @@ class VisualTaskIssuer
 
             Gate::forUser($actor)->authorize('view', $outfit);
 
-            $refs = $outfit->items->pluck('item_snapshot')->pluck('image_ref')->all();
+            $snapshots = $outfit->items->pluck('item_snapshot')->all();
+            $refs = array_map(fn (array $snapshot): ?string => $snapshot['image_ref'] ?? null, $snapshots);
+            $attributes = array_map(fn (array $snapshot): array => Arr::only($snapshot, [
+                'category', 'subcategory', 'color', 'secondary_color', 'pattern',
+            ]), $snapshots);
             $taxonomyVersionId = $outfit->taxonomy_version_id ?? $taxonomyVersionId;
         } else {
             $garmentIds = $input['garment_ids'];
@@ -118,6 +127,9 @@ class VisualTaskIssuer
             }
 
             $refs = array_map(fn (int $id): ?string => $garments[$id]->image_ref, $garmentIds);
+            $attributes = array_map(fn (int $id): array => $garments[$id]->only([
+                'category', 'subcategory', 'color', 'secondary_color', 'pattern',
+            ]), $garmentIds);
         }
 
         if (
@@ -131,6 +143,7 @@ class VisualTaskIssuer
             'operation' => 'try_on',
             'person_image_ref' => $input['person_image_ref'],
             'image_refs' => $refs,
+            'garment_attributes' => $attributes,
             'outfit_id' => $outfitId,
             'garment_ids' => $input['garment_ids'] ?? null,
         ], $outfitId, $taxonomyVersionId);
@@ -202,40 +215,29 @@ class VisualTaskIssuer
 
     public function sourcesAvailable(AiTask $task, Employee|Customer $actor): bool
     {
-        return $this->tryOnGarmentAttributes($task, $actor) !== null;
-    }
-
-    /**
-     * @return list<array{category?: ?string, subcategory?: ?string, color?: ?string, pattern?: ?string}>|null
-     */
-    public function tryOnGarmentAttributes(AiTask $task, Employee|Customer $actor): ?array
-    {
         $refs = $task->input['image_refs'] ?? null;
 
         if (! is_array($refs) || $refs === []) {
-            return null;
+            return false;
         }
 
-        $attributeFields = ['category', 'subcategory', 'color', 'pattern'];
         $outfitId = $task->input['outfit_id'] ?? null;
 
         if ($outfitId !== null) {
             $outfit = $this->outfits->visible($actor, $task->store_id)->find($outfitId);
             $snapshots = $outfit?->items->pluck('item_snapshot');
 
-            return $snapshots?->pluck('image_ref')->all() === $refs
-                ? $snapshots->map(fn (array $snapshot): array => Arr::only($snapshot, $attributeFields))->all()
-                : null;
+            return $snapshots?->pluck('image_ref')->all() === $refs;
         }
 
         $garmentIds = $task->input['garment_ids'] ?? null;
 
         if (! is_array($garmentIds) || $garmentIds === []) {
-            return null;
+            return false;
         }
 
         if (count($garmentIds) > 4 || count(array_unique($garmentIds)) !== count($garmentIds)) {
-            return null;
+            return false;
         }
 
         $query = Garment::query()->whereKey($garmentIds);
@@ -253,14 +255,10 @@ class VisualTaskIssuer
             });
         }
 
-        $available = $query->get(['id', 'image_ref', ...$attributeFields])->keyBy('id');
+        $available = $query->get(['id', 'image_ref'])->keyBy('id');
 
-        if ($available->count() !== count($garmentIds)
-            || array_map(fn (int $id): ?string => $available->get($id)?->image_ref, $garmentIds) !== $refs) {
-            return null;
-        }
-
-        return array_map(fn (int $id): array => $available[$id]->only($attributeFields), $garmentIds);
+        return $available->count() === count($garmentIds)
+            && array_map(fn (int $id): ?string => $available->get($id)?->image_ref, $garmentIds) === $refs;
     }
 
     /**
