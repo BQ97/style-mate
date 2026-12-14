@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   createTryOnTask: vi.fn(),
   deleteTryOnTask: vi.fn(),
   fetchPrivateImage: vi.fn(),
-  uploadPrivateImage: vi.fn(),
+  uploadSubjectPhoto: vi.fn(),
+  retrySubjectPhoto: vi.fn(),
   requireBusinessAccess: vi.fn(),
 }))
 vi.mock('@/api/outfit', () => mocks)
@@ -69,7 +70,14 @@ describe('try-on creation and history', () => {
       outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
       items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
     })
-    mocks.uploadPrivateImage.mockResolvedValue({ url: 'uploads/person.png' })
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'succeeded',
+      error_code: null,
+      error_message: null,
+    })
     mocks.createTryOnTask.mockResolvedValue(8)
     mocks.getTryOnTask.mockResolvedValue(pending)
     const wrapper = openPage()
@@ -86,8 +94,8 @@ describe('try-on creation and history', () => {
     await nextTick()
     await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
     await flushPromises()
-    expect(mocks.uploadPrivateImage).toHaveBeenCalledWith('/tmp/person.png')
-    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ person_image_ref: 'uploads/person.png', outfit_id: 4 })
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledWith('/tmp/person.png')
+    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
     expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
     wrapper.unmount()
   })
@@ -96,7 +104,7 @@ describe('try-on creation and history', () => {
     let resolve!: (value: unknown) => void
     mocks.listStoreGarments.mockResolvedValue({ ...page, data: [{ id: 1, store_id: 2, category: '衣物', image_ref: 'uploads/item.png' }] })
     mocks.fetchPrivateImage.mockResolvedValue('https://example.test/item.png')
-    mocks.uploadPrivateImage.mockReturnValue(new Promise(done => resolve = done))
+    mocks.uploadSubjectPhoto.mockReturnValue(new Promise(done => resolve = done))
     const wrapper = openPage()
     await flushPromises()
     await wrapper.findAll('.mode-row text')[1].trigger('click')
@@ -106,7 +114,14 @@ describe('try-on creation and history', () => {
     vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
     await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
     mocks.scope!.value = { employeeId: 1, storeId: 3, accessToken: 'token' }
-    resolve({ url: 'uploads/person.png' })
+    resolve({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'succeeded',
+      error_code: null,
+      error_message: null,
+    })
     await flushPromises()
     expect(mocks.createTryOnTask).not.toHaveBeenCalled()
     wrapper.unmount()

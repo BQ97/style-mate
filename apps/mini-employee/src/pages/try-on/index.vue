@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Garment, OutfitRecord } from '@/api/outfit'
 import type { TryOnTask } from '@/api/try-on'
-import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
+import { fetchPrivateImage, retrySubjectPhoto, uploadSubjectPhoto } from '@/api/images'
 import { getOutfit, listOutfits, listStoreGarments } from '@/api/outfit'
 import { createTryOnTask, deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
 import { getOutfitSessionSnapshot, isSameOutfitSession } from '@/pages/outfit/session'
@@ -16,6 +16,12 @@ const selectedOutfit = ref<OutfitRecord | null>(null)
 const selectedGarments = ref<Garment[]>([])
 const imagePreview = ref('')
 const personPhoto = ref('')
+const subjectId = ref<number | null>(null)
+const subjectTaskId = ref<number | null>(null)
+const subjectStatus = ref<'pending' | 'processing' | 'succeeded' | 'failed' | null>(null)
+const subjectError = ref('')
+const subjectUploading = ref(false)
+const subjectRetrying = ref(false)
 const resultImage = ref('')
 const resultImageError = ref('')
 const submitError = ref('')
@@ -71,6 +77,12 @@ function clearState() {
   selectedGarments.value = []
   imagePreview.value = ''
   personPhoto.value = ''
+  subjectId.value = null
+  subjectTaskId.value = null
+  subjectStatus.value = null
+  subjectError.value = ''
+  subjectUploading.value = false
+  subjectRetrying.value = false
   resultImage.value = ''
   resultImageError.value = ''
   submitError.value = ''
@@ -237,6 +249,10 @@ function choosePersonPhoto() {
     success: (result) => {
       if (current(scope, epoch)) {
         personPhoto.value = result.tempFilePaths[0] || ''
+        subjectId.value = null
+        subjectTaskId.value = null
+        subjectStatus.value = null
+        subjectError.value = ''
         submitError.value = ''
       }
     },
@@ -247,8 +263,36 @@ function choosePersonPhoto() {
   })
 }
 
+async function retrySubjectAnalysis() {
+  if (!subjectId.value || subjectRetrying.value || submitting.value)
+    return
+  const scope = getOutfitSessionSnapshot()
+  if (!scope || !active)
+    return
+  const epoch = generation
+  subjectRetrying.value = true
+  subjectError.value = ''
+  try {
+    const result = await retrySubjectPhoto(subjectId.value)
+    if (!current(scope, epoch))
+      return
+    subjectTaskId.value = result.subject_analysis_task_id
+    subjectStatus.value = result.status
+    if (result.status !== 'succeeded')
+      subjectError.value = result.error_message || '人物主体分析仍未完成，请稍后重试。'
+  }
+  catch (error) {
+    if (current(scope, epoch))
+      subjectError.value = errorMessage(error, '主体分析重试失败，请重试。')
+  }
+  finally {
+    if (current(scope, epoch))
+      subjectRetrying.value = false
+  }
+}
+
 async function submitTryOn() {
-  if (submitting.value || !requireBusinessAccess())
+  if (submitting.value || subjectUploading.value || subjectRetrying.value || !requireBusinessAccess())
     return
   const scope = getOutfitSessionSnapshot()
   if (!scope || !active)
@@ -264,12 +308,22 @@ async function submitTryOn() {
   submitting.value = true
   submitError.value = ''
   try {
-    const uploaded = await uploadPrivateImage(photo)
+    subjectUploading.value = true
+    subjectError.value = ''
+    const uploaded = await uploadSubjectPhoto(photo)
+    subjectUploading.value = false
     if (!current(scope, epoch))
       return
+    subjectId.value = uploaded.subject_id
+    subjectTaskId.value = uploaded.subject_analysis_task_id
+    subjectStatus.value = uploaded.status
+    if (uploaded.status !== 'succeeded') {
+      subjectError.value = uploaded.error_message || '人物主体分析失败，请重试。'
+      return
+    }
     const id = outfit
-      ? await createTryOnTask({ person_image_ref: uploaded.url, outfit_id: outfit.id })
-      : await createTryOnTask({ person_image_ref: uploaded.url, garment_ids: garmentIds })
+      ? await createTryOnTask({ subject_id: uploaded.subject_id, outfit_id: outfit.id })
+      : await createTryOnTask({ subject_id: uploaded.subject_id, garment_ids: garmentIds })
     if (!current(scope, epoch))
       return
     personPhoto.value = ''
@@ -277,8 +331,10 @@ async function submitTryOn() {
     void loadHistory()
   }
   catch (error) {
-    if (current(scope, epoch))
-      submitError.value = errorMessage(error, '试穿任务创建失败，请重试。')
+    if (current(scope, epoch)) {
+      subjectUploading.value = false
+      submitError.value = errorMessage(error, '人物照片上传或试穿任务创建失败，请重试。')
+    }
   }
   finally {
     if (current(scope, epoch))
@@ -494,6 +550,12 @@ onUnload(() => {
         {{ personPhoto ? '重新选择本人照片' : '选择本人照片' }}
       </wd-button>
       <image v-if="personPhoto" class="preview" :src="personPhoto" mode="aspectFit" />
+      <text v-if="subjectUploading" class="card-note">正在上传并分析人物主体…</text>
+      <text v-if="subjectStatus === 'processing' || subjectStatus === 'pending'" class="card-note">主体分析处理中，成功后才能创建试穿任务。</text>
+      <text v-if="subjectStatus === 'failed' || subjectError" class="privacy-note">{{ subjectError || '人物主体分析失败，请重试。' }}</text>
+      <wd-button v-if="subjectId && subjectStatus !== 'succeeded'" class="card-action" variant="plain" :disabled="subjectRetrying || submitting" @click="retrySubjectAnalysis">
+        {{ subjectRetrying ? '正在重试主体分析…' : '重试主体分析' }}
+      </wd-button>
       <text v-if="submitError" class="privacy-note">{{ submitError }}</text>
       <wd-button class="card-action" type="primary" :disabled="submitting" @click="submitTryOn">
         {{ submitting ? '正在创建试穿任务…' : '开始试穿' }}

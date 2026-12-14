@@ -850,7 +850,7 @@
   - `outfit_id`：`'required_without:garment_ids' 'prohibits:garment_ids' 'integer' 'min:1' 'exists:outfits id'`
   - `garment_ids`：`'required_without:outfit_id' 'prohibits:outfit_id' 'array' 'min:1' 'max:4'`
   - `garment_ids.*`：`'required' 'integer' 'min:1' 'distinct' 'exists:garments id'`
-  - `person_image_ref`：`'required' 'string' 'max:2048'`
+  - `subject_id`：`'required' 'integer' 'min:1'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}`

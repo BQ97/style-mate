@@ -21,7 +21,7 @@ describe('try-on API', () => {
     http.httpGet.mockResolvedValueOnce({ current_page: 1, last_page: 1, data: [task] }).mockResolvedValueOnce(task)
     http.httpDelete.mockResolvedValueOnce({ task_id: 8, deleted: true })
     http.httpPost.mockResolvedValueOnce({ task_id: 8, status: 'pending', is_simulated: false })
-    const input = { person_image_ref: 'uploads/person.png', outfit_id: 4 }
+    const input = { subject_id: 21, outfit_id: 4 }
     expect(await createTryOnTask(input)).toBe(8)
     const page = await listTryOnTasks(1)
     expect(page.data[0].result).toEqual({ image_ref: 'private-result' })
@@ -43,7 +43,7 @@ describe('try-on API', () => {
     http.httpDelete.mockResolvedValueOnce({ task_id: 9, deleted: true })
     await expect(deleteTryOnTask(8)).rejects.toThrow()
     http.httpPost.mockResolvedValueOnce({ task_id: 8, status: 'pending', is_simulated: true })
-    await expect(createTryOnTask({ person_image_ref: 'uploads/person.png', garment_ids: [1] })).rejects.toThrow()
+    await expect(createTryOnTask({ subject_id: 21, garment_ids: [1] })).rejects.toThrow()
     http.httpGet.mockResolvedValueOnce({ ...task, result: null })
     await expect(getTryOnTask(8)).rejects.toThrow()
   })

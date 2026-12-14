@@ -12,7 +12,7 @@ export interface TryOnTask {
   error_message: string | null
 }
 
-export type TryOnInput = { person_image_ref: string } & (
+export type TryOnInput = { subject_id: number } & (
   | { outfit_id: number, garment_ids?: never }
   | { garment_ids: number[], outfit_id?: never }
 )

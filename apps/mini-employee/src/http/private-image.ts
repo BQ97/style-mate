@@ -12,6 +12,15 @@ export interface PrivateImageUpload {
   visibility: string
 }
 
+export interface SubjectPhotoUpload {
+  image_url: string
+  subject_id: number
+  subject_analysis_task_id: number
+  status: 'pending' | 'processing' | 'succeeded' | 'failed'
+  error_code: string | null
+  error_message: string | null
+}
+
 interface ApiEnvelope {
   ret?: number
   code?: number
@@ -128,6 +137,105 @@ export async function uploadPrivateImage(path: string): Promise<PrivateImageUplo
         }
       },
       fail: () => reject(new Error('图片上传失败，请检查网络后重试')),
+    })
+  })
+}
+
+export async function uploadSubjectPhoto(path: string): Promise<SubjectPhotoUpload> {
+  const session = sessionSnapshot()
+  assertSession(session)
+  const [image, size] = await Promise.all([readImageInfo(path), readFileSize(path)])
+  let type = image.type?.toLowerCase()
+  // #ifdef H5
+  if (!type && path.startsWith('blob:')) {
+    const blob = await (await fetch(path)).blob()
+    type = blob.type.split('/')[1]?.toLowerCase()
+  }
+  // #endif
+  if (!type || !allowedTypes.includes(type))
+    throw new Error('图片仅支持 JPG、JPEG、PNG 或 WebP 格式')
+  if (!Number.isFinite(size) || size <= 0 || size > maxImageSize)
+    throw new Error('图片大小必须大于 0 且不超过 10 MB')
+  assertSession(session)
+
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: '/employee/subjects',
+      filePath: path,
+      name: 'file',
+      success: (response) => {
+        try {
+          assertSession(session)
+          const envelope = parseEnvelope(response.data)
+          const code = envelope?.ret ?? envelope?.code
+          if (response.statusCode < 200 || response.statusCode >= 300 || (code !== 0 && code !== 200))
+            throw apiError(response.statusCode, envelope)
+          const data = envelope?.data
+          if (typeof data !== 'object' || data === null
+            || !('image_url' in data) || typeof data.image_url !== 'string'
+            || !('subject_id' in data) || !Number.isSafeInteger(data.subject_id) || Number(data.subject_id) <= 0
+            || !('subject_analysis_task_id' in data) || !Number.isSafeInteger(data.subject_analysis_task_id) || Number(data.subject_analysis_task_id) <= 0
+            || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))
+            || !('error_code' in data) || !(data.error_code === null || typeof data.error_code === 'string')
+            || !('error_message' in data) || !(data.error_message === null || typeof data.error_message === 'string')) {
+            throw new Error('主体照片上传响应格式无效')
+          }
+          resolve({
+            image_url: data.image_url,
+            subject_id: Number(data.subject_id),
+            subject_analysis_task_id: Number(data.subject_analysis_task_id),
+            status: data.status as SubjectPhotoUpload['status'],
+            error_code: typeof data.error_code === 'string' ? data.error_code : null,
+            error_message: typeof data.error_message === 'string' ? data.error_message : null,
+          })
+        }
+        catch (error) {
+          reject(error)
+        }
+      },
+      fail: () => reject(new Error('人物主体照片上传失败，请检查网络后重试')),
+    })
+  })
+}
+
+export async function retrySubjectPhoto(subjectId: number): Promise<SubjectPhotoUpload> {
+  if (!Number.isSafeInteger(subjectId) || subjectId <= 0)
+    throw new Error('人物主体编号无效')
+  const session = sessionSnapshot()
+  assertSession(session)
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: `/employee/subjects/${subjectId}/retry`,
+      method: 'POST',
+      success: (response) => {
+        try {
+          assertSession(session)
+          const envelope = parseEnvelope(typeof response.data === 'string' ? response.data : JSON.stringify(response.data))
+          const code = envelope?.ret ?? envelope?.code
+          if (response.statusCode < 200 || response.statusCode >= 300 || (code !== 0 && code !== 200))
+            throw apiError(response.statusCode, envelope)
+          const data = envelope?.data
+          if (typeof data !== 'object' || data === null
+            || !('subject_id' in data) || data.subject_id !== subjectId
+            || !('subject_analysis_task_id' in data) || !Number.isSafeInteger(data.subject_analysis_task_id)
+            || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))) {
+            throw new Error('主体分析重试响应格式无效')
+          }
+          resolve({
+            image_url: 'image_url' in data && typeof data.image_url === 'string' ? data.image_url : '',
+            subject_id: subjectId,
+            subject_analysis_task_id: Number(data.subject_analysis_task_id),
+            status: data.status as SubjectPhotoUpload['status'],
+            error_code: 'error_code' in data && typeof data.error_code === 'string' ? data.error_code : null,
+            error_message: 'error_message' in data && typeof data.error_message === 'string' ? data.error_message : null,
+          })
+        }
+        catch (error) {
+          reject(error)
+        }
+      },
+      fail: () => reject(new Error('主体分析重试失败，请检查网络后重试')),
     })
   })
 }
