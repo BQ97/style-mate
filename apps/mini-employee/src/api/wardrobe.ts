@@ -80,6 +80,10 @@ export interface WardrobeQuery {
   source?: WardrobeSource
 }
 
+export function hasRequiredGarmentImage(imageRef: string | null | undefined, localImage: string) {
+  return Boolean((typeof imageRef === 'string' && imageRef.trim()) || localImage.trim())
+}
+
 export interface RecognitionSessionScope {
   employeeId: number
   branchId: string

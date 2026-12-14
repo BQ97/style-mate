@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RecognitionSessionScope, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
-import { clearRecognitionImagesExcept, createWardrobeItem, getRecognitionTask, getRememberedRecognitionImage, getWardrobeItem, isSameRecognitionScope, updateWardrobeItem } from '@/api/wardrobe'
+import { clearRecognitionImagesExcept, createWardrobeItem, getRecognitionTask, getRememberedRecognitionImage, getWardrobeItem, hasRequiredGarmentImage, isSameRecognitionScope, updateWardrobeItem } from '@/api/wardrobe'
 import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
@@ -66,6 +66,7 @@ const seasonPickerValue = computed({
     form.seasons = values[0] ? [values[0]] : []
   },
 })
+const canSubmitImage = computed(() => hasRequiredGarmentImage(imageRef.value, form.localImage))
 
 function currentPageScope(): RecognitionSessionScope | null {
   const employeeId = userStore.userInfo.userId
@@ -306,6 +307,20 @@ onLoad((options) => {
   else if (Number.isSafeInteger(taskId) && taskId > 0) {
     void loadRecognitionCandidate(taskId)
   }
+  else if (typeof options?.imageRef === 'string' && options.imageRef) {
+    try {
+      imageRef.value = decodeURIComponent(options.imageRef)
+      void fetchPrivateImage(imageRef.value).then((source) => {
+        if (isSameRecognitionScope(pageScope, currentPageScope()))
+          form.localImage = source
+      }).catch(() => {
+        saveError.value = '原图片暂时无法读取，请重新拍摄或选择衣物照片。'
+      })
+    }
+    catch {
+      saveError.value = '原图片引用无效，请重新拍摄或选择衣物照片。'
+    }
+  }
 })
 
 onShow(() => {
@@ -349,12 +364,22 @@ async function savePiece() {
     uni.showToast({ title: '无法恢复识别原图，请重新识别或手动录入', icon: 'none' })
     return
   }
+  if (!canSubmitImage.value) {
+    saveError.value = garmentId.value
+      ? '这件衣物当前没有照片，请先补充衣物照片再保存。'
+      : '新建衣物必须先拍摄或选择有效的衣物照片。'
+    uni.showToast({ title: saveError.value, icon: 'none' })
+    return
+  }
 
   saving.value = true
   saveError.value = ''
   try {
     if (form.localImage && !imageRef.value) {
       const upload = await uploadPrivateImage(form.localImage)
+      if (!upload.url) {
+        throw new Error('图片上传成功但未返回有效图片引用')
+      }
       if (!isSameRecognitionScope(scope, currentPageScope())) {
         resetFormForSessionChange()
         pageScope = currentPageScope()
@@ -436,7 +461,7 @@ async function savePiece() {
     <view class="intro">
       <text class="eyebrow">{{ garmentId ? 'EDIT PIECE' : 'NEW PIECE' }}</text>
       <text class="title">{{ garmentId ? '编辑门店衣物' : '添加一件门店衣物' }}</text>
-      <text class="desc">补充基础信息，方便后续搭配和查找。没有照片也可以保存。</text>
+      <text class="desc">{{ garmentId ? '补充照片后再保存；现存无图衣物补图前不能用于新生图。' : '新建衣物必须先上传有效照片，再填写或确认属性。' }}</text>
     </view>
 
     <view class="photo-card" :class="{ disabled: saving || pageState !== 'ready' }" @click="chooseImage">
@@ -504,7 +529,7 @@ async function savePiece() {
       size="large"
       round
       :loading="saving"
-      :disabled="saving || (form.source === 'recognition' && !imageRef)"
+      :disabled="saving || !canSubmitImage || (form.source === 'recognition' && !imageRef)"
       @click="savePiece"
     >
       {{ saving ? '正在保存…' : '保存衣物 ↗' }}

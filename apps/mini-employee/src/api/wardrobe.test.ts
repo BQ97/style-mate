@@ -10,6 +10,7 @@ import {
   getRememberedRecognitionImage,
   getWardrobeItem,
   getWardrobeItems,
+  hasRequiredGarmentImage,
   isRecognitionRecoveryRecord,
   matchesRecognitionRecoveryScope,
   rememberRecognitionImage,
@@ -29,6 +30,15 @@ vi.mock('@/http/http', () => httpMocks)
 beforeEach(() => {
   vi.clearAllMocks()
   clearRecognitionImagesExcept(null)
+})
+
+describe('hasRequiredGarmentImage', () => {
+  it('requires a server image reference or a selected local image', () => {
+    expect(hasRequiredGarmentImage(null, '')).toBe(false)
+    expect(hasRequiredGarmentImage('   ', '')).toBe(false)
+    expect(hasRequiredGarmentImage(null, '/tmp/garment.png')).toBe(true)
+    expect(hasRequiredGarmentImage('private/garment.png', '')).toBe(true)
+  })
 })
 
 describe('toWardrobeQuery', () => {

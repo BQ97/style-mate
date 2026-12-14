@@ -412,7 +412,10 @@ async function confirmCandidate() {
 
 function openManualEntry() {
   clearPollTimer()
-  uni.navigateTo({ url: '/pages/wardrobe/add' })
+  const manualUrl = imageRef.value
+    ? `/pages/wardrobe/add?imageRef=${encodeURIComponent(imageRef.value)}`
+    : '/pages/wardrobe/add'
+  uni.navigateTo({ url: manualUrl })
 }
 
 onLoad((options) => {
