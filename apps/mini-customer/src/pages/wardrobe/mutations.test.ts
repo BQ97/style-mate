@@ -90,6 +90,8 @@ describe('wardrobe mutations', () => {
     await button(wrapper, '开始识别').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('待确认')
+    expect(wrapper.text()).toContain('候选置信度')
+    expect(wrapper.text()).toContain('分类 90%')
     expect(mocks.confirm).not.toHaveBeenCalled()
     await wrapper.findAll('input')[2].setValue('blue')
     await button(wrapper, '确认并入橱').trigger('click')

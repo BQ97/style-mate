@@ -244,6 +244,14 @@ onUnmounted(() => {
           任务状态：{{ { pending: '等待中', processing: '识别中', succeeded: '已完成，待确认', failed: '识别失败' }[recognition.state.status] }}
         </text>
         <text v-if="recognition.state.status === 'succeeded'" class="mt-2 block text-[23rpx]">候选属性均需人工复核，可修改后确认；品牌、尺码和价格不从照片推断。</text>
+        <text v-if="recognition.state.status === 'succeeded' && recognition.state.result" class="mt-2 block text-[23rpx]">
+          候选置信度：分类 {{ Math.round(recognition.state.result.confidence.category * 100) }}%；
+          主色 {{ Math.round(recognition.state.result.confidence.color * 100) }}%；
+          图案 {{ Math.round(recognition.state.result.confidence.pattern * 100) }}%；
+          季节 {{ Math.round(recognition.state.result.confidence.seasons * 100) }}%；
+          场合 {{ Math.round(recognition.state.result.confidence.occasions * 100) }}%
+          （{{ recognition.state.result.needs_review ? '建议逐项复核' : '可复核确认' }}）
+        </text>
         <text v-if="recognition.state.error" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.error }}</text>
         <text v-if="recognition.state.storageWarning" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.storageWarning }}</text>
         <view class="mt-3 flex flex-wrap gap-2">

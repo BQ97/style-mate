@@ -49,7 +49,7 @@ function validSaved(value: unknown): value is SavedTask {
 }
 
 export function createRecognitionState(getIdentity: () => { token: string, owner: number }, onResult: (result: RecognitionResult, imageRef: string) => void) {
-  const state = reactive({ taskId: 0, imageRef: '', status: '' as RecognitionStatus | '', creating: false, error: '', storageWarning: '' })
+  const state = reactive({ taskId: 0, imageRef: '', status: '' as RecognitionStatus | '', creating: false, error: '', storageWarning: '', result: null as RecognitionResult | null })
   let generation = 0
   let pollGeneration = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -79,7 +79,7 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
     stopPolling()
     removeSaved()
     appliedTask = 0
-    Object.assign(state, { taskId: 0, imageRef: '', status: '', creating: false, error: '' })
+    Object.assign(state, { taskId: 0, imageRef: '', status: '', creating: false, error: '', result: null })
   }
   function persist(owner: number) {
     try {
@@ -106,6 +106,7 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
       state.error = task.status === 'failed' ? (task.error_message || '识别失败，请重试或手动录入') : ''
       if (task.status === 'succeeded' && task.result && appliedTask !== taskId) {
         appliedTask = taskId
+        state.result = task.result
         onResult(task.result, state.imageRef)
       }
       if (task.status === 'pending' || task.status === 'processing') {

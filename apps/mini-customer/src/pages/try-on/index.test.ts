@@ -15,6 +15,10 @@ const mocks = vi.hoisted(() => ({
   task: vi.fn(),
   history: vi.fn(),
   delete: vi.fn(),
+  defaultSubject: vi.fn(),
+  uploadSubject: vi.fn(),
+  retrySubject: vi.fn(),
+  setDefault: vi.fn(),
 }))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 vi.mock('@/hooks/useCustomerImage', () => ({ useCustomerImage: () => mocks.photo }))
@@ -23,7 +27,17 @@ vi.mock('@/api/styling', () => ({ getProducts: mocks.products }))
 vi.mock('@/api/wardrobe', () => ({ getWardrobePage: mocks.wardrobe }))
 vi.mock('@/api/try-on', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/try-on')>()
-  return { ...actual, createTryOnTask: mocks.create, getTryOnTask: mocks.task, listTryOnTasks: mocks.history, deleteTryOnTask: mocks.delete }
+  return {
+    ...actual,
+    createTryOnTask: mocks.create,
+    getTryOnTask: mocks.task,
+    listTryOnTasks: mocks.history,
+    deleteTryOnTask: mocks.delete,
+    getDefaultCustomerSubject: mocks.defaultSubject,
+    uploadCustomerSubject: mocks.uploadSubject,
+    retryCustomerSubject: mocks.retrySubject,
+    setDefaultCustomerSubject: mocks.setDefault,
+  }
 })
 
 let load: (query: Record<string, string>) => void
@@ -37,6 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('definePage', vi.fn())
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
+  vi.stubGlobal('reactive', reactive)
   vi.stubGlobal('watch', watch)
   vi.stubGlobal('onLoad', (fn: typeof load) => {
     load = fn
@@ -59,11 +74,16 @@ beforeEach(() => {
   mocks.task.mockReset().mockResolvedValue(task)
   mocks.history.mockReset().mockResolvedValue({ data: [task], lastPage: 1 })
   mocks.delete.mockReset().mockResolvedValue(undefined)
+  mocks.defaultSubject.mockReset().mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })
+  mocks.uploadSubject.mockReset()
+  mocks.retrySubject.mockReset()
+  mocks.setDefault.mockReset().mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })
 })
 const options = { global: { stubs: { GarmentImage: true } } }
 afterEach(() => vi.unstubAllEnvs())
 describe('try-on page', () => {
   it('validates a direct saved outfit and requires explicit photo upload', async () => {
+    mocks.defaultSubject.mockResolvedValue({ subject_id: null, status: 'none', image_url: null })
     const wrapper = mount(Page, options)
     load({ outfit_id: '3' })
     show()
@@ -72,13 +92,8 @@ describe('try-on page', () => {
     expect(wrapper.text()).toContain('已选：通勤')
     expect(wrapper.text()).toContain('剩余 8 / 10')
     await button(wrapper, '创建试穿任务').trigger('click')
-    expect(wrapper.text()).toContain('请先选择并上传本人照片')
+    expect(wrapper.text()).toContain('请先上传并完成本人照片主体分析')
     expect(mocks.create).not.toHaveBeenCalled()
-    Object.assign(mocks.photo.state, { status: 'succeeded', imagePath: 'uploads/person.jpg' })
-    await button(wrapper, '创建试穿任务').trigger('click')
-    await flushPromises()
-    expect(mocks.create).toHaveBeenCalledWith({ person_image_ref: 'uploads/person.jpg', outfit_id: 3 })
-    expect(wrapper.text()).toContain('任务 #7 · 已完成')
     unload()
     wrapper.unmount()
   })
@@ -93,14 +108,12 @@ describe('try-on page', () => {
     await button(wrapper, '获准门店商品').trigger('click')
     await flushPromises()
     await wrapper.findAll('view').find(item => item.text().includes('coat ·') && item.classes().includes('items-center'))!.trigger('click')
-    Object.assign(mocks.photo.state, { status: 'succeeded', imagePath: 'uploads/person.jpg', localPath: 'local.jpg' })
     await button(wrapper, '创建试穿任务').trigger('click')
     await flushPromises()
-    expect(mocks.create).toHaveBeenCalledWith({ person_image_ref: 'uploads/person.jpg', garment_ids: [4, 5] })
+    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 12, garment_ids: [4, 5] })
     mocks.token.validToken = 'b'
     await flushPromises()
     expect(wrapper.text()).not.toContain('任务 #7')
-    expect(mocks.photo.state.localPath).toBe('')
     unload()
     wrapper.unmount()
   })

@@ -47,6 +47,7 @@ describe('recognition recovery', () => {
     flow.show()
     await vi.advanceTimersByTimeAsync(0)
     expect(apply).toHaveBeenCalledWith(result, 'uploads/a.jpg')
+    expect(flow.state.result).toEqual(result)
     flow.hide()
     flow.show()
     await vi.advanceTimersByTimeAsync(0)

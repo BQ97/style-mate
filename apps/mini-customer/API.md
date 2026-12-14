@@ -20,7 +20,7 @@
 - [搭配方案](#outfitcontroller)：12 个接口
 - [门店商品](#productcontroller)：1 个接口
 - [个人系统](#systemcontroller)：6 个接口
-- [虚拟试穿](#tryoncontroller)：4 个接口
+- [虚拟试穿](#tryoncontroller)：5 个接口
 - [衣橱管理](#wardrobecontroller)：5 个接口
 
 ## 接口详情
@@ -552,7 +552,7 @@
   - `outfit_id`：`'required_without:garment_ids' 'prohibits:garment_ids' 'integer' 'min:1' 'exists:outfits id'`
   - `garment_ids`：`'required_without:outfit_id' 'prohibits:outfit_id' 'array' 'min:1' 'max:4'`
   - `garment_ids.*`：`'required' 'integer' 'min:1' 'distinct' 'exists:garments id'`
-  - `person_image_ref`：`'required' 'string' 'max:2048'`
+  - `subject_id`：`'required' 'integer' 'min:1'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}`
@@ -589,9 +589,27 @@
 - Request 校验：`RouteParametersRequest`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}`
+- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, subject_id: int|null, binding_status: string, result: array<string, mixed>|null}}`
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+- `binding_status` 为 `bound`、`replacement_pending`、`dismissed`、`none` 或 `not_applicable`；确认待换绑基于任务提交时记录的默认主体快照。
+
+#### `POST /api/customer/try-on/tasks/{taskId}/dismiss-binding`
+
+- **路由名**：`customer.try-on.dismiss-binding`
+- **用途**：记录消费者拒绝本次试穿产生的默认主体换绑提示，重新打开任务时不再重复提示。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureCustomer`
+- **实现**：`app/Modules/Customer/Http/Controllers/TryOnController.php` 的 `dismissBinding()`
+
+**请求参数**
+- 路径参数：
+  - `taskId`：integer，必填。
+- Request 校验：`RouteParametersRequest`
+
+**响应结果**
+- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, binding_status: string}}`
+- 成功外层：`ret=200`，`data.binding_status` 为 `dismissed`。
+- 无对应待确认换绑状态时返回业务错误码 `409`。
 
 <a id="wardrobecontroller"></a>
 ### 衣橱管理

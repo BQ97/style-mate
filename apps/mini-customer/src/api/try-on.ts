@@ -5,14 +5,31 @@ export type TryOnStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
 export interface TryOnTask {
   task_id: number
   status: TryOnStatus
+  subject_id: number | null
+  binding_status: 'bound' | 'replacement_pending' | 'dismissed' | 'none' | 'not_applicable'
   outfit_id: number | null
   result: { image_ref: string } | null
   error_code: string | null
   error_message: string | null
 }
-export type TryOnInput = { person_image_ref: string } & (
+export type TryOnInput = { subject_id: number } & (
   { outfit_id: number, garment_ids?: never } | { garment_ids: number[], outfit_id?: never }
 )
+
+export interface CustomerSubject {
+  subject_id: number
+  subject_analysis_task_id: number | null
+  image_url: string
+  status: 'pending' | 'processing' | 'succeeded' | 'failed'
+  error_code: string | null
+  error_message: string | null
+}
+
+export interface DefaultCustomerSubject {
+  subject_id: number | null
+  status: 'none' | 'succeeded'
+  image_url: string | null
+}
 
 function record(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
@@ -26,6 +43,94 @@ export function routeId(v: unknown): number | null {
   const id = Number(v)
   return validId(id) ? id : null
 }
+
+function parseSubject(v: unknown): CustomerSubject {
+  if (!record(v) || !validId(v.subject_id)
+    || (v.subject_analysis_task_id !== null && !validId(v.subject_analysis_task_id))
+    || !isPublicImagePath(v.image_url)
+    || !status(v.status)
+    || !nullable(v.error_code) || !nullable(v.error_message)) {
+    throw new Error('人物主体分析结果格式无效')
+  }
+  return {
+    subject_id: v.subject_id,
+    subject_analysis_task_id: v.subject_analysis_task_id as number | null,
+    image_url: v.image_url,
+    status: v.status,
+    error_code: v.error_code,
+    error_message: v.error_message,
+  }
+}
+
+export async function uploadCustomerSubject(filePath: string): Promise<CustomerSubject> {
+  if (typeof filePath !== 'string' || !filePath)
+    throw new Error('请先选择本人照片')
+  return await new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: '/api/customer/subjects',
+      filePath,
+      name: 'file',
+      success(response) {
+        try {
+          const envelope = JSON.parse(response.data) as unknown
+          if (!record(envelope) || response.statusCode < 200 || response.statusCode >= 300 || envelope.ret !== 200
+            || !record(envelope.data)) {
+            const message = envelope && record(envelope) && typeof envelope.msg === 'string'
+              ? envelope.msg
+              : '本人照片上传或主体分析失败'
+            reject(new Error(message))
+            return
+          }
+          resolve(parseSubject(envelope.data))
+        }
+        catch (error) {
+          reject(error instanceof Error ? error : new Error('本人照片上传或主体分析失败'))
+        }
+      },
+      fail() {
+        reject(new Error('本人照片上传失败，请检查网络后重试'))
+      },
+    })
+  })
+}
+
+export async function retryCustomerSubject(subjectId: number): Promise<CustomerSubject> {
+  if (!validId(subjectId))
+    throw new Error('人物主体编号无效')
+  const v = await httpPost<unknown>(`/api/customer/subjects/${subjectId}/retry`, {}, undefined, undefined, { hideErrorToast: true })
+  if (!record(v))
+    throw new Error('主体重试结果格式无效')
+  return parseSubject(v)
+}
+
+export async function getDefaultCustomerSubject(): Promise<DefaultCustomerSubject> {
+  const v = await httpGet<unknown>('/api/customer/subjects/default', undefined, undefined, { hideErrorToast: true })
+  if (!record(v))
+    throw new Error('默认主体数据格式无效')
+  if ((v.subject_id !== null && !validId(v.subject_id))
+    || (v.status !== 'none' && v.status !== 'succeeded')
+    || (v.image_url !== null && !isPublicImagePath(v.image_url))) {
+    throw new Error('默认主体数据格式无效')
+  }
+  return {
+    subject_id: v.subject_id as number | null,
+    status: v.status as 'none' | 'succeeded',
+    image_url: v.image_url as string | null,
+  }
+}
+
+export async function setDefaultCustomerSubject(subjectId: number, expectedDefaultSubjectId: number | null): Promise<DefaultCustomerSubject> {
+  if (!validId(subjectId))
+    throw new Error('人物主体编号无效')
+  if (expectedDefaultSubjectId !== null && !validId(expectedDefaultSubjectId))
+    throw new Error('原默认主体编号无效')
+  const v = await httpPost<unknown>(`/api/customer/subjects/${subjectId}/default`, { expected_default_subject_id: expectedDefaultSubjectId }, undefined, undefined, { hideErrorToast: true })
+  if (!record(v))
+    throw new Error('更换默认主体结果格式无效')
+  if (!validId(v.subject_id) || v.status !== 'succeeded' || !isPublicImagePath(v.image_url))
+    throw new Error('更换默认主体结果格式无效')
+  return { subject_id: v.subject_id, status: 'succeeded', image_url: v.image_url }
+}
 function status(v: unknown): v is TryOnStatus {
   return v === 'pending' || v === 'processing' || v === 'succeeded' || v === 'failed'
 }
@@ -33,8 +138,8 @@ function nullable(v: unknown): v is string | null {
   return v === null || typeof v === 'string'
 }
 export function validateTryOnInput(input: TryOnInput): void {
-  if (!isPublicImagePath(input.person_image_ref))
-    throw new Error('请先上传本人照片')
+  if (!validId(input.subject_id))
+    throw new Error('请先上传并完成本人照片主体分析')
   const outfit = input.outfit_id !== undefined
   const garments = input.garment_ids !== undefined
   if (outfit === garments)
@@ -48,6 +153,8 @@ export function validateTryOnInput(input: TryOnInput): void {
 }
 export function parseTryOnTask(v: unknown): TryOnTask {
   if (!record(v) || !validId(v.task_id) || !status(v.status) || v.is_simulated !== false
+    || !(v.subject_id === null || validId(v.subject_id))
+    || !['bound', 'replacement_pending', 'dismissed', 'none', 'not_applicable'].includes(v.binding_status as string)
     || !(v.outfit_id === null || validId(v.outfit_id)) || !nullable(v.error_code) || !nullable(v.error_message)
     || (v.status === 'succeeded'
       ? !record(v.result) || !isPublicImagePath(v.result.image_ref)
@@ -57,6 +164,8 @@ export function parseTryOnTask(v: unknown): TryOnTask {
   return {
     task_id: v.task_id,
     status: v.status,
+    subject_id: v.subject_id as number | null,
+    binding_status: v.binding_status as TryOnTask['binding_status'],
     outfit_id: v.outfit_id as number | null,
     result: v.status === 'succeeded' ? { image_ref: (v.result as { image_ref: string }).image_ref } : null,
     error_code: v.error_code,
@@ -77,6 +186,13 @@ export async function getTryOnTask(id: number): Promise<TryOnTask> {
   if (task.task_id !== id)
     throw new Error('任务编号不匹配')
   return task
+}
+export async function dismissTryOnBinding(id: number): Promise<void> {
+  if (!validId(id))
+    throw new Error('任务编号无效')
+  const v = await httpPost<unknown>(`/api/customer/try-on/tasks/${id}/dismiss-binding`, {}, undefined, undefined, { hideErrorToast: true })
+  if (!record(v) || v.task_id !== id || v.binding_status !== 'dismissed')
+    throw new Error('换绑状态保存失败，请刷新任务')
 }
 export async function listTryOnTasks(page: number) {
   if (!validId(page))
