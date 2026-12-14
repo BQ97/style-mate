@@ -61,8 +61,6 @@ class VisualImageGenerator
     /**
      * Generate a mannequin preview and save the composite and result under storage/app/visual-image-previews.
      *
-     * @param  list<string>  $garmentRefs
-     * @param  list<array<string, mixed>>  $garmentAttributes
      * @return array{composite_path: string, generated_path: string}
      */
     public static function generateAndSaveMannequinPreview(VisualGenerationInput $input): array
@@ -84,8 +82,6 @@ class VisualImageGenerator
     /**
      * Generate a try-on preview and save the composite and result under storage/app/visual-image-previews.
      *
-     * @param  list<string>  $garmentRefs
-     * @param  list<array<string, mixed>>  $garmentAttributes
      * @return array{composite_path: string, generated_path: string}
      */
     public static function generateAndSaveTryOnPreview(VisualGenerationInput $input): array
