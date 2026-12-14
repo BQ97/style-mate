@@ -33,6 +33,8 @@ class AiTaskAttemptRecorder
             ]);
         });
 
+        AiModelCallRecorder::pushContext($attemptId, $task);
+
         try {
             $response = $execute();
 
@@ -41,9 +43,12 @@ class AiTaskAttemptRecorder
             }
         } catch (Throwable $exception) {
             $this->finish($attemptId, 'failed', 'execution_error');
+            AiModelCallRecorder::popContext();
 
             throw $exception;
         }
+
+        AiModelCallRecorder::popContext();
 
         if (in_array($task->status, ['succeeded', 'failed'], true)) {
             $this->finish($attemptId, $task->status, $task->status === 'failed' ? $task->error_code : null);
@@ -76,5 +81,14 @@ class AiTaskAttemptRecorder
             'completed_at' => $now,
             'updated_at' => $now,
         ]);
+
+        DB::table('ai_model_calls')->where('ai_task_attempt_id', $attemptId)
+            ->where('status', 'processing')
+            ->update([
+                'status' => $status === 'failed' ? 'failed' : 'interrupted',
+                'error_code' => $status === 'failed' ? ($errorCode ?: 'execution_error') : null,
+                'completed_at' => $now,
+                'updated_at' => $now,
+            ]);
     }
 }

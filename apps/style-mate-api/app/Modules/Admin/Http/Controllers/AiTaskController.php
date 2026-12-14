@@ -11,6 +11,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\RouteGroup;
 use App\Support\AiTaskDiagnostics;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 #[RouteGroup('admin')]
@@ -43,6 +44,17 @@ class AiTaskController extends Controller
 
         if ($task !== null) {
             Gate::authorize('view', $task);
+            DB::table('admin_audit_logs')->insert([
+                'manager_id' => $request->user()->id,
+                'action' => 'ai_task.view_detail',
+                'subject_type' => 'ai_task',
+                'subject_id' => (string) $task->id,
+                'old_values' => null,
+                'new_values' => json_encode(['viewed' => true], JSON_THROW_ON_ERROR),
+                'request_id' => $request->header('X-Request-ID'),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+            ]);
         }
 
         return $task === null ? [404, '任务不存在。'] : [200, ['task' => $diagnostics->presentDetail($task)]];
