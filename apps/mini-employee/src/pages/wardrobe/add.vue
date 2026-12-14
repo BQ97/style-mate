@@ -238,6 +238,11 @@ async function loadRecognitionCandidate(taskId: number) {
       pageScope = currentPageScope()
       return
     }
+    if (task.is_simulated) {
+      pageState.value = 'error'
+      saveError.value = '服务端返回了非真实识别任务，此结果不会用于入橱。'
+      return
+    }
     if (task.status !== 'succeeded' || !task.result) {
       pageState.value = 'error'
       saveError.value = task.status === 'failed' ? task.error_message || '识别未成功，请重试或手动录入。' : '识别仍在处理中，请返回识别页查看进度。'

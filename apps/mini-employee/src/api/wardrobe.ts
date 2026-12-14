@@ -70,6 +70,54 @@ export interface RecognitionTask {
   error_message: string | null
 }
 
+function isId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+export function parseRecognitionTask(value: unknown): RecognitionTask {
+  if (!value || typeof value !== 'object')
+    throw new Error('识别任务响应格式无效')
+  const task = value as Record<string, unknown>
+  const result = task.result
+  const validAttributes = result === null || (typeof result === 'object' && result !== null
+    && typeof (result as Record<string, unknown>).attributes === 'object'
+    && (result as Record<string, unknown>).attributes !== null)
+  if (!isId(task.task_id) || task.is_simulated !== false
+    || !['pending', 'processing', 'succeeded', 'failed'].includes(String(task.status))
+    || !validAttributes
+    || !(task.error_code === null || typeof task.error_code === 'string')
+    || !(task.error_message === null || typeof task.error_message === 'string')
+    || (task.status === 'succeeded' && result === null)) {
+    throw new Error('识别任务响应格式无效')
+  }
+  if (result !== null) {
+    const data = result as Record<string, unknown>
+    const attributes = data.attributes as Record<string, unknown>
+    const confidence = data.confidence
+    const nullableString = (value: unknown) => value === null || typeof value === 'string'
+    const stringArray = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string')
+    const validConfidence = typeof confidence === 'object'
+      && confidence !== null
+      && !Array.isArray(confidence)
+      && Object.values(confidence).every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1)
+    if (typeof attributes.category !== 'string' || attributes.category.trim() === ''
+      || !nullableString(attributes.subcategory)
+      || !nullableString(attributes.color)
+      || !nullableString(attributes.secondary_color)
+      || !nullableString(attributes.pattern)
+      || !nullableString(attributes.brand)
+      || !nullableString(attributes.size)
+      || !(attributes.price === null || (typeof attributes.price === 'number' && Number.isFinite(attributes.price)))
+      || !stringArray(attributes.seasons)
+      || !stringArray(attributes.occasions)
+      || typeof data.needs_review !== 'boolean'
+      || !validConfidence) {
+      throw new Error('识别任务响应格式无效')
+    }
+  }
+  return value as RecognitionTask
+}
+
 export interface WardrobeQuery {
   current_page: number
   per_page: number
@@ -209,13 +257,24 @@ export function deleteWardrobeItem(garmentId: number) {
   return httpDelete<{ garment_id: number, deleted: boolean }>(`/employee/wardrobe/items/${garmentId}`)
 }
 
-export function createRecognitionTask(imageRef: string) {
-  return httpPost<{ task_id: number, status: RecognitionTask['status'], is_simulated: false }>(
+export async function createRecognitionTask(imageRef: string): Promise<{ task_id: number, status: RecognitionTask['status'], is_simulated: false }> {
+  const value = await httpPost<unknown>(
     '/employee/wardrobe/recognition-tasks',
     { image_ref: imageRef },
   )
+  if (!value || typeof value !== 'object')
+    throw new Error('识别任务创建响应格式无效')
+  const task = value as Record<string, unknown>
+  if (!isId(task.task_id) || task.is_simulated !== false
+    || !['pending', 'processing', 'succeeded', 'failed'].includes(String(task.status))) {
+    throw new Error('识别任务创建响应格式无效')
+  }
+  return task as unknown as { task_id: number, status: RecognitionTask['status'], is_simulated: false }
 }
 
-export function getRecognitionTask(taskId: number) {
-  return httpGet<RecognitionTask>(`/employee/ai-tasks/${taskId}`)
+export async function getRecognitionTask(taskId: number): Promise<RecognitionTask> {
+  const task = parseRecognitionTask(await httpGet<unknown>(`/employee/ai-tasks/${taskId}`))
+  if (task.task_id !== taskId)
+    throw new Error('识别任务编号不匹配')
+  return task
 }

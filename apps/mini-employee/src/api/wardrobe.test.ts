@@ -13,6 +13,7 @@ import {
   hasRequiredGarmentImage,
   isRecognitionRecoveryRecord,
   matchesRecognitionRecoveryScope,
+  parseRecognitionTask,
   rememberRecognitionImage,
   toWardrobeQuery,
   updateWardrobeItem,
@@ -28,7 +29,7 @@ const httpMocks = vi.hoisted(() => ({
 vi.mock('@/http/http', () => httpMocks)
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   clearRecognitionImagesExcept(null)
 })
 
@@ -67,20 +68,32 @@ describe('toWardrobeQuery', () => {
     })).toEqual({ current_page: 1, per_page: 20 })
   })
 
-  it('uses the verified employee routes and HTTP verbs for wardrobe and recognition operations', () => {
+  it('uses the verified employee routes and HTTP verbs for wardrobe and recognition operations', async () => {
     const item = {
       category: 'tops',
       source: 'manual' as const,
       color: 'blue',
     }
 
-    getWardrobeItems({ current_page: 1, per_page: 20 })
-    getWardrobeItem(12)
-    createWardrobeItem(item)
-    updateWardrobeItem(12, { color: 'red' })
-    deleteWardrobeItem(12)
-    createRecognitionTask('private/garment.png')
-    getRecognitionTask(17)
+    httpMocks.httpGet.mockResolvedValueOnce({ current_page: 1, last_page: 1, per_page: 20, total: 0, data: [] })
+      .mockResolvedValueOnce({ garment: { id: 12 } })
+      .mockResolvedValueOnce({
+        task_id: 17,
+        status: 'pending',
+        is_simulated: false,
+        result: null,
+        error_code: null,
+        error_message: null,
+      })
+    httpMocks.httpPost.mockResolvedValueOnce({ garment: { id: 12 } })
+      .mockResolvedValueOnce({ task_id: 17, status: 'pending', is_simulated: false })
+    await getWardrobeItems({ current_page: 1, per_page: 20 })
+    await getWardrobeItem(12)
+    await createWardrobeItem(item)
+    await updateWardrobeItem(12, { color: 'red' })
+    await deleteWardrobeItem(12)
+    await createRecognitionTask('private/garment.png')
+    await getRecognitionTask(17)
 
     expect(httpMocks.httpGet).toHaveBeenNthCalledWith(1, '/employee/wardrobe/items', { current_page: 1, per_page: 20 })
     expect(httpMocks.httpGet).toHaveBeenNthCalledWith(2, '/employee/wardrobe/items/12')
@@ -147,5 +160,49 @@ describe('toWardrobeQuery', () => {
 
     expect(getRememberedRecognitionImage(22, firstScope)).toBeUndefined()
     expect(getRememberedRecognitionImage(22, secondScope)).toBeUndefined()
+  })
+})
+
+describe('recognition task responses', () => {
+  const succeededTask = {
+    task_id: 17,
+    status: 'succeeded',
+    is_simulated: false,
+    result: {
+      attributes: {
+        category: 'tops',
+        subcategory: 'shirt',
+        color: 'blue',
+        secondary_color: null,
+        pattern: 'plain',
+        seasons: ['spring'],
+        occasions: ['daily'],
+        brand: null,
+        size: null,
+        price: null,
+      },
+      confidence: { category: 0.95 },
+      needs_review: false,
+    },
+    error_code: null,
+    error_message: null,
+  }
+
+  it('parses only real, well-formed recognition task responses', () => {
+    expect(parseRecognitionTask(succeededTask)).toEqual(succeededTask)
+    expect(() => parseRecognitionTask({ ...succeededTask, is_simulated: true })).toThrow('识别任务响应格式无效')
+    expect(() => parseRecognitionTask({ ...succeededTask, task_id: 18 })).not.toThrow()
+    expect(() => parseRecognitionTask({ ...succeededTask, status: 'unknown' })).toThrow('识别任务响应格式无效')
+  })
+
+  it('rejects mismatched, simulated and malformed task lookups', async () => {
+    httpMocks.httpGet.mockResolvedValueOnce({ ...succeededTask, is_simulated: true })
+    await expect(getRecognitionTask(17)).rejects.toThrow('识别任务响应格式无效')
+
+    httpMocks.httpGet.mockResolvedValueOnce({ ...succeededTask, task_id: 18 })
+    await expect(getRecognitionTask(17)).rejects.toThrow('识别任务编号不匹配')
+
+    httpMocks.httpPost.mockResolvedValueOnce({ task_id: 17, status: 'pending', is_simulated: true })
+    await expect(createRecognitionTask('private/garment.png')).rejects.toThrow('识别任务创建响应格式无效')
   })
 })

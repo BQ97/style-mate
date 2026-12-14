@@ -146,6 +146,7 @@ function clearPollTimer() {
 function clearRecoverableTask() {
   if (taskId.value && activeScope)
     forgetRecognitionImage(taskId.value, activeScope)
+  taskId.value = null
   uni.removeStorageSync(taskStorageKey)
 }
 
@@ -307,6 +308,10 @@ async function beginRecognition() {
     uni.showToast({ title: '请先拍摄或选择单件衣物图片', icon: 'none' })
     return
   }
+  if (taskId.value && activeScope)
+    forgetRecognitionImage(taskId.value, activeScope)
+  taskId.value = null
+  uni.removeStorageSync(taskStorageKey)
   submitting.value = true
   status.value = 'uploading'
   taskError.value = ''
@@ -335,7 +340,10 @@ async function beginRecognition() {
     status.value = created.status
     candidate.value = null
     pollCount.value = 0
-    startPolling()
+    if (created.status === 'pending' || created.status === 'processing')
+      startPolling()
+    else
+      await loadTask(created.task_id, imageRef.value, scope)
   }
   catch (error) {
     if (!isCurrentScope(scope)) {
@@ -348,6 +356,29 @@ async function beginRecognition() {
   finally {
     submitting.value = false
   }
+}
+
+async function queryOrRetryRecognition() {
+  if (taskId.value && (status.value === 'timeout' || status.value === 'error')) {
+    const scope = synchronizeSessionScope()
+    if (!scope) {
+      status.value = 'error'
+      taskError.value = '无法确认当前员工和门店身份，请重新登录。'
+      return
+    }
+    const existingTaskId = taskId.value
+    submitting.value = true
+    status.value = 'pending'
+    taskError.value = ''
+    try {
+      await loadTask(existingTaskId, getRememberedRecognitionImage(existingTaskId, scope), scope)
+    }
+    finally {
+      submitting.value = false
+    }
+    return
+  }
+  await beginRecognition()
 }
 
 function splitValues(value: string) {
@@ -494,7 +525,7 @@ onUnload(() => {
     </view>
 
     <view v-if="status === 'failed' || status === 'timeout' || status === 'error'" class="task-actions">
-      <wd-button v-if="status === 'failed' || status === 'timeout' || status === 'error'" block type="primary" :disabled="submitting || (!localImage && !imageRef)" @click="beginRecognition">
+      <wd-button v-if="status === 'failed' || status === 'timeout' || status === 'error'" block type="primary" :disabled="submitting || (!taskId && !localImage && !imageRef)" @click="queryOrRetryRecognition">
         {{ status === 'failed' ? '重试识别' : '重新查询 / 重试识别' }}
       </wd-button>
       <wd-button block variant="plain" @click="openManualEntry">
