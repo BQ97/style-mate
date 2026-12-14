@@ -59,6 +59,19 @@ class TryOnController extends Controller
     }
 
     /**
+     * 记录消费者拒绝本次试穿的默认主体换绑提示。
+     *
+     * @param  int  $taskId  试穿任务编号。
+     * @param  RouteParametersRequest  $request  路径参数校验结果。
+     * @return array{0: int, 1: string}|array{0: int, 1: array{task_id: int, binding_status: string}}
+     */
+    #[Post('try-on/tasks/{taskId}/dismiss-binding', name: 'customer.try-on.dismiss-binding')]
+    public function dismissBinding(int $taskId, RouteParametersRequest $request, VisualTaskIssuer $visuals): array
+    {
+        return $visuals->dismissBinding($request->user(), $taskId);
+    }
+
+    /**
      * 删除当前消费者自己的试穿任务或结果。
      *
      * @param  int  $taskId  要取消或删除的试穿任务编号。

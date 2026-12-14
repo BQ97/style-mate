@@ -34,9 +34,11 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     Queue::fake();
     $uploader = Customer::factory()->create();
     $actor = $role === 'customer' ? Customer::factory()->create() : Employee::factory()->create();
+    $storeId = null;
 
     if ($role === 'employee') {
         $store = Store::factory()->create();
+        $storeId = $store->id;
         StoreMembership::factory()->create(['employee_id' => $actor->id, 'store_id' => $store->id]);
         StoreSubscription::factory()->create(['store_id' => $store->id]);
     }
@@ -48,12 +50,28 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
             ->assertOk()->assertJsonPath('ret', 200)->json('data.url');
     }
     [$garmentRef, $personRef] = $uploads;
+    $defaultSubjectAtSubmission = null;
+
+    if ($role === 'customer') {
+        $defaultSubject = Subject::factory()->create([
+            'customer_id' => $actor->id,
+            'image_ref' => $personRef,
+            'status' => 'succeeded',
+        ]);
+        $actor->update(['default_subject_id' => $defaultSubject->id]);
+        $defaultSubjectAtSubmission = $defaultSubject->id;
+    }
+
     $subject = Subject::factory()->create([
         'customer_id' => $role === 'customer' ? $actor->id : null,
         'created_by_employee_id' => $role === 'employee' ? $actor->id : null,
-        'store_id' => $role === 'employee' ? $store->id : null,
+        'store_id' => $storeId,
         'image_ref' => $personRef,
         'status' => 'succeeded',
+        'pose' => 'standing',
+        'framing' => 'full body',
+        'background' => 'studio',
+        'current_clothing' => ['blue shirt', 'black trousers'],
     ]);
     $registrationQueries = [];
     DB::listen(function ($query) use (&$registrationQueries): void {
@@ -90,9 +108,25 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     expect($task->status)->toBe('succeeded')
         ->and($task->input['subject_id'])->toBe($subject->id)
         ->and($task->input['subject_image_ref'])->toBe($personRef)
+        ->and($task->input['subject_analysis'])->toBe([
+            'pose' => 'standing',
+            'framing' => 'full body',
+            'background' => 'studio',
+            'current_clothing' => ['blue shirt', 'black trousers'],
+        ])
+        ->and($task->input['default_subject_id_at_submission'] ?? null)->toBe($defaultSubjectAtSubmission)
         ->and($task->input['image_refs'])->toBe([$garmentRef])
         ->and($task->input['garment_attributes'][0]['category'])->toBe('tops');
+    $detail = $this->actingAs($actor, 'sanctum')
+        ->getJson("/api/{$role}/try-on/tasks/{$tryOn}")
+        ->assertOk()
+        ->assertJsonPath('data.subject_id', $subject->id)
+        ->assertJsonPath('data.binding_status', $role === 'customer' ? 'replacement_pending' : 'not_applicable');
     Storage::disk('public')->assertExists($task->result['image_ref']);
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('pose: standing')
+        && $prompt->contains('framing: full body')
+        && $prompt->contains('background: studio')
+        && $prompt->contains('current clothing: blue shirt, black trousers'));
     expect($registrationQueries)->toBe([]);
 })->with(['customer', 'employee']);
 
@@ -368,7 +402,7 @@ test('an employee cannot use another employee subject for try-on', function (str
     Queue::assertNotPushed(ProcessVisualTask::class);
 })->with(['public']);
 
-test('an employee queues a private try-on once for their current store garment', function () {
+test('an employee reuses an in-progress request but cannot reuse a completed or deleted subject', function () {
     Storage::fake('public');
     Queue::fake();
     $employee = Employee::factory()->create();
@@ -394,6 +428,22 @@ test('an employee queues a private try-on once for their current store garment',
         ->assertOk()->assertJsonPath('data.status', 'pending');
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/try-on/tasks', $input)
         ->assertOk()->assertJsonPath('data.task_id', $first->json('data.task_id'));
+
+    $task = AiTask::findOrFail($first->json('data.task_id'));
+    $task->update(['status' => 'succeeded']);
+
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/try-on/tasks', $input)
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '员工试穿主体已使用，请上传本次照片后重试。');
+
+    $task->delete();
+
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/try-on/tasks', $input)
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '员工试穿主体已使用，请上传本次照片后重试。');
+
     Queue::assertPushed(ProcessVisualTask::class, 1);
 });
 
@@ -425,6 +475,10 @@ test('a configured try-on task deletes its result but retains the shared uploade
         ->assertOk()->assertJsonPath('data.status', 'succeeded')->json('data.result.image_ref');
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $taskId, 'attempt_number' => 1, 'status' => 'succeeded', 'error_code' => null,
+    ]);
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $subject->id,
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Use the garment in the centered right-hand reference')
@@ -509,7 +563,71 @@ test('a try-on task fails when selected garment is removed before queue executio
     $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/try-on/tasks/'.$created->json('data.task_id'))
         ->assertJsonPath('data.error_code', 'source_unavailable');
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => null,
+    ]);
     Image::assertNothingGenerated();
+});
+
+test('binding prompts only apply to new subjects and dismissed prompts stay dismissed', function () {
+    $customer = Customer::factory()->create();
+    $originalDefault = Subject::factory()->create(['customer_id' => $customer->id, 'status' => 'succeeded']);
+    $currentDefault = Subject::factory()->create(['customer_id' => $customer->id, 'status' => 'succeeded']);
+    $replacement = Subject::factory()->create(['customer_id' => $customer->id, 'status' => 'succeeded']);
+    $customer->update(['default_subject_id' => $originalDefault->id]);
+
+    $oldDefaultTask = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => [
+            'operation' => 'try_on',
+            'subject_id' => $originalDefault->id,
+            'default_subject_id_at_submission' => $originalDefault->id,
+        ],
+        'result' => ['image_ref' => 'try-on/old-result.png'],
+    ]);
+    $replacementTask = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => [
+            'operation' => 'try_on',
+            'subject_id' => $replacement->id,
+            'default_subject_id_at_submission' => $currentDefault->id,
+        ],
+        'result' => ['image_ref' => 'try-on/replacement-result.png'],
+    ]);
+    $customer->update(['default_subject_id' => $currentDefault->id]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/try-on/tasks/{$oldDefaultTask->id}")
+        ->assertOk()
+        ->assertJsonPath('data.binding_status', 'none');
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/try-on/tasks/{$replacementTask->id}")
+        ->assertOk()
+        ->assertJsonPath('data.binding_status', 'replacement_pending');
+
+    $otherCustomer = Customer::factory()->create();
+    $this->actingAs($otherCustomer, 'sanctum')
+        ->postJson("/api/customer/try-on/tasks/{$replacementTask->id}/dismiss-binding")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/try-on/tasks/{$replacementTask->id}/dismiss-binding")
+        ->assertOk()
+        ->assertJsonPath('data.binding_status', 'dismissed');
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/try-on/tasks/{$replacementTask->id}")
+        ->assertOk()
+        ->assertJsonPath('data.binding_status', 'dismissed');
 });
 
 test('employee try-on history and result only include their own active task in the current store', function () {

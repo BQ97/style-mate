@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -71,6 +72,7 @@ use Laravel\Sanctum\PersonalAccessToken;
     'serv_openid',
     'unionid',
     'status',
+    'default_subject_id',
 ])]
 #[Hidden(['mobile', 'mini_appid', 'mini_openid', 'serv_appid', 'serv_openid', 'unionid'])]
 class Customer extends Authenticatable
@@ -118,6 +120,11 @@ class Customer extends Authenticatable
     public function subjects(): HasMany
     {
         return $this->hasMany(Subject::class);
+    }
+
+    public function defaultSubject(): BelongsTo
+    {
+        return $this->belongsTo(Subject::class, 'default_subject_id');
     }
 
     /**

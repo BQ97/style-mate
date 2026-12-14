@@ -123,6 +123,83 @@ class SubjectPhotoIssuer
     }
 
     /**
+     * @return array{0: int, 1: string|array{subject_id: int, status: string, image_url: string}}
+     */
+    public function defaultFor(Customer $customer): array
+    {
+        $subject = $customer->defaultSubject()->where('status', 'succeeded')->first();
+
+        if ($subject === null) {
+            return [200, ['subject_id' => null, 'status' => 'none', 'image_url' => null]];
+        }
+
+        return [200, [
+            'subject_id' => $subject->id,
+            'status' => 'succeeded',
+            'image_url' => $subject->image_ref,
+        ]];
+    }
+
+    /**
+     * @return array{0: int, 1: string|array{subject_id: int, status: string, image_url: string}}
+     */
+    public function setDefault(Customer $customer, Subject $subject, ?int $expectedDefaultSubjectId): array
+    {
+        $confirmedSubject = DB::transaction(function () use ($customer, $subject, $expectedDefaultSubjectId): Subject|string|null {
+            $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+            $lockedSubject = Subject::query()->whereKey($subject->id)
+                ->where('customer_id', $customer->id)
+                ->whereNull('store_id')
+                ->whereNull('created_by_employee_id')
+                ->where('status', 'succeeded')
+                ->lockForUpdate()
+                ->first();
+
+            if ($lockedCustomer === null || $lockedSubject === null) {
+                return null;
+            }
+
+            if ($lockedCustomer->default_subject_id !== $expectedDefaultSubjectId) {
+                return 'conflict';
+            }
+
+            $successfulTryOn = AiTask::query()
+                ->where('created_by_customer_id', $customer->id)
+                ->whereNull('created_by_employee_id')
+                ->whereNull('store_id')
+                ->where('task_type', 'try_on')
+                ->where('input->operation', 'try_on')
+                ->where('input->subject_id', $lockedSubject->id)
+                ->where('status', 'succeeded')
+                ->latest('id')
+                ->first(['id', 'result']);
+            $resultImageRef = $successfulTryOn?->result['image_ref'] ?? null;
+
+            if (! is_string($resultImageRef) || ! $this->images->exists($resultImageRef)) {
+                return null;
+            }
+
+            $lockedCustomer->update(['default_subject_id' => $lockedSubject->id]);
+
+            return $lockedSubject;
+        });
+
+        if ($confirmedSubject === 'conflict') {
+            return [409, '默认主体已在其他设备或页面更改，请刷新后重试。'];
+        }
+
+        if ($confirmedSubject === null) {
+            return [422, '人物主体尚未完成成功试穿，不能设为默认主体。'];
+        }
+
+        return [200, [
+            'subject_id' => $confirmedSubject->id,
+            'status' => 'succeeded',
+            'image_url' => $confirmedSubject->image_ref,
+        ]];
+    }
+
+    /**
      * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, error_code: string|null, error_message: string|null}|array{subject_id: int, status: string}
      */
     public function presentPublic(Subject $subject): array

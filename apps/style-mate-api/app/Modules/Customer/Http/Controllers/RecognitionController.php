@@ -50,6 +50,30 @@ class RecognitionController extends Controller
         return $subject === null ? [404, '人物主体不存在。'] : $subjects->retry($subject);
     }
 
+    #[Get('subjects/default', name: 'customer.subject.default')]
+    public function defaultSubject(RouteParametersRequest $request, SubjectPhotoIssuer $subjects): array
+    {
+        return $subjects->defaultFor($request->user());
+    }
+
+    #[Post('subjects/{subjectId}/default', name: 'customer.subject.set-default')]
+    public function setDefaultSubject(int $subjectId, RouteParametersRequest $request, SubjectPhotoIssuer $subjects): array
+    {
+        $customer = $request->user();
+        $subject = $subjects->find($subjectId, $customer, null);
+        $validated = $request->validate([
+            'expected_default_subject_id' => ['required', 'nullable', 'integer', 'min:1'],
+        ]);
+
+        return $subject === null
+            ? [404, '人物主体不存在。']
+            : $subjects->setDefault(
+                $customer,
+                $subject,
+                $validated['expected_default_subject_id'],
+            );
+    }
+
     /**
      * 创建个人衣物识别任务。
      *

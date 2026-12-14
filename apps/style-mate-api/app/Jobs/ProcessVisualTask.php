@@ -3,8 +3,10 @@
 namespace App\Jobs;
 
 use App\Models\AiTask;
+use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Outfit;
+use App\Models\Subject;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
@@ -178,6 +180,19 @@ class ProcessVisualTask implements ShouldQueue
             }
 
             $current->update(['status' => 'succeeded', 'result' => ['image_ref' => $imageRef]]);
+            if ($operation === 'try_on' && $activeActor instanceof Customer) {
+                $subjectId = $current->input['subject_id'] ?? null;
+                $subject = is_int($subjectId) ? Subject::query()->whereKey($subjectId)
+                    ->where('customer_id', $activeActor->id)
+                    ->where('status', 'succeeded')
+                    ->first() : null;
+
+                if ($subject !== null) {
+                    Customer::query()->whereKey($activeActor->id)
+                        ->whereNull('default_subject_id')
+                        ->update(['default_subject_id' => $subject->id]);
+                }
+            }
             $task->status = 'succeeded';
 
             return true;

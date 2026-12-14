@@ -162,11 +162,19 @@ class VisualTaskIssuer
             return [422, '试穿衣物原图不可用，请重新上传。'];
         }
 
+        $subjectAnalysis = [
+            'pose' => $subject->pose,
+            'framing' => $subject->framing,
+            'background' => $subject->background,
+            'current_clothing' => array_values($subject->current_clothing ?? []),
+        ];
+
         return $this->queue($actor, $storeId, 'try_on', [
             'operation' => 'try_on',
             'subject_id' => $subject->id,
             'subject_image_ref' => $subject->image_ref,
-            'subject_description' => 'A person in the supplied reference image.',
+            'subject_description' => $this->subjectDescription($subjectAnalysis),
+            'subject_analysis' => $subjectAnalysis,
             'image_mode' => 'composite',
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
@@ -202,16 +210,99 @@ class VisualTaskIssuer
      */
     public function present(AiTask $task): array
     {
+        $subjectId = $task->task_type === 'try_on' && is_int($task->input['subject_id'] ?? null)
+            ? $task->input['subject_id']
+            : null;
+        $bindingStatus = 'not_applicable';
+
+        if ($task->created_by_customer_id !== null && $subjectId !== null) {
+            $customer = Customer::query()->find($task->created_by_customer_id);
+            $defaultSubjectId = $customer?->default_subject_id;
+            $defaultSubjectId = $defaultSubjectId === null ? null : (int) $defaultSubjectId;
+            $defaultSubjectAtSubmission = $task->input['default_subject_id_at_submission'] ?? null;
+
+            if ($task->status !== 'succeeded') {
+                $bindingStatus = 'none';
+            } elseif ($defaultSubjectId === $subjectId) {
+                $bindingStatus = 'bound';
+            } elseif (
+                is_int($defaultSubjectAtSubmission)
+                && $defaultSubjectAtSubmission !== $subjectId
+                && $defaultSubjectId === $defaultSubjectAtSubmission
+            ) {
+                $bindingStatus = ($task->input['binding_dismissed'] ?? false) === true
+                    ? 'dismissed'
+                    : 'replacement_pending';
+            } else {
+                $bindingStatus = ($task->input['binding_dismissed'] ?? false) === true
+                    ? 'dismissed'
+                    : 'none';
+            }
+        }
+
         return [
             'task_id' => $task->id,
             'status' => $task->status,
             'is_simulated' => false,
+            'subject_id' => $subjectId,
+            'binding_status' => $bindingStatus,
             'outfit_id' => $task->outfit_id,
             'outfit' => $task->outfit?->only(['id', 'title', 'status']),
             'result' => $task->status === 'succeeded' ? $task->result : null,
             'error_code' => $task->status === 'failed' ? $task->error_code : null,
             'error_message' => $task->status === 'failed' ? $task->error_message : null,
         ];
+    }
+
+    /**
+     * @return array{0: int, 1: string|array{task_id: int, binding_status: string}}
+     */
+    public function dismissBinding(Customer $customer, int $taskId): array
+    {
+        $status = DB::transaction(function () use ($customer, $taskId): string {
+            $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+            $task = AiTask::query()
+                ->whereKey($taskId)
+                ->where('created_by_customer_id', $customer->id)
+                ->whereNull('created_by_employee_id')
+                ->whereNull('store_id')
+                ->where('task_type', 'try_on')
+                ->lockForUpdate()
+                ->first();
+
+            if ($task === null || $task->status !== 'succeeded') {
+                return 'not_found';
+            }
+
+            if (($task->input['binding_dismissed'] ?? false) === true) {
+                return 'dismissed';
+            }
+
+            $subjectId = $task->input['subject_id'] ?? null;
+            $defaultSubjectAtSubmission = $task->input['default_subject_id_at_submission'] ?? null;
+            $customerDefaultSubjectId = $lockedCustomer?->default_subject_id;
+            $customerDefaultSubjectId = $customerDefaultSubjectId === null ? null : (int) $customerDefaultSubjectId;
+
+            if (
+                ! is_int($subjectId)
+                || ! is_int($defaultSubjectAtSubmission)
+                || $defaultSubjectAtSubmission === $subjectId
+                || $customerDefaultSubjectId !== $defaultSubjectAtSubmission
+            ) {
+                return 'not_pending';
+            }
+
+            $task->input = [...$task->input, 'binding_dismissed' => true];
+            $task->save();
+
+            return 'dismissed';
+        });
+
+        return match ($status) {
+            'dismissed' => [200, ['task_id' => $taskId, 'binding_status' => 'dismissed']],
+            'not_found' => [404, '试穿任务不存在。'],
+            default => [409, '当前试穿任务没有待确认的换绑状态。'],
+        };
     }
 
     /**
@@ -237,6 +328,26 @@ class VisualTaskIssuer
             $item->position,
             $item->item_snapshot,
         ])->all(), JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @param  array{pose: string|null, framing: string|null, background: string|null, current_clothing: array<int, string>}  $analysis
+     */
+    private function subjectDescription(array $analysis): string
+    {
+        $pose = is_string($analysis['pose']) && trim($analysis['pose']) !== ''
+            ? mb_substr(trim($analysis['pose']), 0, 36)
+            : 'not specified';
+        $framing = is_string($analysis['framing']) && trim($analysis['framing']) !== ''
+            ? mb_substr(trim($analysis['framing']), 0, 36)
+            : 'not specified';
+        $background = is_string($analysis['background']) && trim($analysis['background']) !== ''
+            ? mb_substr(trim($analysis['background']), 0, 36)
+            : 'not specified';
+        $clothing = implode(', ', array_filter($analysis['current_clothing'], is_string(...)));
+        $clothing = $clothing === '' ? 'not specified' : mb_substr($clothing, 0, 56);
+
+        return "Person; pose: {$pose}; framing: {$framing}; background: {$background}; current clothing: {$clothing}";
     }
 
     public function sourcesAvailable(AiTask $task, Employee|Customer $actor): bool
@@ -311,19 +422,58 @@ class VisualTaskIssuer
             return [503, '衣物分类规则尚未发布，请稍后重试。'];
         }
 
-        [$task, $created, $entitlementError] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId, $taxonomyVersionId): array {
-            $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
+        [$task, $created, $creationError] = DB::transaction(function () use ($actor, $storeId, $type, $input, $outfitId, $taxonomyVersionId): array {
+            $lockedActor = $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $query = $this->owned($actor, $storeId, $input['operation'])
                 ->where('taxonomy_version_id', $taxonomyVersionId)
                 ->whereIn('status', ['pending', 'processing']);
-            $existing = $query->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $input);
+            $existing = $query->latest('id')->limit(20)->get()->first(function (AiTask $task) use ($input): bool {
+                $existingInput = $task->input;
+                unset($existingInput['default_subject_id_at_submission'], $existingInput['binding_dismissed']);
+
+                return $existingInput === $input;
+            });
 
             if ($existing !== null) {
                 return [$existing, false, null];
             }
 
-            if (($entitlementError = $this->entitlement->creationError($actor, $storeId, $input['operation'])) !== null) {
-                return [null, false, $entitlementError];
+            if ($actor instanceof Employee && $input['operation'] === 'try_on') {
+                $subjectId = $input['subject_id'] ?? null;
+                $subject = is_int($subjectId)
+                    ? Subject::query()->whereKey($subjectId)
+                        ->where('created_by_employee_id', $actor->id)
+                        ->where('store_id', $storeId)
+                        ->whereNull('customer_id')
+                        ->where('status', 'succeeded')
+                        ->lockForUpdate()
+                        ->first()
+                    : null;
+
+                if ($subject === null) {
+                    return [null, false, [422, '人物主体无效、分析未成功或不属于当前身份，请重新上传。']];
+                }
+
+                $subjectWasUsed = AiTask::withTrashed()
+                    ->where('created_by_employee_id', $actor->id)
+                    ->where('store_id', $storeId)
+                    ->where('task_type', 'try_on')
+                    ->where('input->operation', 'try_on')
+                    ->where('input->subject_id', $subject->id)
+                    ->exists();
+
+                if ($subjectWasUsed) {
+                    return [null, false, [422, '员工试穿主体已使用，请上传本次照片后重试。']];
+                }
+            }
+
+            if (($creationError = $this->entitlement->creationError($actor, $storeId, $input['operation'])) !== null) {
+                return [null, false, $creationError];
+            }
+
+            if ($actor instanceof Customer && $input['operation'] === 'try_on') {
+                $defaultSubjectId = $lockedActor?->default_subject_id;
+                $input['default_subject_id_at_submission'] = $defaultSubjectId === null ? null : (int) $defaultSubjectId;
             }
 
             $task = AiTask::query()->create([
@@ -342,8 +492,8 @@ class VisualTaskIssuer
             return [$task, true, null];
         });
 
-        if ($entitlementError !== null) {
-            return $entitlementError;
+        if ($creationError !== null) {
+            return $creationError;
         }
 
         if ($created) {

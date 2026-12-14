@@ -2,11 +2,13 @@
 
 use App\Ai\Agents\SubjectAnalysisAgent;
 use App\Jobs\ProcessVisualTask;
+use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\Garment;
 use App\Models\Store;
 use App\Models\StoreMembership;
+use App\Models\Subject;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
@@ -56,6 +58,10 @@ test('a customer can synchronously upload and analyze one person subject', funct
         'is_simulated' => false,
     ]);
     $this->assertDatabaseCount('ai_tasks', 1);
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => null,
+    ]);
     expect($this->app['db']->table('ai_tasks')->where('task_type', 'try_on')->count())->toBe(0);
 });
 
@@ -245,4 +251,106 @@ test('a subject is not visible across customer or store boundaries', function ()
         ->getJson("/api/employee/subjects/{$created->json('data.subject_id')}")
         ->assertOk()
         ->assertJsonPath('ret', 404);
+});
+
+test('a customer can confirm a replacement default only after its successful try-on', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $existingSubject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('existing-subject.png')),
+    ]);
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('replacement-subject.png')),
+    ]);
+    $customer->update(['default_subject_id' => $existingSubject->id]);
+    $resultRef = storeTestImage(UploadedFile::fake()->image('try-on-result.png'));
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson('/api/customer/subjects/default')
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.subject_id', $existingSubject->id);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subject->id}/default", ['expected_default_subject_id' => $existingSubject->id])
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '人物主体尚未完成成功试穿，不能设为默认主体。');
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $existingSubject->id,
+    ]);
+
+    AiTask::factory()->create([
+        'created_by_employee_id' => null,
+        'created_by_customer_id' => $customer->id,
+        'store_id' => null,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'try_on', 'subject_id' => $subject->id],
+        'result' => ['image_ref' => $resultRef],
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subject->id}/default", ['expected_default_subject_id' => $existingSubject->id])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.subject_id', $subject->id);
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $subject->id,
+    ]);
+
+    $customer->refresh();
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson('/api/customer/subjects/default')
+        ->assertOk()
+        ->assertJsonPath('data.subject_id', $subject->id);
+});
+
+test('a stale default subject confirmation does not overwrite another device choice', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $first = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('first.png')),
+    ]);
+    $replacement = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('replacement.png')),
+    ]);
+    $customer->update(['default_subject_id' => $first->id]);
+    $resultRef = storeTestImage(UploadedFile::fake()->image('result.png'));
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'store_id' => null,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'try_on', 'subject_id' => $replacement->id],
+        'result' => ['image_ref' => $resultRef],
+    ]);
+
+    $customer->update(['default_subject_id' => $replacement->id]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$replacement->id}/default", ['expected_default_subject_id' => $first->id])
+        ->assertOk()
+        ->assertJsonPath('ret', 409)
+        ->assertJsonPath('msg', '默认主体已在其他设备或页面更改，请刷新后重试。');
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $replacement->id,
+    ]);
 });
