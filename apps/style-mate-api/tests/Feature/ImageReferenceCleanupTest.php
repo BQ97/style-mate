@@ -29,8 +29,10 @@ test('replacing a garment image retains a shared old image until its final refer
     $customer = Customer::factory()->create();
     $oldImageRef = 'wardrobe/old-shirt.png';
     $newImageRef = 'wardrobe/new-shirt.png';
+    $anotherImageRef = 'wardrobe/another-shirt.png';
     Storage::disk('public')->put($oldImageRef, 'old');
     Storage::disk('public')->put($newImageRef, 'new');
+    Storage::disk('public')->put($anotherImageRef, 'another');
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $oldImageRef]);
     $otherGarment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $oldImageRef]);
 
@@ -40,8 +42,8 @@ test('replacing a garment image retains a shared old image until its final refer
     Storage::disk('public')->assertExists([$oldImageRef, $newImageRef]);
 
     $this->actingAs($customer, 'sanctum')->patchJson("/api/customer/wardrobe/items/{$otherGarment->id}", [
-        'image_ref' => null,
-    ])->assertOk()->assertJsonPath('data.garment.image_ref', null);
+        'image_ref' => $anotherImageRef,
+    ])->assertOk()->assertJsonPath('data.garment.image_ref', $anotherImageRef);
     Storage::disk('public')->assertMissing($oldImageRef);
-    Storage::disk('public')->assertExists($newImageRef);
+    Storage::disk('public')->assertExists([$newImageRef, $anotherImageRef]);
 });

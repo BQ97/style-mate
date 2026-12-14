@@ -631,6 +631,9 @@
 
 **请求参数**
 - Request 校验：`StoreGarmentRequest`
+- `image_ref` 必填且必须存在于私有图片存储中。
+- `recognition_task_id` 可空；提供时任务必须成功且与图片、账号归属匹配，同一任务不可重复关联。
+- `source=recognition` 不再要求必须提供识别任务，旧值仅保持兼容；最终衣物属性以本次提交内容为准。
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}`

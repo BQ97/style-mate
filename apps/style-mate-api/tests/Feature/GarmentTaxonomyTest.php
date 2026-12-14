@@ -6,13 +6,17 @@ use App\Models\Garment;
 use App\Models\Manager;
 use App\Support\GarmentTaxonomy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
 
 test('customers can save only garment values from the published taxonomy version', function () {
+    Storage::fake('public');
     $customer = Customer::factory()->create();
     $manager = Manager::factory()->create();
     $taxonomy = app(GarmentTaxonomy::class)->present();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('tops.png'));
 
     $this->actingAs($manager, 'sanctum')->getJson('/api/admin/garment-taxonomy')
         ->assertOk()->assertJsonPath('data.taxonomy.version.number', 1)
@@ -28,6 +32,7 @@ test('customers can save only garment values from the published taxonomy version
         'seasons' => ['winter'],
         'occasions' => ['work'],
         'source' => 'manual',
+        'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 200);
 
     $this->assertDatabaseHas('garments', [
@@ -40,6 +45,7 @@ test('customers can save only garment values from the published taxonomy version
         'category' => 'linen',
         'color' => 'ultraviolet',
         'source' => 'manual',
+        'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 422);
 });
 

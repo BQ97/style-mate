@@ -62,19 +62,20 @@ class WardrobeController extends Controller
             return [422, '衣物分类或标签不符合当前已发布规则。'];
         }
 
-        if ($imageRef !== null && ! $images->exists($imageRef)) {
+        if (! $images->exists($imageRef)) {
             return [422, '衣物图片引用无效。'];
         }
 
         return DB::transaction(function () use ($attributes, $imageRef, $customer, $recognition, $catalog, $taxonomy, $taxonomyVersionId): array {
             $garmentTaxonomyVersionId = $taxonomyVersionId;
 
-            if ($attributes['source'] === 'recognition' && ($imageRef === null || ! $recognition->eligible($attributes['recognition_task_id'], $imageRef, $customer, null))) {
-                return [422, '识别任务不可用于创建该衣物。'];
-            }
+            $recognitionTaskId = $attributes['recognition_task_id'] ?? null;
+            if ($recognitionTaskId !== null) {
+                if (! $recognition->eligible($recognitionTaskId, $imageRef, $customer, null)) {
+                    return [422, '识别任务不可用于创建该衣物。'];
+                }
 
-            if ($attributes['source'] === 'recognition') {
-                $recognitionTask = AiTask::query()->find($attributes['recognition_task_id']);
+                $recognitionTask = AiTask::query()->find($recognitionTaskId);
                 $garmentTaxonomyVersionId = $recognitionTask?->taxonomy_version_id ?? $taxonomyVersionId;
 
                 if (! $taxonomy->acceptsGarmentAttributes($attributes, $garmentTaxonomyVersionId)) {

@@ -11,6 +11,21 @@ use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
 
+test('a pictureless garment cannot start a try-on task', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => null]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/try-on/tasks', [
+            'garment_ids' => [$garment->id],
+            'person_image_ref' => $personRef,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+});
+
 test('accepts an outfit as the only try-on source', function () {
     Storage::fake('public');
     Queue::fake();

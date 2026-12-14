@@ -9,15 +9,31 @@ use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
 
-test('a customer can create a pictureless garment and filter only their wardrobe', function () {
+test('a customer cannot create a garment without an image', function () {
     $customer = Customer::factory()->create();
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category' => 'outerwear',
+            'source' => 'manual',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('garments', 0);
+});
+
+test('a customer can create a pictured garment and filter only their wardrobe', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('outerwear.png'));
     Garment::factory()->create(['category' => 'tops']);
 
     $created = $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/wardrobe/items', ['category' => 'outerwear', 'source' => 'manual', 'seasons' => ['winter']])
+        ->postJson('/api/customer/wardrobe/items', ['category' => 'outerwear', 'source' => 'manual', 'seasons' => ['winter'], 'image_ref' => $imageRef])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.garment.image_ref', null);
+        ->assertJsonPath('data.garment.image_ref', $imageRef);
 
     $this->assertDatabaseHas('garments', ['id' => $created->json('data.garment.id'), 'customer_id' => $customer->id, 'store_id' => null]);
 
@@ -96,6 +112,35 @@ test('a customer can update and delete only their own garment', function () {
         ->assertJsonPath('data.deleted', true);
 
     expect($garment->fresh()->trashed())->toBeTrue();
+});
+
+test('a historical pictureless garment can be updated with an image but not treated as new input', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => null]);
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/wardrobe/items/{$garment->id}", ['image_ref' => $imageRef])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.image_ref', $imageRef);
+
+    expect($garment->fresh()->recognition_task_id)->toBeNull();
+});
+
+test('a customer cannot clear a garment image with a null update', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $imageRef]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/wardrobe/items/{$garment->id}", ['image_ref' => null])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    expect($garment->fresh()->image_ref)->toBe($imageRef);
 });
 
 test('a customer cannot confirm another customer recognition task', function () {

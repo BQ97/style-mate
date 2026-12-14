@@ -85,7 +85,7 @@ test('an in-flight duplicate does not consume another use at the daily limit', f
     $this->travelTo(Carbon::parse('2026-12-13 12:00:00', 'Asia/Shanghai'));
     Queue::fake();
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     $payload = ['source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id]];
 
     foreach (range(1, 9) as $number) {

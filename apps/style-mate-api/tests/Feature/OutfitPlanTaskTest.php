@@ -28,13 +28,30 @@ function outfitCandidateKeysFromPrompt(string|AgentPrompt $prompt): array
     return array_values(array_unique($matches[0]));
 }
 
+test('an outfit plan rejects a pictureless candidate', function () {
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => null]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', [
+            'source' => 'personal_wardrobe',
+            'occasion' => 'work',
+            'garment_ids' => [$garment->id],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    Queue::assertNothingPushed();
+});
+
 test('an employee queues an outfit task only for current store candidates', function () {
     Queue::fake();
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
     StoreSubscription::factory()->create(['store_id' => $store->id]);
-    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id]);
+    $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => 'private/test-garment.png']);
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
@@ -73,7 +90,7 @@ test('an employee cannot use an outfit candidate from a different store', functi
 
 test('an outfit task rejects a candidate key not included in the agent input', function () {
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     OutfitPlanAgent::fake([[
         'items' => [['candidate_key' => 'candidate_not_in_this_call', 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
@@ -106,7 +123,7 @@ test('an outfit task rejects a candidate key not included in the agent input', f
 
 test('an outfit task rejects database ID fields returned instead of a call-local candidate key', function () {
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     OutfitPlanAgent::fake([[
         'items' => [['garment_id' => $garment->id, 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
@@ -127,8 +144,8 @@ test('an outfit task rejects database ID fields returned instead of a call-local
 
 test('an outfit task returns only validated items in wearing order', function () {
     $customer = Customer::factory()->create();
-    $top = Garment::factory()->create(['customer_id' => $customer->id]);
-    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms']);
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-top.png']);
+    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-bottom.png']);
     OutfitPlanAgent::fake(function (string $prompt): array {
         [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
 
@@ -160,7 +177,7 @@ test('an outfit task returns only validated items in wearing order', function ()
 
 test('an outfit task rejects a result when a candidate is deleted during model processing', function () {
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     OutfitPlanAgent::fake(function (string $prompt) use ($garment): array {
         $garment->delete();
         $candidateKey = outfitCandidateKeysFromPrompt($prompt)[0];
@@ -186,7 +203,7 @@ test('an outfit task rejects a result when a candidate is deleted during model p
 
 test('an outfit task uses the AI SDK default provider and model', function () {
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     OutfitPlanAgent::fake(fn (string $prompt): array => [
         'items' => [['candidate_key' => outfitCandidateKeysFromPrompt($prompt)[0], 'position' => 1, 'reason' => '适合通勤']],
         'description' => '通勤穿搭',
@@ -219,9 +236,9 @@ test('saved customer budget and avoided colors constrain the candidate set and f
         'size_preferences' => ['M'],
         'budget_max' => 50,
     ]);
-    $top = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'blue', 'price' => 35, 'size' => 'M']);
-    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'green', 'price' => 35]);
-    $avoided = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'red', 'price' => 10]);
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'blue', 'price' => 35, 'size' => 'M', 'image_ref' => 'private/test-top.png']);
+    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'green', 'price' => 35, 'image_ref' => 'private/test-bottom.png']);
+    $avoided = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'red', 'price' => 10, 'image_ref' => 'private/test-avoided.png']);
     OutfitPlanAgent::fake(function (string $prompt): array {
         [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
 
@@ -259,6 +276,7 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
         Garment::factory()->create([
             'customer_id' => $customer->id,
             'subcategory' => 'candidate '.$index,
+            'image_ref' => 'private/test-candidate-'.$index.'.png',
         ]);
     }
 
@@ -292,7 +310,7 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
 
 test('outfit candidate keys change for each model invocation', function () {
     $customer = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     $candidateKeySets = [];
     OutfitPlanAgent::fake(function (string $prompt) use (&$candidateKeySets): array {
         $candidateKeySets[] = outfitCandidateKeysFromPrompt($prompt);
@@ -330,6 +348,7 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
             'customer_id' => $customer->id,
             'subcategory' => str_repeat('s', 100),
             'pattern' => str_repeat((string) ($index % 10), 100),
+            'image_ref' => 'private/test-large-candidate-'.$index.'.png',
         ]);
     }
 

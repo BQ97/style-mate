@@ -256,6 +256,7 @@ class OutfitStore
         }
 
         $query = Garment::query()->whereKey($ids);
+        $query->whereNotNull('image_ref');
 
         if ($actor instanceof Employee) {
             $query->where('store_id', $storeId);

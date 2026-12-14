@@ -136,6 +136,7 @@ class OutfitPlanIssuer
         $query->where(function (Builder $query): void {
             $query->where('source', '!=', 'store_product')->orWhere('sale_status', 'available');
         });
+        $query->whereNotNull('image_ref');
 
         if (isset($input['garment_ids'])) {
             $query->whereIn('id', $input['garment_ids']);

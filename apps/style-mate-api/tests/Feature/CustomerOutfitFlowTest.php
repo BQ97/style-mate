@@ -10,7 +10,7 @@ uses(LazilyRefreshDatabase::class);
 test('a customer saves their selected draft before mannequin rendering and can remove it from history', function () {
     $customer = Customer::factory()->create();
     $other = Customer::factory()->create();
-    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
     $outfitId = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
         'items' => [['garment_id' => $garment->id, 'position' => 0]],
     ])->assertOk()->assertJsonPath('data.outfit.status', 'draft')->json('data.outfit.id');

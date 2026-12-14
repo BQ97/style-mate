@@ -15,8 +15,8 @@ class StoreGarmentRequest extends BasicRequest
     public function rules(GarmentTaxonomy $taxonomy): array
     {
         return [
-            'image_ref' => ['nullable', 'string', 'max:2048'],
-            'recognition_task_id' => ['required_if:source,recognition', 'prohibited_unless:source,recognition', 'integer', 'min:1', 'exists:ai_tasks,id'],
+            'image_ref' => ['required', 'string', 'max:2048'],
+            'recognition_task_id' => ['nullable', 'integer', 'min:1', 'exists:ai_tasks,id'],
             'category' => ['required', 'string', 'max:50', ...$taxonomy->validationRule('category')],
             'subcategory' => ['nullable', 'string', 'max:100', ...$taxonomy->validationRule('subcategory', $this->input('category'))],
             'color' => ['nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
