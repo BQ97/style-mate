@@ -18,6 +18,7 @@ use Laravel\Ai\Events\PromptingAgent;
 use Laravel\Ai\Events\StartingStep;
 use Laravel\Ai\Events\StepCompleted;
 use Laravel\Ai\Events\StepFailed;
+use Laravel\Ai\Files\StoredImage;
 use Laravel\Ai\Responses\AgentResponse;
 use Laravel\Ai\Responses\ImageResponse;
 use Throwable;
@@ -159,7 +160,37 @@ class AiModelCallRecorder
             0,
             $dimensions,
             $bytes,
+            null,
+            'pending',
         );
+
+        self::pruneOrphanedAttachmentFiles($context['task']->id);
+        [$processedAttachmentReferences, $processedAttachmentStatus] = self::processedAttachmentReferences(
+            $context,
+            $event->invocationId,
+            $event->prompt->attachments->all(),
+        );
+
+        try {
+            DB::table('ai_model_calls')
+                ->where('invocation_id', $event->invocationId)
+                ->where('step_number', 0)
+                ->where('status', 'processing')
+                ->orderByDesc('id')
+                ->update([
+                    'processed_attachment_references' => $processedAttachmentReferences === null ? null : json_encode($processedAttachmentReferences, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'processed_attachment_status' => $processedAttachmentStatus,
+                    'updated_at' => now(),
+                ]);
+        } catch (Throwable $exception) {
+            if ($processedAttachmentReferences !== null) {
+                foreach ($processedAttachmentReferences as $reference) {
+                    Storage::disk('public')->delete($reference);
+                }
+            }
+
+            throw $exception;
+        }
     }
 
     public static function onAgentPrompted(AgentPrompted $event): void
@@ -202,6 +233,8 @@ class AiModelCallRecorder
         int $stepNumber = 0,
         ?array $processedDimensions = null,
         ?int $processedBytes = null,
+        ?array $processedAttachmentReferences = null,
+        ?string $processedAttachmentStatus = null,
     ): void {
         $task = $context['task'];
         $now = now();
@@ -236,6 +269,8 @@ class AiModelCallRecorder
             'processed_image_count' => $attachmentCount,
             'processed_input_bytes' => $bytes,
             'processed_dimensions' => $dimensions === null ? null : json_encode($dimensions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'processed_attachment_references' => $processedAttachmentReferences === null ? null : json_encode($processedAttachmentReferences, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'processed_attachment_status' => $processedAttachmentStatus,
             'input_mode' => $inputMode,
             'inference_parameters' => $inference === null ? null : json_encode($inference, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'proxy_used' => self::proxyUsed(),
@@ -358,13 +393,13 @@ class AiModelCallRecorder
     private static function taskImageReferences(AiTask $task): ?array
     {
         $refs = [];
-        foreach ((array) ($task->input['image_refs'] ?? []) as $ref) {
-            if (is_string($ref)) {
+        foreach ([$task->input['subject_image_ref'] ?? $task->input['person_image_ref'] ?? null, $task->input['image_ref'] ?? null] as $ref) {
+            if (is_string($ref) && ! in_array($ref, $refs, true)) {
                 $refs[] = $ref;
             }
         }
-        foreach ([$task->input['subject_image_ref'] ?? $task->input['person_image_ref'] ?? null, $task->input['image_ref'] ?? null] as $ref) {
-            if (is_string($ref) && ! in_array($ref, $refs, true)) {
+        foreach ((array) ($task->input['image_refs'] ?? []) as $ref) {
+            if (is_string($ref)) {
                 $refs[] = $ref;
             }
         }
@@ -449,6 +484,113 @@ class AiModelCallRecorder
         return str_contains($class, 'timeout') ? 'timeout'
             : (str_contains($class, 'connection') ? 'connection_error'
                 : (str_contains($class, 'requestexception') ? 'http_error' : 'provider_error'));
+    }
+
+    public static function pruneOrphanedAttachmentFiles(?int $taskId = null, int $olderThanMinutes = 10): int
+    {
+        $disk = Storage::disk('public');
+        $referenced = [];
+        $query = DB::table('ai_model_calls')
+            ->whereNotNull('processed_attachment_references');
+        if ($taskId !== null) {
+            $query->where('ai_task_id', $taskId);
+        }
+        $rows = $query->pluck('processed_attachment_references');
+        foreach ($rows as $encoded) {
+            if (! is_string($encoded)) {
+                continue;
+            }
+            $references = json_decode($encoded, true);
+            if (! is_array($references)) {
+                continue;
+            }
+            foreach ($references as $reference) {
+                if (is_string($reference)) {
+                    $referenced[$reference] = true;
+                }
+            }
+        }
+
+        $cutoff = now()->subMinutes($olderThanMinutes)->getTimestamp();
+        $deleted = 0;
+        $directories = $taskId === null
+            ? $disk->directories('ai-diagnostics')
+            : ($disk->exists('ai-diagnostics/'.$taskId) ? ['ai-diagnostics/'.$taskId] : []);
+
+        foreach ($directories as $directory) {
+            foreach ($disk->allFiles($directory) as $file) {
+                if (isset($referenced[$file])) {
+                    continue;
+                }
+                $modified = $disk->lastModified($file);
+                if (! is_int($modified) || $modified >= $cutoff) {
+                    continue;
+                }
+                $disk->delete($file);
+                $deleted++;
+            }
+            if ($disk->allFiles($directory) === []) {
+                $disk->deleteDirectory($directory);
+            }
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * @param  array{attempt_id: int, task: AiTask}  $context
+     * @param  list<object>|array<object>  $attachments
+     * @return array{0: list<string>|null, 1: string}
+     */
+    private static function processedAttachmentReferences(array $context, string $invocationId, array $attachments): array
+    {
+        if ($attachments === []) {
+            return [null, 'not_applicable'];
+        }
+
+        $references = [];
+        $invocationKey = substr(hash('sha256', $invocationId), 0, 24);
+        $directory = 'ai-diagnostics/'.(int) $context['task']->id.'/'.(int) $context['attempt_id'].'/'.$invocationKey;
+
+        foreach (array_values($attachments) as $index => $attachment) {
+            $contents = null;
+            if ($attachment instanceof StoredImage
+                && ($attachment->disk ?? 'public') === 'public'
+                && is_string($attachment->path)) {
+                $storedContents = Storage::disk('public')->get($attachment->path);
+                $contents = is_string($storedContents) ? $storedContents : null;
+            } elseif (method_exists($attachment, 'content')) {
+                $candidate = $attachment->content();
+                $contents = is_string($candidate) ? $candidate : null;
+            }
+
+            if (! is_string($contents) || $contents === '') {
+                foreach ($references as $reference) {
+                    if (str_starts_with($reference, 'ai-diagnostics/')) {
+                        Storage::disk('public')->delete($reference);
+                    }
+                }
+
+                return [null, 'write_failed'];
+            }
+
+            $reference = $directory.'/attachment-'.$index.'.png';
+            if (! Storage::disk('public')->put($reference, $contents)) {
+                foreach ($references as $savedReference) {
+                    if (str_starts_with($savedReference, 'ai-diagnostics/')) {
+                        Storage::disk('public')->delete($savedReference);
+                    }
+                }
+
+                return [null, 'write_failed'];
+            }
+
+            $references[] = $reference;
+        }
+
+        return count($references) === count($attachments)
+            ? [array_values($references), 'available']
+            : [null, 'write_failed'];
     }
 
     private static function processingCall(string $invocationId, int $stepNumber): ?object

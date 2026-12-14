@@ -14,6 +14,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class VisualTaskIssuer
 {
@@ -327,10 +328,13 @@ class VisualTaskIssuer
         $imageRef = $task->result['image_ref'] ?? null;
         DB::transaction(function () use ($task): void {
             $locked = AiTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            DB::table('ai_model_calls')->where('ai_task_id', $locked->id)->delete();
+            DB::table('ai_task_attempts')->where('ai_task_id', $locked->id)->delete();
             $locked->delete();
         });
 
         $this->imageReferences->deleteIfUnreferenced(is_string($imageRef) ? $imageRef : null);
+        Storage::disk('public')->deleteDirectory('ai-diagnostics/'.(int) $task->id);
 
         return [200, ['task_id' => $task->id, 'deleted' => true]];
     }
@@ -351,17 +355,17 @@ class VisualTaskIssuer
     {
         $pose = is_string($analysis['pose']) && trim($analysis['pose']) !== ''
             ? mb_substr(trim($analysis['pose']), 0, 36)
-            : 'not specified';
+            : '未提供';
         $framing = is_string($analysis['framing']) && trim($analysis['framing']) !== ''
             ? mb_substr(trim($analysis['framing']), 0, 36)
-            : 'not specified';
+            : '未提供';
         $background = is_string($analysis['background']) && trim($analysis['background']) !== ''
             ? mb_substr(trim($analysis['background']), 0, 36)
-            : 'not specified';
-        $clothing = implode(', ', array_filter($analysis['current_clothing'], is_string(...)));
-        $clothing = $clothing === '' ? 'not specified' : mb_substr($clothing, 0, 56);
+            : '未提供';
+        $clothing = implode('、', array_filter($analysis['current_clothing'], is_string(...)));
+        $clothing = $clothing === '' ? '未提供' : mb_substr($clothing, 0, 56);
 
-        return "Person; pose: {$pose}; framing: {$framing}; background: {$background}; current clothing: {$clothing}";
+        return "真人；姿态：{$pose}；构图：{$framing}；背景：{$background}；当前服装：{$clothing}";
     }
 
     private function mannequinDescription(): string
@@ -373,7 +377,7 @@ class VisualTaskIssuer
             '原始衣着：'.implode('、', self::MANNEQUIN_CURRENT_CLOTHING).'。',
         ];
 
-        return implode(' ', ['A mannequin in the supplied reference image.', ...$details]);
+        return implode(' ', ['参考图中的假人。', ...$details]);
     }
 
     public function sourcesAvailable(AiTask $task, Employee|Customer $actor): bool

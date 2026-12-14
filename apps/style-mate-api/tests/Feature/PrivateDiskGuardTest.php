@@ -231,7 +231,7 @@ test('a visual task stores its generated image on the public disk', function () 
         ->and($task->error_code)->toBeNull()
         ->and($outfit->fresh()->mannequin_image_ref)->toBe($task->result['image_ref']);
     Storage::disk('public')->assertExists([$ref, $task->result['image_ref']]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部'));
 });
 
 test('queued recognition and visual tasks can use images on a public disk', function () {
@@ -303,6 +303,6 @@ test('queued recognition and visual tasks can use images on a public disk', func
     }
 
     RecognitionAgent::assertPromptedTimes(1);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless'));
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('The single attached image shows the subject on the left'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('附图中左侧是主体'));
 });

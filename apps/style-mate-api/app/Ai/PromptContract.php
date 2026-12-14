@@ -31,8 +31,7 @@ class PromptContract
             throw new InvalidArgumentException('At least one authorized candidate is required.');
         }
 
-        $prompt = 'Only use candidate keys supplied in this invocation. Never invent candidate keys or database identifiers. Select at most four different candidates, order them by wearing position, and obey all supplied style preferences and conditions. Explain each item and the overall look in Chinese. Return only the structured result.'
-            ."\n\n请只依据本次候选键生成穿搭方案，不得编造候选键。"
+        $prompt = '本次只能使用提供的候选键，不得编造候选键或数据库标识。最多选择四件不同候选单品，并按穿着位置排序；必须遵守所有偏好和条件。使用中文说明每件单品及整体搭配，并且只返回结构化结果。'
             .json_encode([
                 '候选' => $candidates,
                 '偏好' => $preferences,

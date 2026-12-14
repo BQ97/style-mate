@@ -11,23 +11,37 @@ import type { ITableActions } from '/#/utils';
 import { getAdminAiTask, getAdminAiTaskPage } from '@/api/admin/aiTasks';
 import {
 	buildAiTaskPageParams,
+	formatAiTaskCreatorAndStore,
+	formatAiTaskCreatedAt,
+	getAiTaskDurationTone,
+	formatOutputTps,
+	formatSecondsMs,
+	formatTokenCount,
 	projectSafeAiTaskDetail,
 	projectSafeAiTaskRows,
 	sanitizeAiTaskFilters,
 	type SafeAiTaskDetail,
 	type SafeAiTaskRow,
 } from '@/utils/adminAiTasks';
+import RecognitionDetail from './components/RecognitionDetail.vue';
+import SubjectAnalysisDetail from './components/SubjectAnalysisDetail.vue';
+import OutfitDetail from './components/OutfitDetail.vue';
+import TryOnDetail from './components/TryOnDetail.vue';
+import TaskPhotoThumbnails from './components/TaskPhotoThumbnails.vue';
 
-type Category = 'recognition' | 'outfit' | 'try_on';
+type Category = 'recognition' | 'subject_analysis' | 'outfit' | 'try_on';
 
 const route = useRoute();
 const category = computed<Category>(() => {
 	const value = route.meta.category;
-	return value === 'outfit' || value === 'try_on' ? value : 'recognition';
+	return value === 'outfit' || value === 'subject_analysis' || value === 'try_on'
+		? value
+		: 'recognition';
 });
 const pageTitle = computed(() => {
 	if (category.value === 'outfit') return '穿搭生成';
 	if (category.value === 'try_on') return '虚拟试穿';
+	if (category.value === 'subject_analysis') return '主体分析';
 	return '衣物识别';
 });
 const fixedTaskType = computed(() =>
@@ -45,12 +59,6 @@ const operationOptions = computed(() => {
 		return [
 			{ label: '穿搭方案', value: 'plan' },
 			{ label: '假人展示图', value: 'mannequin_render' },
-		];
-	}
-	if (category.value === 'try_on') {
-		return [
-			{ label: '主体分析', value: 'subject_recognition' },
-			{ label: '虚拟试穿', value: 'try_on' },
 		];
 	}
 	return [{ label: '衣物识别', value: 'recognition' }];
@@ -79,16 +87,20 @@ const searchSchemas: FormSchema[] = [
 			placeholder: '全部状态',
 		},
 	},
-	{
-		field: 'operation',
-		label: '操作',
-		component: 'NSelect',
-		componentProps: {
-			options: operationOptions.value,
-			clearable: true,
-			placeholder: '全部操作',
-		},
-	},
+	...(category.value === 'outfit'
+		? [
+				{
+					field: 'operation',
+					label: '操作',
+					component: 'NSelect',
+					componentProps: {
+						options: operationOptions.value,
+						clearable: true,
+						placeholder: '全部操作',
+					},
+				} as FormSchema,
+			]
+		: []),
 	{
 		field: 'created_by_employee_id',
 		label: '员工',
@@ -149,16 +161,16 @@ const statusLabels: Record<string, string> = {
 	failed: '失败',
 	interrupted: '中断',
 };
-const operationLabels: Record<string, string> = {
-	recognition: '衣物识别',
-	subject_recognition: '主体分析',
-	plan: '穿搭方案',
-	mannequin_render: '假人展示图',
-	try_on: '虚拟试穿',
-};
-
 function formatDate(value: string | null): string {
-	return value ? value.replace('T', ' ').replace('Z', '') : '未提供';
+	return formatAiTaskCreatedAt(value);
+}
+
+function formatCreator(row: SafeAiTaskRow): string {
+	return formatAiTaskCreatorAndStore(row.creatorName, row.storeName);
+}
+
+function renderPhotos(refs: string[], emptyText = '无照片') {
+	return h(TaskPhotoThumbnails, { sources: refs, emptyText });
 }
 
 const columns: BasicColumn<SafeAiTaskRow>[] = [
@@ -170,37 +182,23 @@ const columns: BasicColumn<SafeAiTaskRow>[] = [
 		expandable: (row) => row.id !== null,
 		renderExpand: (row) => renderDetail(row),
 	},
-	{ title: '任务 ID', key: 'id', width: 100, render: (row) => row.id ?? '未提供' },
+	{ title: '任务 ID', key: 'id', width: 80, render: (row) => row.id ?? '未提供' },
 	{
 		title: '创建时间',
 		key: 'createdAt',
-		width: 180,
+		width: 140,
 		render: (row) => formatDate(row.createdAt),
 	},
 	{
 		title: '发起人 / 门店',
 		key: 'creator',
-		width: 170,
-		render: (row) => {
-			const creator =
-				row.creatorType === 'employee'
-					? `员工 ${row.creatorId ?? '未提供'}`
-					: row.creatorType === 'customer'
-						? `客户 ${row.creatorId ?? '未提供'}`
-						: '未提供';
-			return `${creator} / 门店 ${row.storeId ?? '未提供'}`;
-		},
-	},
-	{
-		title: '操作',
-		key: 'operation',
-		width: 150,
-		render: (row) => (row.operation ? operationLabels[row.operation] : '未提供'),
+		width: 130,
+		render: (row) => formatCreator(row),
 	},
 	{
 		title: '状态',
 		key: 'status',
-		width: 110,
+		width: 90,
 		render: (row) =>
 			h(
 				'span',
@@ -209,21 +207,71 @@ const columns: BasicColumn<SafeAiTaskRow>[] = [
 			),
 	},
 	{
-		title: '模型调用',
-		key: 'attemptCount',
+		title: 'Token',
+		key: 'tokens',
 		width: 110,
-		render: (row) => row.recordedAttemptCount,
+		ifShow: () => category.value !== 'try_on',
+		render: (row: SafeAiTaskRow) =>
+			h('div', [
+				h('div', `↓ ${formatTokenCount(row.inputTokens)}`),
+				h('div', `↑ ${formatTokenCount(row.outputTokens)}`),
+			]),
+	} as BasicColumn<SafeAiTaskRow>,
+	{
+		title: '耗时',
+		key: 'duration',
+		width: 150,
+		render: (row) => {
+			const tone = getAiTaskDurationTone(row.totalMs);
+			const toneClass =
+				tone === 'danger'
+					? 'text-red-600'
+					: tone === 'warning'
+						? 'text-amber-600'
+						: tone === 'normal'
+							? 'text-green-600'
+							: '';
+			return h('div', [
+				h('div', `首字 ${formatSecondsMs(row.firstByteMs)}s`),
+				h('div', { class: toneClass }, `总耗时 ${formatSecondsMs(row.totalMs)}s`),
+				...(category.value === 'try_on'
+					? []
+					: [h('div', `TPS ${formatOutputTps(row.outputTokens, row.totalMs)} tok/s`)]),
+			]);
+		},
 	},
 	{
-		title: '最近模型',
-		key: 'lastModel',
-		width: 180,
-		render: (row) => row.lastModel ?? '未提供',
-	},
+		title: '输入',
+		key: 'inputPhotos',
+		width: 300,
+		ifShow: () => category.value === 'try_on',
+		render: (row: SafeAiTaskRow) => renderPhotos(row.inputPhotoRefs, '无输入照片'),
+	} as BasicColumn<SafeAiTaskRow>,
+	{
+		title: '输出',
+		key: 'outputPhotos',
+		width: 100,
+		ifShow: () => category.value === 'try_on',
+		render: (row: SafeAiTaskRow) => renderPhotos(row.outputPhotoRefs, '无输出照片'),
+	} as BasicColumn<SafeAiTaskRow>,
+	{
+		title: '照片',
+		key: 'photos',
+		width: 300,
+		ifShow: () => category.value === 'outfit',
+		render: (row: SafeAiTaskRow) => renderPhotos(row.photoRefs, '无照片'),
+	} as BasicColumn<SafeAiTaskRow>,
+	{
+		title: '照片',
+		key: 'photos',
+		width: 100,
+		ifShow: () => category.value !== 'outfit' && category.value !== 'try_on',
+		render: (row: SafeAiTaskRow) => renderPhotos(row.photoRefs, '无照片'),
+	} as BasicColumn<SafeAiTaskRow>,
 	{
 		title: '错误摘要',
 		key: 'errorMessage',
-		width: 220,
+		width: 140,
 		render: (row) => row.errorMessage ?? '无',
 	},
 ];
@@ -262,6 +310,13 @@ const table: ITableActions<SafeAiTaskRow> = {
 	async loadDataTable(page) {
 		listError.value = '';
 		const filters = sanitizeAiTaskFilters(getFieldsValue());
+		if (category.value === 'recognition') {
+			filters.operation = 'recognition';
+		} else if (category.value === 'subject_analysis') {
+			filters.operation = 'subject_recognition';
+		} else if (category.value === 'try_on') {
+			filters.operation = 'try_on';
+		}
 		const params = buildAiTaskPageParams(page, {
 			...filters,
 			task_type: fixedTaskType.value,
@@ -309,22 +364,6 @@ function onExpandedRowKeys(keys: Array<string | number>) {
 	}
 }
 
-function formatBytes(value: number | null): string {
-	if (value === null) return '未提供';
-	if (value < 1024) return `${value} B`;
-	if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-	return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatJson(value: unknown): string {
-	if (value === null || value === undefined) return '未提供';
-	try {
-		return JSON.stringify(value, null, 2);
-	} catch {
-		return '无法展示';
-	}
-}
-
 function renderDetail(row: SafeAiTaskRow) {
 	if (row.id === null) return h('p', '任务 ID 未提供，无法读取详情。');
 	if (detailLoading.value[row.id])
@@ -335,168 +374,16 @@ function renderDetail(row: SafeAiTaskRow) {
 	const detail = detailCache.value[row.id];
 	if (!detail) return h('p', { class: 'py-3 text-gray-500' }, '详情尚未加载。');
 
-	const attemptRows = detail.attempts.map((attempt) =>
-		h('div', { class: 'rounded border p-3', key: attempt.attemptNumber ?? undefined }, [
-			h('div', { class: 'font-medium' }, `第 ${attempt.attemptNumber ?? '—'} 次调用`),
-			h(
-				'div',
-				`供应商 / 模型：${attempt.provider ?? '未提供'} / ${attempt.model ?? '未提供'}`
-			),
-			h('div', `状态：${attempt.status ? statusLabels[attempt.status] : '未提供'}`),
-			h(
-				'div',
-				`耗时：${attempt.durationSeconds === null ? '未提供' : `${attempt.durationSeconds} 秒`}`
-			),
-			h(
-				'div',
-				`Token：输入 ${attempt.inputTokens ?? '未提供'} / 输出 ${attempt.outputTokens ?? '未提供'}`
-			),
-			h(
-				'div',
-				attempt.costAmount !== null && attempt.costCurrency
-					? `费用：${attempt.costAmount} ${attempt.costCurrency}`
-					: '费用：未提供'
-			),
-			h('div', `错误：${attempt.errorCode ?? '无'}`),
-		])
-	);
-
-	const modelCallRows = detail.modelCalls.map((call) =>
-		h(
-			'div',
-			{
-				class: 'rounded border p-3',
-				key: `${call.attemptId ?? 'none'}-${call.stepNumber ?? 0}-${call.sentAt ?? ''}`,
-			},
-			[
-				h(
-					'div',
-					{ class: 'font-medium' },
-					`请求 ${call.stepNumber ?? 0} · ${call.operation ? operationLabels[call.operation] : '未提供'}`
-				),
-				h('div', `供应商 / 模型：${call.provider ?? '未提供'} / ${call.model ?? '未提供'}`),
-				h(
-					'div',
-					`状态：${call.status ? statusLabels[call.status] : '未提供'} · HTTP ${call.httpStatus ?? '未提供'}`
-				),
-				h(
-					'div',
-					`耗时：发送后 ${call.durationMs === null ? '未提供' : `${call.durationMs} ms`}；首字节 ${call.firstByteMs === null ? '未提供' : `${call.firstByteMs} ms`}；总耗时 ${call.totalMs === null ? '未提供' : `${call.totalMs} ms`}`
-				),
-				h(
-					'div',
-					`Token：输入 ${call.inputTokens ?? '未提供'} / 输出 ${call.outputTokens ?? '未提供'}`
-				),
-				h(
-					'div',
-					call.costAmount !== null && call.costCurrency
-						? `费用：${call.costAmount} ${call.costCurrency}`
-						: '费用：未提供'
-				),
-				h(
-					'div',
-					`提示词：${call.promptLength ?? '未提供'} 字；代理：${call.proxyUsed === null ? '未提供' : call.proxyUsed ? '是' : '否'}`
-				),
-				h(
-					'div',
-					`图片：${call.processedImageCount ?? '未提供'} 张；处理后大小：${formatBytes(call.processedInputBytes)}`
-				),
-				h(
-					'div',
-					call.processedDimensions.length
-						? `尺寸：${call.processedDimensions.map((size) => `${size.width}x${size.height}`).join('、')}`
-						: '尺寸：未提供'
-				),
-				h('div', `Trace ID：${call.traceId ?? '未提供'}`),
-				h('div', `错误：${call.errorCode ?? '无'}；安全码：${call.errorCode ?? '无'}`),
-				h('div', { class: 'mt-2 font-medium' }, '最终提示词'),
-				h(
-					'pre',
-					{
-						class: 'mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs',
-					},
-					call.finalPrompt ?? '未提供'
-				),
-				h('div', { class: 'mt-2 font-medium' }, '实际图片引用'),
-				h(
-					'pre',
-					{
-						class: 'mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs',
-					},
-					formatJson(call.imageReferences.length ? call.imageReferences : null)
-				),
-				h('div', { class: 'mt-2 font-medium' }, '推理参数'),
-				h(
-					'pre',
-					{
-						class: 'mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs',
-					},
-					formatJson(call.inferenceParameters)
-				),
-				h('div', { class: 'mt-2 font-medium' }, '逐次响应结果'),
-				h(
-					'pre',
-					{
-						class: 'mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-xs',
-					},
-					formatJson(call.responseResult)
-				),
-			]
-		)
-	);
-
-	const business = detail.businessDetail;
-	const businessRows = [
-		business.attributes !== null
-			? h('div', `衣物属性：${formatJson(business.attributes)}`)
-			: null,
-		business.garmentImageStatus
-			? h('div', `衣物图片状态：${business.garmentImageStatus}`)
-			: null,
-		business.pose !== null ? h('div', `姿态：${formatJson(business.pose)}`) : null,
-		business.framing !== null ? h('div', `构图：${formatJson(business.framing)}`) : null,
-		business.background !== null ? h('div', `背景：${formatJson(business.background)}`) : null,
-		business.currentClothing.length
-			? h('div', `当前服装：${formatJson(business.currentClothing)}`)
-			: null,
-		business.subjectImageStatus
-			? h('div', `主体图片状态：${business.subjectImageStatus}`)
-			: null,
-		business.items.length ? h('div', `方案单品：${formatJson(business.items)}`) : null,
-		business.description ? h('div', `方案说明：${business.description}`) : null,
-		business.imageStatus ? h('div', `生成图状态：${business.imageStatus}`) : null,
-		business.imageRef ? h('div', `生成图引用：${business.imageRef}`) : null,
-		business.garmentReferenceCount !== null
-			? h('div', `衣物引用数量：${business.garmentReferenceCount}`)
-			: null,
-	].filter((item) => item !== null);
-
-	return h('div', { class: 'space-y-3 p-3' }, [
-		h('div', { class: 'grid gap-2 md:grid-cols-3' }, [
-			h('div', `操作：${detail.operation ? operationLabels[detail.operation] : '未提供'}`),
-			h('div', `状态：${detail.status ? statusLabels[detail.status] : '未提供'}`),
-			h('div', `方案 ID：${detail.outfitId ?? '未提供'}`),
-		]),
-		h('div', `错误：${detail.errorMessage ?? '无'}`),
-		h('div', { class: 'font-medium' }, '业务结果'),
-		h(
-			'div',
-			{ class: 'rounded border p-3' },
-			businessRows.length ? businessRows : [h('p', '暂无可展示的业务详情。')]
-		),
-		h('div', { class: 'font-medium' }, `任务尝试（${detail.recordedAttemptCount} 次）`),
-		h(
-			'div',
-			{ class: 'grid gap-3 lg:grid-cols-2' },
-			attemptRows.length ? attemptRows : [h('p', '暂无模型调用记录。')]
-		),
-		h('div', { class: 'font-medium' }, `逐次真实请求（${detail.recordedModelCallCount} 次）`),
-		h(
-			'div',
-			{ class: 'grid gap-3 lg:grid-cols-2' },
-			modelCallRows.length ? modelCallRows : [h('p', '暂无逐次模型调用记录。')]
-		),
-	]);
+	if (category.value === 'recognition') {
+		return h(RecognitionDetail, { detail });
+	}
+	if (category.value === 'subject_analysis') {
+		return h(SubjectAnalysisDetail, { detail });
+	}
+	if (category.value === 'outfit') {
+		return h(OutfitDetail, { detail });
+	}
+	return h(TryOnDetail, { detail });
 }
 </script>
 

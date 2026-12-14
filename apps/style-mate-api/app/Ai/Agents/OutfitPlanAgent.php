@@ -33,7 +33,7 @@ class OutfitPlanAgent implements Agent, HasStructuredOutput
 
     public function requestPrompt(): string
     {
-        $prompt = 'Generate an outfit plan using only the candidate keys in the agent instructions: '.implode(', ', array_keys($this->candidates));
+        $prompt = '请仅使用系统提示词中的候选键生成穿搭方案：'.implode('、', array_keys($this->candidates));
 
         if (mb_strlen($this->instructions()) + mb_strlen($prompt) > PromptContract::MAX_OUTFIT_PROMPT_LENGTH) {
             throw new \LengthException('Outfit planning input exceeds the supported prompt length.');

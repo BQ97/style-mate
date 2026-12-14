@@ -138,17 +138,19 @@ class VisualImageGenerator
     private static function singleImagePrompt(int $garmentCount, string $prompt): string
     {
         $layout = match ($garmentCount) {
-            1 => 'Use the garment in the centered right-hand reference.',
-            2 => 'Use the garment in the upper-right reference and the garment in the lower-right reference.',
-            default => 'Read the right-hand garment grid from left to right, row by row, starting at the top. Use every garment once.',
+            1 => '衣物参考 1 位于右侧居中区域。',
+            2 => '衣物参考 1 位于右上区域，衣物参考 2 位于右下区域。',
+            3 => '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下。',
+            4 => '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下，衣物参考 4 位于右侧网格右下。',
+            default => '从左到右、从上到下逐行读取右侧衣物参考网格，每件衣物只使用一次。',
         };
 
-        return $prompt." The single attached image shows the subject on the left and the garment references on the right. {$layout} Treat the right-hand cells only as garment references. Do not reproduce the grid, panels, borders, or separate garment photos.";
+        return $prompt."\n附图中左侧是主体，右侧是衣物参考。{$layout}右侧单元格只作为衣物参考，不得复现网格、分区、边框或单独的衣物照片。";
     }
 
     private static function multipleImagePrompt(int $garmentCount, string $prompt): string
     {
-        return $prompt." The first attached image is the subject. The following {$garmentCount} images are individual garment references, in attachment order. Use each garment once on the matching part of the subject. Do not include the garment reference photos in the output.";
+        return $prompt."\n第一张附件是主体，后续 {$garmentCount} 张附件按顺序分别是衣物参考。每件衣物只在主体对应部位使用一次，不得在输出中包含衣物参考照片。";
     }
 
     /**
@@ -164,15 +166,23 @@ class VisualImageGenerator
 
             foreach (['category', 'subcategory', 'color', 'secondary_color', 'pattern'] as $field) {
                 if (is_string($attributes[$field] ?? null) && trim($attributes[$field]) !== '') {
-                    $confirmed[] = str_replace('_', ' ', $field).': '.self::promptDetail(str_replace('_', ' ', $attributes[$field]));
+                    $fieldName = match ($field) {
+                        'category' => '类别',
+                        'subcategory' => '子类别',
+                        'color' => '主色',
+                        'secondary_color' => '辅色',
+                        'pattern' => '图案',
+                    };
+                    $value = str_replace('_', ' ', $attributes[$field]);
+                    $confirmed[] = $fieldName.': '.self::promptDetail($value);
                 }
             }
 
             $number = $index + 1;
-            $lines[] = "Garment reference {$number}: confirmed attributes [".implode('; ', $confirmed).']. Apply these details only to garment '.$number.'.';
+            $lines[] = "衣物参考 {$number}：已确认属性 [".implode('；', $confirmed).' ]。这些属性只应用于第 '.$number.' 件衣物。';
         }
 
-        $lines[] = 'Use confirmed garment attributes as the intended identity of each item. Use the corresponding original garment photo to preserve shape, construction, coverage, and visible details.';
+        $lines[] = '将已确认属性作为每件衣物的目标特征，并依据对应原始衣物照片保留版型、结构、覆盖范围和可见细节。';
 
         return implode("\n", $lines);
     }
@@ -184,12 +194,17 @@ class VisualImageGenerator
 
     private static function sharedPrompt(string $scene, string $subjectDescription): string
     {
-        $subject = 'Scene: '.$scene.'. Subject description: '.self::promptDetail($subjectDescription);
+        $sceneName = match ($scene) {
+            'mannequin' => '假人',
+            'person' => '真人',
+            default => $scene,
+        };
+        $subject = '场景：'.$sceneName.'。主体描述：'.self::promptDetail($subjectDescription);
 
         return $subject."\n\n".<<<'PROMPT'
-            Generate exactly one complete outfit image by dressing the subject in all the reference garments. Preserve the subject's identity, face or faceless mannequin head, hair if present, body shape, pose, camera view, and background. Keep a mannequin faceless when the subject is a mannequin. Replace the original clothing completely in the covered areas, including old underlayers, neckwear, and collars. Ignore people, bodies, and backgrounds in garment reference photos.
+            使用全部衣物参考为主体生成且仅生成一张完整穿搭图。保留主体身份、真人面部或无面部假人头部、发型（如有）、体型、姿态、镜头视角和背景；主体为假人时保持无面部。完全替换被覆盖区域的原有服装，包括旧内层、领巾和领口。忽略衣物参考照片中的人物、身体和背景。
 
-            Reproduce each garment's construction, silhouette, coverage, hem length, color, pattern, seams, and visible details. For a lower-body garment, carry its fabric continuously from the waist to its original hem, retaining the leg openings and slit positions if visible. Fabric below the photo crop continues out of frame. Output one continuous image of the dressed subject, without a collage or multiple views.
+            保留每件衣物的结构、轮廓、覆盖范围、下摆长度、颜色、图案、缝线和可见细节。下装应从腰部连续延伸至原始下摆，并保留可见裤脚开口或开衩位置；照片裁切之外的下装面料自然延伸出画面。输出一张连续的穿搭主体图，不得使用拼图或多视角。
             PROMPT;
     }
 

@@ -16,7 +16,7 @@ class RecognitionAgent implements Agent, HasStructuredOutput
      */
     public function instructions(): string
     {
-        return 'Identify observable candidates for the single garment in the attached image only. Return category as tops, bottoms, outerwear, dresses, shoes, accessories, or other. Return seasons as spring, summer, autumn, winter. Use null for uncertain text attributes and an empty array for uncertain lists. Never infer brand, size, price, or person details. Confidence scores are numbers between 0 and 1.';
+        return '仅根据附件中的单件衣物进行可观察属性识别，不分析人物。类别只能返回 tops、bottoms、outerwear、dresses、shoes、accessories 或 other；季节只能返回 spring、summer、autumn、winter。不确定的文本属性使用 null，不确定的列表使用空数组。不得推断品牌、尺码、价格或人物信息。置信度必须是 0 到 1 之间的数字。';
     }
 
     /**

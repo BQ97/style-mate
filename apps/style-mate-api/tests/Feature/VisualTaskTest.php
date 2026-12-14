@@ -46,12 +46,12 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     }
 
     $uploads = [];
-    foreach (['garment.png', 'person.png'] as $name) {
+    foreach (['garment.png', 'pants.png', 'person.png'] as $name) {
         $uploads[] = $this->actingAs($uploader, 'sanctum')
             ->post('/api/customer/system/upload', ['file' => UploadedFile::fake()->image($name)])
             ->assertOk()->assertJsonPath('ret', 200)->json('data.url');
     }
-    [$garmentRef, $personRef] = $uploads;
+    [$garmentRef, $pantsRef, $personRef] = $uploads;
     $defaultSubjectAtSubmission = null;
 
     if ($role === 'customer') {
@@ -87,6 +87,9 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
         ->assertOk()->assertJsonPath('ret', 200)->assertJsonPath('data.garment.image_ref', $garmentRef);
     $garmentId = $garment->json('data.garment.id');
     $this->assertDatabaseHas('garments', ['id' => $garmentId, 'image_ref' => $garmentRef]);
+    $pantsId = $this->actingAs($actor, 'sanctum')
+        ->postJson("/api/{$role}/wardrobe/items", ['category' => 'bottoms', 'source' => 'manual', 'image_ref' => $pantsRef])
+        ->assertOk()->json('data.garment.id');
 
     RecognitionAgent::fake([[
         'attributes' => ['category' => 'tops', 'subcategory' => null, 'color' => 'blue', 'secondary_color' => null, 'pattern' => null, 'seasons' => [], 'occasions' => []],
@@ -103,7 +106,7 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
 
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
     $tryOn = $this->actingAs($actor, 'sanctum')
-        ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId], 'subject_id' => $subject->id])
+        ->postJson("/api/{$role}/try-on/tasks", ['garment_ids' => [$garmentId, $pantsId], 'subject_id' => $subject->id])
         ->assertOk()->assertJsonPath('ret', 200)->json('data.task_id');
     (new ProcessVisualTask($tryOn))->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class));
     $task = AiTask::findOrFail($tryOn);
@@ -117,18 +120,21 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
             'current_clothing' => ['blue shirt', 'black trousers'],
         ])
         ->and($task->input['default_subject_id_at_submission'] ?? null)->toBe($defaultSubjectAtSubmission)
-        ->and($task->input['image_refs'])->toBe([$garmentRef])
+        ->and($task->input['image_refs'])->toBe([$garmentRef, $pantsRef])
         ->and($task->input['garment_attributes'][0]['category'])->toBe('tops');
+    $call = DB::table('ai_model_calls')->where('ai_task_id', $tryOn)->first();
+    expect(json_decode($call->image_references, true))->toBe([$personRef, $garmentRef, $pantsRef])
+        ->and($call->processed_image_count)->toBe(1);
     $detail = $this->actingAs($actor, 'sanctum')
         ->getJson("/api/{$role}/try-on/tasks/{$tryOn}")
         ->assertOk()
         ->assertJsonPath('data.subject_id', $subject->id)
         ->assertJsonPath('data.binding_status', $role === 'customer' ? 'replacement_pending' : 'not_applicable');
     Storage::disk('public')->assertExists($task->result['image_ref']);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('pose: standing')
-        && $prompt->contains('framing: full body')
-        && $prompt->contains('background: studio')
-        && $prompt->contains('current clothing: blue shirt, black trousers'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('姿态：standing')
+        && $prompt->contains('构图：full body')
+        && $prompt->contains('背景：studio')
+        && $prompt->contains('当前服装：blue shirt、black trousers'));
     expect($registrationQueries)->toBe([]);
 })->with(['customer', 'employee']);
 
@@ -163,7 +169,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
     expect(AiTask::findOrFail($created->json('data.task_id'))->input)
         ->toMatchArray([
             'subject_image_ref' => 'man/dummy.png',
-            'subject_description' => 'A mannequin in the supplied reference image. 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原始衣着：白色短袖圆领上衣、白色短裤。',
+            'subject_description' => '参考图中的假人。 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原始衣着：白色短袖圆领上衣、白色短裤。',
             'image_mode' => 'composite',
             'template_version' => 'visual-generation-v1',
         ]);
@@ -245,8 +251,10 @@ test('visual task retries preserve the saved image mode template and inference o
     foreach ($requests as $request) {
         expect($request['provider_options'])->toBe($savedGenerationOptions['inference_parameters'])
             ->and($request['attachment_count'])->toBe(2)
-            ->and($request['prompt'])->toContain('The first attached image is the subject.')
-            ->and($request['prompt'])->toContain('Garment reference 1: confirmed attributes [category: tops; color: navy].');
+            ->and($request['prompt'])->toContain('第一张附件是主体')
+            ->and($request['prompt'])->toContain('衣物参考 1')
+            ->and($request['prompt'])->toContain('类别: tops')
+            ->and($request['prompt'])->toContain('主色: navy');
     }
 
     $attempts = DB::table('ai_task_attempts')
@@ -259,6 +267,25 @@ test('visual task retries preserve the saved image mode template and inference o
         ->and($attempts->pluck('template_version')->all())->toBe(['visual-generation-v1', 'visual-generation-v1'])
         ->and($attempts->map(fn (object $attempt): array => json_decode($attempt->inference_parameters, true))->all())
         ->toBe([$savedGenerationOptions['inference_parameters'], $savedGenerationOptions['inference_parameters']]);
+
+    $calls = DB::table('ai_model_calls')
+        ->where('ai_task_id', $task->id)
+        ->orderBy('id')
+        ->get();
+    expect($calls)->toHaveCount(2)
+        ->and($calls->pluck('status')->all())->toBe(['failed', 'succeeded'])
+        ->and($calls->pluck('processed_attachment_status')->all())->toBe(['available', 'available']);
+    foreach ($calls as $call) {
+        $references = json_decode($call->processed_attachment_references, true);
+        expect($references)->toHaveCount(2)
+            ->and($references[0])->toStartWith('ai-diagnostics/'.$task->id.'/')
+            ->and($references[1])->toStartWith('ai-diagnostics/'.$task->id.'/');
+        Storage::disk('public')->assertExists($references);
+        expect(Storage::disk('public')->get($references[0]))
+            ->toBe(Storage::disk('public')->get('man/dummy.png'))
+            ->and(Storage::disk('public')->get($references[1]))
+            ->toBe(Storage::disk('public')->get($imageRef));
+    }
 });
 
 test('a mannequin task uses the default image provider and model', function () {
@@ -282,7 +309,7 @@ test('a mannequin task uses the default image provider and model', function () {
 
     Image::assertGenerated(fn ($prompt): bool => $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'
-        && $prompt->contains('Subject description: A mannequin in the supplied reference image.'));
+        && $prompt->contains('参考图中的假人'));
 });
 
 test('a draft outfit cannot queue a mannequin render', function () {
@@ -383,8 +410,9 @@ test('a configured mannequin task stores its result when the outfit has not chan
         'status' => 'succeeded', 'error_code' => null,
         'image_mode' => 'composite', 'template_version' => 'visual-generation-v1',
     ]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Keep a mannequin faceless')
-        && $prompt->contains('category: tops; color: white')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部')
+        && $prompt->contains('类别: tops')
+        && $prompt->contains('主色: white')
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
 })->with(['public']);
@@ -575,17 +603,26 @@ test('a configured try-on task deletes its result but retains the shared uploade
         'default_subject_id' => $subject->id,
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Use the garment in the centered right-hand reference')
-        && $prompt->contains('subcategory: hoodie')
-        && $prompt->contains('color: white')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('衣物参考 1 位于右侧居中区域')
+        && $prompt->contains('子类别: hoodie')
+        && $prompt->contains('主色: white')
         && $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
+    $call = DB::table('ai_model_calls')->where('ai_task_id', $taskId)->first();
+    expect($call)->not->toBeNull()
+        ->and($call->processed_attachment_status)->toBe('available');
+    $attachmentReferences = json_decode($call->processed_attachment_references, true);
+    expect($attachmentReferences)->toHaveCount(1);
+    Storage::disk($disk)->assertExists($attachmentReferences[0]);
     $this->actingAs($customer, 'sanctum')->deleteJson("/api/customer/try-on/tasks/{$taskId}")
         ->assertOk()->assertJsonPath('data.deleted', true);
     Storage::disk($disk)->assertMissing($resultRef);
     Storage::disk($disk)->assertExists($personRef);
+    Storage::disk($disk)->assertMissing('ai-diagnostics/'.$taskId);
+    $this->assertDatabaseMissing('ai_model_calls', ['ai_task_id' => $taskId]);
+    $this->assertDatabaseMissing('ai_task_attempts', ['ai_task_id' => $taskId]);
 })->with(['public']);
 
 test('a try-on from an outfit uses its saved garment images in outfit order', function () {
@@ -625,9 +662,13 @@ test('a try-on from an outfit uses its saved garment images in outfit order', fu
 
     $this->getJson('/api/customer/try-on/tasks/'.$created->json('data.task_id'))
         ->assertOk()->assertJsonPath('data.status', 'succeeded');
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('Use the garment in the upper-right reference and the garment in the lower-right reference')
-        && $prompt->contains('Garment reference 1: confirmed attributes [subcategory: flared jeans; color: black]')
-        && $prompt->contains('Garment reference 2: confirmed attributes [category: tops; color: white]'));
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('衣物参考 1 位于右上区域，衣物参考 2 位于右下区域')
+        && $prompt->contains('衣物参考 1')
+        && $prompt->contains('子类别: flared jeans')
+        && $prompt->contains('主色: black')
+        && $prompt->contains('衣物参考 2')
+        && $prompt->contains('类别: tops')
+        && $prompt->contains('主色: white'));
 });
 
 test('a try-on task fails when selected garment is removed before queue execution', function () {

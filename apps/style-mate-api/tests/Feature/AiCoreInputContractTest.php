@@ -55,7 +55,7 @@ test('visual generation input accepts only public relative image refs and paired
 
 test('subject analysis agent is independent and prompt contract has a version', function () {
     expect((new SubjectAnalysisAgent)->instructions())
-        ->toContain('single attached person photograph')
+        ->toContain('只分析附件中的一张人物照片')
         ->and(PromptContract::VERSION)->toBe('ai-core-v1');
 
     expect(PromptContract::outfitPlan(
@@ -77,7 +77,7 @@ test('outfit agent sends its constructor inputs in its own instructions', functi
         ['occasion' => 'work'],
     );
 
-    $agent->prompt('Create an outfit plan.');
+    $agent->prompt('请生成穿搭方案。');
 
     OutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->agent->instructions(), 'candidate_ephemeral')
         && str_contains($prompt->agent->instructions(), '"styles":["minimal"]')
@@ -127,7 +127,7 @@ test('recognition agent can run independently from a public image path with a mo
     expect($response->toArray()['attributes']['category'])->toBe('outerwear');
     RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
         && $prompt->attachments->first()->path === 'standalone/coat.png'
-        && str_contains($prompt->agent->instructions(), 'single garment'));
+        && str_contains($prompt->agent->instructions(), '单件衣物'));
 });
 
 test('subject analysis agent can run independently from a public image path with a model fake', function () {
@@ -153,5 +153,5 @@ test('subject analysis agent can run independently from a public image path with
     ]);
     SubjectAnalysisAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
         && $prompt->attachments->first()->path === 'standalone/person.png'
-        && str_contains($prompt->agent->instructions(), 'person photograph'));
+        && str_contains($prompt->agent->instructions(), '人物照片'));
 });

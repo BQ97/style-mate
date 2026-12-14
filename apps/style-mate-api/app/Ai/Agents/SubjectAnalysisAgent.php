@@ -13,7 +13,7 @@ class SubjectAnalysisAgent implements Agent, HasStructuredOutput
 
     public function instructions(): string
     {
-        return 'Analyze only the single attached person photograph. Report observable pose, framing, background, and current clothing. Do not identify selected garments, infer identity, or suggest an outfit. Use empty strings or empty arrays for uncertain details.';
+        return '只分析附件中的一张人物照片。输出可观察的姿态、构图、背景和当前服装，不识别具体衣物、不推断身份、不提供穿搭建议。不确定的内容使用空字符串或空数组。';
     }
 
     /**

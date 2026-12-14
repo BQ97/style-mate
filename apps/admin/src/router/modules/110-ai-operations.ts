@@ -35,6 +35,15 @@ const routes: Array<RouteRecordRaw> = [
 				component: () => import('@/views/operations/ai-tasks/index.vue'),
 			},
 			{
+				path: 'subject-analysis',
+				name: `${routeName}_subject_analysis`,
+				meta: {
+					title: '主体分析',
+					category: 'subject_analysis',
+				},
+				component: () => import('@/views/operations/ai-tasks/index.vue'),
+			},
+			{
 				path: 'try-on',
 				name: `${routeName}_try_on`,
 				meta: {

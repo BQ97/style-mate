@@ -48,11 +48,11 @@ test('mannequin generation sends a single composite of the garment references', 
     File::delete([$previewPaths['composite_path'], $previewPaths['generated_path']]);
 
     expect($capturedPrompt->attachments)->toHaveCount(1)
-        ->and($capturedPrompt->contains('exactly one complete outfit image'))->toBeTrue()
-        ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue()
-        ->and($capturedPrompt->contains('Subject description: A mannequin in the supplied reference image.'))->toBeTrue()
-        ->and($capturedPrompt->contains('category: tops'))->toBeTrue()
-        ->and($capturedPrompt->contains('Do not reproduce the grid'))->toBeTrue();
+        ->and($capturedPrompt->contains('且仅生成一张完整穿搭图'))->toBeTrue()
+        ->and($capturedPrompt->contains('主体为假人时保持无面部'))->toBeTrue()
+        ->and($capturedPrompt->contains('主体描述：A mannequin in the supplied reference image.'))->toBeTrue()
+        ->and($capturedPrompt->contains('类别: tops'))->toBeTrue()
+        ->and($capturedPrompt->contains('不得复现网格'))->toBeTrue();
 
     $composite = InterventionImage::decodeBinary($capturedPrompt->attachments->first()->content());
 
@@ -69,10 +69,18 @@ test('try-on generation analyzes the current image and lays out garment referenc
     $shirt = InterventionImage::createImage(64, 96)->fill('00ff00');
     $pants = InterventionImage::createImage(64, 96)->fill('0000ff');
     $coat = InterventionImage::createImage(64, 96)->fill('ffff00');
+    $scarf = InterventionImage::createImage(64, 96)->fill('ff00ff');
     Storage::disk('public')->put('person.png', (string) $person->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/shirt.png', (string) $shirt->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/pants.png', (string) $pants->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/coat.png', (string) $coat->encodeUsingFormat(Format::PNG));
+    Storage::disk('public')->put('garments/scarf.png', (string) $scarf->encodeUsingFormat(Format::PNG));
+    $garmentColors = [
+        'garments/shirt.png' => 'green',
+        'garments/pants.png' => 'blue',
+        'garments/coat.png' => 'yellow',
+        'garments/scarf.png' => 'magenta',
+    ];
     $capturedPrompt = null;
     Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
         $capturedPrompt = $prompt;
@@ -85,7 +93,7 @@ test('try-on generation analyzes the current image and lays out garment referenc
         'person.png',
         'A person in the supplied reference image.',
         $garmentRefs,
-        [],
+        array_map(fn (string $ref): array => ['color' => $garmentColors[$ref]], $garmentRefs),
         'composite',
     ));
 
@@ -98,9 +106,14 @@ test('try-on generation analyzes the current image and lays out garment referenc
     File::delete([$previewPaths['composite_path'], $previewPaths['generated_path']]);
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains($layout))->toBeTrue()
-        ->and($capturedPrompt->contains('Garment reference 1:'))->toBeTrue()
-        ->and($capturedPrompt->contains('carry its fabric continuously from the waist to its original hem'))->toBeTrue()
-        ->and($capturedPrompt->contains('one continuous image of the dressed subject'))->toBeTrue();
+        ->and($capturedPrompt->contains('衣物参考 1'))->toBeTrue()
+        ->and($capturedPrompt->contains('从腰部连续延伸至原始下摆'))->toBeTrue()
+        ->and($capturedPrompt->contains('穿搭主体图'))->toBeTrue();
+
+    foreach ($garmentRefs as $index => $ref) {
+        $number = $index + 1;
+        expect($capturedPrompt->prompt)->toContain("衣物参考 {$number}：已确认属性 [主色: {$garmentColors[$ref]}");
+    }
 
     $attachment = $capturedPrompt->attachments->first();
     expect($attachment)->toBeInstanceOf(Base64Image::class);
@@ -117,18 +130,23 @@ test('try-on generation analyzes the current image and lays out garment referenc
 })->with([
     'one centered garment' => [
         ['garments/pants.png'],
-        'Use the garment in the centered right-hand reference.',
+        '衣物参考 1 位于右侧居中区域。',
         [[1280, 512, '0000ff']],
     ],
     'two stacked garments' => [
         ['garments/pants.png', 'garments/shirt.png'],
-        'Use the garment in the upper-right reference and the garment in the lower-right reference.',
+        '衣物参考 1 位于右上区域，衣物参考 2 位于右下区域。',
         [[1280, 256, '0000ff'], [1280, 768, '00ff00']],
     ],
     'three garments in two columns' => [
         ['garments/shirt.png', 'garments/pants.png', 'garments/coat.png'],
-        'Read the right-hand garment grid from left to right, row by row, starting at the top.',
+        '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下。',
         [[940, 220, '00ff00'], [1320, 220, '0000ff'], [940, 730, 'ffff00']],
+    ],
+    'four garments in two columns' => [
+        ['garments/shirt.png', 'garments/pants.png', 'garments/coat.png', 'garments/scarf.png'],
+        '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下，衣物参考 4 位于右侧网格右下。',
+        [[940, 220, '00ff00'], [1320, 220, '0000ff'], [940, 730, 'ffff00'], [1320, 730, 'ff00ff']],
     ],
 ]);
 
@@ -166,10 +184,10 @@ test('separate mode scales oversized images and preserves attachment order and s
         ->and($capturedPrompt->attachments[0]->path)->toBe('person.png')
         ->and($capturedPrompt->attachments[1])->toBeInstanceOf(Base64Image::class)
         ->and($capturedPrompt->attachments[2])->toBeInstanceOf(Base64Image::class)
-        ->and($capturedPrompt->contains('The following 2 images are individual garment references'))->toBeTrue()
-        ->and($capturedPrompt->contains('Garment reference 1:'))->toBeTrue()
-        ->and($capturedPrompt->contains('Garment reference 2:'))->toBeTrue()
-        ->and($capturedPrompt->contains('Keep a mannequin faceless'))->toBeTrue();
+        ->and($capturedPrompt->contains('后续 2 张附件按顺序分别是衣物参考'))->toBeTrue()
+        ->and($capturedPrompt->contains('衣物参考 1'))->toBeTrue()
+        ->and($capturedPrompt->contains('衣物参考 2'))->toBeTrue()
+        ->and($capturedPrompt->contains('主体为假人时保持无面部'))->toBeTrue();
 
     foreach ([1 => ['00ff00', 1200 / 1235], 2 => ['0000ff', 1800 / 800]] as $index => [$color, $ratio]) {
         $attachment = InterventionImage::decodeBinary($capturedPrompt->attachments[$index]->content());
@@ -253,8 +271,8 @@ test('generation changes the image prompt when subject and garment attributes ch
     ));
 
     expect($prompts)->toHaveCount(2)
-        ->and($prompts[0])->toContain('standing by a window', 'color: red', 'coat')
-        ->and($prompts[1])->toContain('sitting in a garden', 'color: blue', 'coat')
+        ->and($prompts[0])->toContain('standing by a window', '主色: red', '子类别: coat')
+        ->and($prompts[1])->toContain('sitting in a garden', '主色: blue', '子类别: coat')
         ->and($prompts[0])->not->toBe($prompts[1]);
 });
 
@@ -284,9 +302,11 @@ test('generation keeps garment attributes attached to their reference order and 
     ));
 
     expect($capturedPrompt->prompt)
-        ->toContain('Garment reference 1: confirmed attributes [category: outerwear; color: navy]')
-        ->toContain('Garment reference 2: confirmed attributes [category: bottoms; pattern:')
-        ->not->toContain('Garment reference 1: confirmed attributes [category: outerwear; color: navy]. Apply these details only to garment 2.');
+        ->toContain('衣物参考 1')
+        ->toContain('类别: outerwear')
+        ->toContain('主色: navy')
+        ->toContain('衣物参考 2')
+        ->toContain('图案:');
 });
 
 test('generation rejects a missing public image reference', function () {

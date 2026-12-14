@@ -64,7 +64,9 @@ const searchSchemas: FormSchema[] = [
 		label: '所属门店',
 		component: RemoteSelect,
 		defaultValue:
-			storeId.value !== null && Number.isSafeInteger(storeId.value) ? storeId.value : undefined,
+			storeId.value !== null && Number.isSafeInteger(storeId.value)
+				? storeId.value
+				: undefined,
 		componentProps: {
 			placeholder: '搜索并选择门店',
 			labelField: 'name',
@@ -237,10 +239,17 @@ async function openMembership(row: AdminEmployee) {
 				store_id: membership?.store_id ?? null,
 				name: membership?.name || row.name || row.nickname || '',
 			},
-			formConfig: () => ({ schemas: membershipSchemas, labelWidth: 100, gridProps: { cols: 1 } }),
+			formConfig: () => ({
+				schemas: membershipSchemas,
+				labelWidth: 100,
+				gridProps: { cols: 1 },
+			}),
 			submitApi: (values: { store_id: number | null; name: string }) => {
 				if (values.store_id === null) {
-					return updateEmployeeMembership(row.id, { store_id: null, name: values.name.trim() });
+					return updateEmployeeMembership(row.id, {
+						store_id: null,
+						name: values.name.trim(),
+					});
 				}
 				return updateEmployeeMembership(row.id, {
 					store_id: values.store_id,
@@ -257,9 +266,10 @@ function confirmStatus(row: AdminEmployee) {
 	const status = row.status === 'active' ? 'disabled' : 'active';
 	dialog.warning({
 		title: status === 'disabled' ? '禁用员工' : '启用员工',
-		content: status === 'disabled'
-			? `确认禁用“${row.name || row.nickname || `员工 ${row.id}`}”吗？禁用后该账号令牌将失效。`
-			: `确认启用“${row.name || row.nickname || `员工 ${row.id}`}”吗？`,
+		content:
+			status === 'disabled'
+				? `确认禁用“${row.name || row.nickname || `员工 ${row.id}`}”吗？禁用后该账号令牌将失效。`
+				: `确认启用“${row.name || row.nickname || `员工 ${row.id}`}”吗？`,
 		positiveText: '确认',
 		negativeText: '取消',
 		onPositiveClick: async () => {
@@ -334,7 +344,9 @@ watch(
 	async () => {
 		await setFieldsValue({
 			store_id:
-				storeId.value !== null && Number.isSafeInteger(storeId.value) ? storeId.value : null,
+				storeId.value !== null && Number.isSafeInteger(storeId.value)
+					? storeId.value
+					: null,
 		});
 		table.reloadTable();
 	}
@@ -361,6 +373,7 @@ watch(
 		/>
 		<n-alert v-if="listError" type="error" :title="listError" class="my-3" />
 		<BasicTable
+			class="mt-4"
 			ref="tableRef"
 			:columns="table.columns"
 			:action-column="table.actionColumn"

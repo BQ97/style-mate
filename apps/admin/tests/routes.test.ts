@@ -66,7 +66,10 @@ describe('static route configuration', () => {
 			['/administrators/index', 'administrators_index'],
 			['/customers/index', 'customers_index'],
 			['/garment-taxonomy/index', 'garment-taxonomy_index'],
-			['/ai-operations/tasks', 'ai-operations_tasks'],
+			['/ai-operations/recognition', 'ai-operations_recognition'],
+			['/ai-operations/outfit', 'ai-operations_outfit'],
+			['/ai-operations/try-on', 'ai-operations_try_on'],
+			['/ai-operations/subject-analysis', 'ai-operations_subject_analysis'],
 			['/stores/123', 'stores_detail'],
 			['/system/profile', 'system_profile'],
 		]) {
