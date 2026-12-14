@@ -20,7 +20,7 @@ class UpdateManagerRequest extends BasicRequest
             'nickname' => ['sometimes', 'nullable', 'string', 'max:100'],
             'email' => ['sometimes', 'email', 'max:255', Rule::unique('managers', 'email')->ignore($managerId)],
             'mobile' => ['sometimes', 'string', 'regex:/^\+?[0-9]{7,20}$/', Rule::unique('managers', 'mobile')->ignore($managerId)],
-            'password' => ['sometimes', 'string', 'min:8', 'max:255'],
+            'password' => ['prohibited'],
             'role' => ['sometimes', 'in:super_admin,admin'],
             'status' => ['prohibited'],
             'remember_token' => ['prohibited'],

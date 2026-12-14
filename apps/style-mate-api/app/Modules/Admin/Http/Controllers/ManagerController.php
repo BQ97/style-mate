@@ -79,7 +79,8 @@ class ManagerController extends Controller
     {
         return DB::transaction(function () use ($request): array {
             $manager = Manager::query()->create([
-                ...$request->safe()->only(['name', 'nickname', 'email', 'mobile', 'password']),
+                ...$request->safe()->only(['name', 'nickname', 'email', 'mobile']),
+                'password' => Hash::make($request->validated('password')),
                 'role' => $request->validated('role') ?? 'super_admin',
                 'status' => 'active',
             ]);
@@ -104,13 +105,12 @@ class ManagerController extends Controller
     public function update(int $managerId, UpdateManagerRequest $request): array
     {
         $fields = $request->safe()->only(['name', 'nickname', 'email', 'mobile', 'role']);
-        $password = $request->validated('password');
 
-        if ($fields === [] && $password === null) {
+        if ($fields === []) {
             return [422, '请提供要更新的管理员资料。'];
         }
 
-        return DB::transaction(function () use ($request, $managerId, $fields, $password): array {
+        return DB::transaction(function () use ($request, $managerId, $fields): array {
             $manager = Manager::query()->whereKey($managerId)->lockForUpdate()->first();
             if ($manager === null) {
                 return [404, '管理员不存在。'];
@@ -118,19 +118,9 @@ class ManagerController extends Controller
 
             $old = $manager->only(['name', 'nickname', 'mobile', 'email', 'role']);
             $manager->fill($fields);
-            if ($password !== null) {
-                $manager->password = Hash::make($password);
-            }
             $manager->save();
 
-            if ($password !== null) {
-                $manager->tokens()->delete();
-            }
-
             $changedFields = array_keys($fields);
-            if ($password !== null) {
-                $changedFields[] = 'password';
-            }
             AccountManagementAudit::record(
                 $request,
                 'manager.updated',

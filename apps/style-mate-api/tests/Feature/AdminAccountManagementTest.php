@@ -35,6 +35,8 @@ test('super admin can manage manager accounts with minimal output and audit reco
 
     $managerId = $create->json('data.manager.id');
     $manager = Manager::query()->findOrFail($managerId);
+    expect(Hash::check('password-123', $manager->password))->toBeTrue()
+        ->and($manager->password)->not->toBe('password-123');
 
     $this->actingAs($admin, 'sanctum')->getJson("/api/admin/managers/{$managerId}")
         ->assertOk()
@@ -43,14 +45,19 @@ test('super admin can manage manager accounts with minimal output and audit reco
 
     $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$managerId}", [
         'name' => 'Updated Admin',
-        'password' => 'new-password-123',
     ])->assertOk()
         ->assertJsonPath('data.manager.name', 'Updated Admin')
         ->assertJsonMissingPath('data.manager.password');
 
     expect($manager->fresh()->name)->toBe('Updated Admin')
-        ->and(Hash::check('new-password-123', $manager->fresh()->password))->toBeTrue()
-        ->and($manager->fresh()->tokens()->count())->toBe(0);
+        ->and(Hash::check('password-123', $manager->fresh()->password))->toBeTrue();
+
+    $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$managerId}", [
+        'password' => 'new-password-123',
+    ])->assertOk()
+        ->assertJsonPath('ret', 422);
+    expect(Hash::check('password-123', $manager->fresh()->password))->toBeTrue()
+        ->and(Hash::check('new-password-123', $manager->fresh()->password))->toBeFalse();
 
     $managerToken = $manager->fresh()->createToken('manager')->plainTextToken;
     $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/managers/{$managerId}/status", ['status' => 'disabled'])
