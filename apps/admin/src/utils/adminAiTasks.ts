@@ -54,9 +54,63 @@ export interface SafeAiTaskAttempt {
 	errorCode: string | null;
 }
 
+export type AiModelCallStatus = 'processing' | 'succeeded' | 'failed' | 'interrupted';
+
+export interface SafeAiModelCall {
+	attemptId: number | null;
+	stepNumber: number | null;
+	invocationId: string | null;
+	operation: AiTaskOperation | null;
+	status: AiModelCallStatus | null;
+	provider: string | null;
+	model: string | null;
+	finalPrompt: string | null;
+	promptLength: number | null;
+	imageReferences: string[];
+	processedImageCount: number | null;
+	processedInputBytes: number | null;
+	processedDimensions: Array<{ width: number; height: number }>;
+	inputMode: string | null;
+	inferenceParameters: Record<string, unknown> | null;
+	proxyUsed: boolean | null;
+	sentAt: string | null;
+	completedAt: string | null;
+	durationMs: number | null;
+	httpStatus: number | null;
+	traceId: string | null;
+	responseResult: Record<string, unknown> | null;
+	inputTokens: number | null;
+	outputTokens: number | null;
+	costAmount: number | null;
+	costCurrency: string | null;
+	firstByteMs: number | null;
+	totalMs: number | null;
+	connectMs: number | null;
+	tlsMs: number | null;
+	errorCode: string | null;
+}
+
+export interface SafeAiTaskBusinessDetail {
+	attributes: unknown;
+	garmentImageStatus: string | null;
+	pose: unknown;
+	framing: unknown;
+	background: unknown;
+	currentClothing: unknown[];
+	subjectImageStatus: string | null;
+	items: unknown[];
+	description: string | null;
+	imageStatus: string | null;
+	imageRef: string | null;
+	garmentReferenceCount: number | null;
+}
+
 export interface SafeAiTaskDetail extends SafeAiTaskMetadata {
 	recordedAttemptCount: number;
+	recordedModelCallCount: number;
 	attempts: SafeAiTaskAttempt[];
+	modelCalls: SafeAiModelCall[];
+	businessDetail: SafeAiTaskBusinessDetail;
 }
 
 export interface SafeAiTaskRow extends SafeAiTaskMetadata {
@@ -134,6 +188,20 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T |
 	return typeof value === 'string' && allowed.includes(value as T)
 		? (value as T)
 		: null;
+}
+
+function safeNumber(value: unknown, minimum = 0): number | null {
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum) {
+		return null;
+	}
+	return value;
+}
+
+function safeInteger(value: unknown, minimum = 0): number | null {
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) {
+		return null;
+	}
+	return value;
 }
 
 export function sanitizeAiTaskFilters(values: Record<string, unknown>): AiTaskFilters {
@@ -267,6 +335,107 @@ export function projectSafeAiTaskDetail(value: unknown): SafeAiTaskDetail | null
 			};
 		});
 
+	const modelCallStatuses = ['processing', 'succeeded', 'failed', 'interrupted'] as const;
+	const rawModelCalls = Array.isArray(task.model_calls) ? task.model_calls : [];
+	const modelCalls: SafeAiModelCall[] = rawModelCalls.filter(isRecord).map((call) => {
+		const imageReferences = Array.isArray(call.image_references)
+			? call.image_references.filter(
+					(image): image is string =>
+						typeof image === 'string' && image.length > 0
+				)
+			: [];
+		const processedDimensions = Array.isArray(call.processed_dimensions)
+			? call.processed_dimensions
+					.filter(isRecord)
+					.map((dimension) => ({
+						width: safeInteger(dimension.width) ?? 0,
+						height: safeInteger(dimension.height) ?? 0,
+					}))
+					.filter((dimension) => dimension.width > 0 && dimension.height > 0)
+			: [];
+
+		return {
+			attemptId: positiveInteger(call.ai_task_attempt_id),
+			stepNumber: safeInteger(call.step_number),
+			invocationId:
+				typeof call.invocation_id === 'string' && call.invocation_id
+					? call.invocation_id
+					: null,
+			operation: enumValue(call.operation, taskOperations),
+			status: enumValue(call.status, modelCallStatuses),
+			provider:
+				typeof call.provider === 'string' && call.provider ? call.provider : null,
+			model: typeof call.model === 'string' && call.model ? call.model : null,
+			finalPrompt:
+				typeof call.final_prompt === 'string' && call.final_prompt
+					? call.final_prompt
+					: null,
+			promptLength: safeInteger(call.prompt_length),
+			imageReferences,
+			processedImageCount: safeInteger(call.processed_image_count),
+			processedInputBytes: safeInteger(call.processed_input_bytes),
+			processedDimensions,
+			inputMode:
+				typeof call.input_mode === 'string' && call.input_mode ? call.input_mode : null,
+			inferenceParameters: isRecord(call.inference_parameters)
+				? call.inference_parameters
+				: null,
+			proxyUsed: typeof call.proxy_used === 'boolean' ? call.proxy_used : null,
+			sentAt: typeof call.sent_at === 'string' ? call.sent_at : null,
+			completedAt:
+				typeof call.completed_at === 'string' ? call.completed_at : null,
+			durationMs: safeInteger(call.duration_ms),
+			httpStatus: safeInteger(call.http_status),
+			traceId: typeof call.trace_id === 'string' && call.trace_id ? call.trace_id : null,
+			responseResult: isRecord(call.response_result) ? call.response_result : null,
+			inputTokens: safeInteger(call.input_tokens),
+			outputTokens: safeInteger(call.output_tokens),
+			costAmount: safeNumber(call.cost_amount),
+			costCurrency:
+				typeof call.cost_currency === 'string' && call.cost_currency
+					? call.cost_currency
+					: null,
+			firstByteMs: safeInteger(call.first_byte_ms),
+			totalMs: safeInteger(call.total_ms),
+			connectMs: safeInteger(call.connect_ms),
+			tlsMs: safeInteger(call.tls_ms),
+			errorCode: typeof call.error_code === 'string' ? call.error_code : null,
+		};
+	});
+
+	const rawBusinessDetail = isRecord(task.business_detail) ? task.business_detail : {};
+	const businessDetail: SafeAiTaskBusinessDetail = {
+		attributes: rawBusinessDetail.attributes ?? null,
+		garmentImageStatus:
+			typeof rawBusinessDetail.garment_image_status === 'string'
+				? rawBusinessDetail.garment_image_status
+				: null,
+		pose: rawBusinessDetail.pose ?? null,
+		framing: rawBusinessDetail.framing ?? null,
+		background: rawBusinessDetail.background ?? null,
+		currentClothing: Array.isArray(rawBusinessDetail.current_clothing)
+			? rawBusinessDetail.current_clothing
+			: [],
+		subjectImageStatus:
+			typeof rawBusinessDetail.subject_image_status === 'string'
+				? rawBusinessDetail.subject_image_status
+				: null,
+		items: Array.isArray(rawBusinessDetail.items) ? rawBusinessDetail.items : [],
+		description:
+			typeof rawBusinessDetail.description === 'string'
+				? rawBusinessDetail.description
+				: null,
+		imageStatus:
+			typeof rawBusinessDetail.image_status === 'string'
+				? rawBusinessDetail.image_status
+				: null,
+		imageRef:
+			typeof rawBusinessDetail.image_ref === 'string'
+				? rawBusinessDetail.image_ref
+				: null,
+		garmentReferenceCount: safeInteger(rawBusinessDetail.garment_reference_count),
+	};
+
 	return {
 		...projectSafeAiTask(task),
 		recordedAttemptCount:
@@ -275,7 +444,15 @@ export function projectSafeAiTaskDetail(value: unknown): SafeAiTaskDetail | null
 			task.recorded_attempt_count >= 0
 				? task.recorded_attempt_count
 				: attempts.length,
+		recordedModelCallCount:
+			typeof task.recorded_model_call_count === 'number' &&
+			Number.isSafeInteger(task.recorded_model_call_count) &&
+			task.recorded_model_call_count >= 0
+				? task.recorded_model_call_count
+				: modelCalls.length,
 		attempts,
+		modelCalls,
+		businessDetail,
 	};
 }
 

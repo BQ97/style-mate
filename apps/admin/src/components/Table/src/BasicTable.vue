@@ -1,5 +1,6 @@
 <template>
-	<div class="table-toolbar">
+	<div v-bind="$attrs" class="basic-table">
+		<div class="table-toolbar">
 		<!--顶部左侧区域-->
 		<div class="flex items-center table-toolbar-left">
 			<template v-if="title">
@@ -22,23 +23,25 @@
 			<!--顶部右侧区域-->
 			<slot name="toolbar"></slot>
 		</div>
-	</div>
-	<div class="s-table">
-		<n-data-table
-			ref="tableElRef"
-			v-bind="getBindValues"
-			:pagination="pagination"
-			@update:page="updatePage"
-			@update:page-size="updatePageSize"
-		>
-			<template #[item]="data" v-for="item in Object.keys($slots)" :key="item">
-				<slot :name="item" v-bind="data"></slot>
-			</template>
-		</n-data-table>
+		</div>
+		<div class="s-table">
+			<n-data-table
+				ref="tableElRef"
+				v-bind="getBindValues"
+				:pagination="pagination"
+				@update:page="updatePage"
+				@update:page-size="updatePageSize"
+			>
+				<template #[item]="data" v-for="item in Object.keys($slots)" :key="item">
+					<slot :name="item" v-bind="data"></slot>
+				</template>
+			</n-data-table>
+		</div>
 	</div>
 </template>
 
 <script lang="ts" setup>
+defineOptions({ inheritAttrs: false });
 import { QuestionCircleOutlined } from '@vicons/antd';
 import { createTableContext } from './hooks/useTableContext';
 
@@ -54,6 +57,7 @@ import { BasicTableProps } from './types/table';
 import { getViewportOffset } from '@/utils/domUtils';
 import { useWindowSizeFn } from '@/hooks/event/useWindowSizeFn';
 import { isBoolean } from '@/utils/is';
+import type { TableColumn } from 'naive-ui/lib/data-table/src/interface';
 
 const props = defineProps(basicProps);
 
@@ -125,7 +129,7 @@ const getBindValues = computed(() => {
 		'max-height': maxHeight,
 		...unref(getProps),
 		loading: unref(getLoading),
-		columns: toRaw(unref(getPageColumns)),
+		columns: toRaw(unref(getPageColumns)) as TableColumn[],
 		rowKey: unref(getRowKey),
 		data: tableData,
 		size: unref(getTableSize),

@@ -1,8 +1,16 @@
 import type { PaginationProps } from 'naive-ui';
-import type { TableBaseColumn, InternalRowData } from 'naive-ui/lib/data-table/src/interface';
+import type {
+	TableBaseColumn,
+	InternalRowData,
+	Expandable,
+	RenderExpand,
+} from 'naive-ui/lib/data-table/src/interface';
 import type { ComponentType } from './componentType';
 
-export type BasicColumn<T = InternalRowData> = TableBaseColumn<T> & {
+export type BasicColumn<T = InternalRowData> = Omit<TableBaseColumn<T>, 'type'> & {
+	type?: 'expand' | 'selection';
+	renderExpand?: RenderExpand<T>;
+	expandable?: Expandable<T>;
 	//编辑表格
 	edit?: boolean;
 	editRow?: boolean;

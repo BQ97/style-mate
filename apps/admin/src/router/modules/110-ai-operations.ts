@@ -17,15 +17,6 @@ const routes: Array<RouteRecordRaw> = [
 		},
 		children: [
 			{
-				path: 'tasks',
-				name: `${routeName}_tasks`,
-				meta: {
-					title: '任务记录',
-					category: 'recognition',
-				},
-				component: () => import('@/views/operations/ai-tasks/index.vue'),
-			},
-			{
 				path: 'recognition',
 				name: `${routeName}_recognition`,
 				meta: {
@@ -38,7 +29,7 @@ const routes: Array<RouteRecordRaw> = [
 				path: 'outfit',
 				name: `${routeName}_outfit`,
 				meta: {
-					title: 'AI 穿搭生成',
+					title: '穿搭生成',
 					category: 'outfit',
 				},
 				component: () => import('@/views/operations/ai-tasks/index.vue'),
