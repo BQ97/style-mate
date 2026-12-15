@@ -512,7 +512,7 @@ test('try-on prompt ties selected stockings to their own reference in a dress co
         ->toContain('全部 2 件衣物同时穿上，不得遗漏');
 });
 
-test('try-on English overview binds raw garment descriptions and grid positions to each reference', function () {
+test('try-on splits a long skirt and stockings into a garment composite and a dedicated skirt reference', function () {
     Storage::fake('public');
     $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
     Storage::disk('public')->put('person.png', $image);
@@ -539,14 +539,62 @@ test('try-on English overview binds raw garment descriptions and grid positions 
         'composite',
     ));
 
+    expect($capturedPrompt->attachments)->toHaveCount(3)
+        ->and($capturedPrompt->attachments[0])->toBeInstanceOf(ImageAttachment::class)
+        ->and($capturedPrompt->attachments[0]->path)->toBe('person.png')
+        ->and($capturedPrompt->attachments[1])->toBeInstanceOf(Base64Image::class)
+        ->and($capturedPrompt->attachments[2])->toBeInstanceOf(ImageAttachment::class)
+        ->and($capturedPrompt->attachments[2]->path)->toBe('garments/skirt.png');
+
     expect($capturedPrompt->prompt)
-        ->toContain('item 1 (top-left): pink V-neck knit sweater')
-        ->toContain('item 2 (top-right): navy long skirt')
-        ->toContain('item 3 (bottom-left): black tights')
-        ->toContain('Long skirt or dress in item 2 must keep its full length')
-        ->toContain('Selected hosiery in item 3 must be worn on the legs')
-        ->toContain('The selected skirt or dress in item 2 is worn over the hosiery in item 3')
-        ->toContain('Output one photorealistic image of the single person wearing only these 3 items.');
+        ->toContain('item 1 (reference image 2, top): pink V-neck knit sweater')
+        ->toContain('item 2 (reference image 3): navy long skirt')
+        ->toContain('item 3 (reference image 2, bottom): black tights')
+        ->toContain('Output one photorealistic image of this single person wearing only these 3 items.');
+
+    expect($capturedPrompt->prompt)
+        ->toContain('第 2 件是半身裙，穿在下身')
+        ->toContain('第 3 件丝袜应按参考图穿在腿部')
+        ->toContain('第 2 件裙装穿在第 3 件丝袜外面')
+        ->toContain('全部 3 件衣物同时穿上，不得遗漏');
+});
+
+test('try-on split layout composites the non-skirt garments and keeps the skirt as a separate attachment', function () {
+    Storage::fake('public');
+    $person = InterventionImage::createImage(64, 96)->fill('ff0000');
+    $top = InterventionImage::createImage(64, 96)->fill('00ff00');
+    $skirt = InterventionImage::createImage(64, 96)->fill('0000ff');
+    $tights = InterventionImage::createImage(64, 96)->fill('ffff00');
+    Storage::disk('public')->put('person.png', (string) $person->encodeUsingFormat(Format::PNG));
+    Storage::disk('public')->put('garments/top.png', (string) $top->encodeUsingFormat(Format::PNG));
+    Storage::disk('public')->put('garments/skirt.png', (string) $skirt->encodeUsingFormat(Format::PNG));
+    Storage::disk('public')->put('garments/tights.png', (string) $tights->encodeUsingFormat(Format::PNG));
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：正面站立；构图：全身；背景：夜间街道；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/top.png', 'garments/skirt.png', 'garments/tights.png'],
+        [
+            ['category' => 'tops', 'subcategory' => 'V领套头针织毛衣', 'color' => '粉色'],
+            ['category' => 'bottoms', 'subcategory' => 'long skirt', 'color' => '藏蓝色'],
+            ['category' => 'accessories', 'subcategory' => 'tights', 'color' => '黑色'],
+        ],
+        'composite',
+    ));
+
+    $composite = InterventionImage::decodeBinary($capturedPrompt->attachments[1]->content());
+
+    expect($composite->width())->toBe(768)
+        ->and($composite->height())->toBe(1024)
+        ->and($composite->colorAt(384, 256)->toHex())->toBe('00ff00')
+        ->and($composite->colorAt(384, 768)->toHex())->toBe('ffff00');
 });
 
 test('mannequin concise prompt describes every garment and how it is worn', function () {

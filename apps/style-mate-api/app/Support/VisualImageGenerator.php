@@ -33,6 +33,14 @@ class VisualImageGenerator
 
         $prompt = self::promptForTemplate($input);
 
+        if (self::usesSplitLongSkirtLayout($input)) {
+            return self::requestImage(
+                $prompt,
+                self::splitLongSkirtAttachments($input),
+                $input->inferenceParameters,
+            );
+        }
+
         return $input->mode === 'separate'
             ? self::generateFromSeparateImages($input->garmentRefs, $input->subjectImageRef, $prompt, $input->inferenceParameters)
             : self::requestImage(
@@ -75,6 +83,10 @@ class VisualImageGenerator
 
     private static function visualGenerationV3Prompt(VisualGenerationInput $input): string
     {
+        if (self::usesSplitLongSkirtLayout($input)) {
+            return self::splitLongSkirtPrompt($input);
+        }
+
         $context = self::garmentContext($input->garmentAttributes);
         $prompt = self::replacementV3Prompt(
             $input->scene,
@@ -87,6 +99,171 @@ class VisualImageGenerator
         return $input->mode === 'separate'
             ? self::separateReplacementPrompt(count($input->garmentRefs), $prompt)
             : self::compositeReplacementPrompt(count($input->garmentRefs), $prompt);
+    }
+
+    private static function usesSplitLongSkirtLayout(VisualGenerationInput $input): bool
+    {
+        if ($input->scene !== 'person' || $input->mode === 'separate' || count($input->garmentAttributes) < 2) {
+            return false;
+        }
+
+        $context = self::garmentContext($input->garmentAttributes);
+
+        if (! $context['has_stockings']) {
+            return false;
+        }
+
+        return self::splitLongSkirtIndex($input) !== null;
+    }
+
+    private static function splitLongSkirtIndex(VisualGenerationInput $input): ?int
+    {
+        foreach ($input->garmentAttributes as $index => $attributes) {
+            if ((self::isSkirtAttributes($attributes) || self::isDressAttributes($attributes)) && self::isLongBottom($attributes)) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private static function splitOtherGarmentIndexes(VisualGenerationInput $input, int $skirtIndex): array
+    {
+        $indexes = [];
+
+        foreach (array_keys($input->garmentAttributes) as $index) {
+            if ($index !== $skirtIndex) {
+                $indexes[] = $index;
+            }
+        }
+
+        return $indexes;
+    }
+
+    private static function splitGarmentPosition(int $position, int $count): string
+    {
+        if ($count <= 1) {
+            return 'the only garment in reference image 2';
+        }
+
+        if ($count === 2) {
+            return 'reference image 2, '.($position === 0 ? 'top' : 'bottom');
+        }
+
+        $row = intdiv($position, 2);
+        $column = $position % 2;
+
+        return 'reference image 2, '.($row === 0 ? 'top' : ($row === 1 ? 'bottom' : 'lower')).'-'.($column === 0 ? 'left' : 'right');
+    }
+
+    private static function splitLongSkirtPrompt(VisualGenerationInput $input): string
+    {
+        $skirtIndex = self::splitLongSkirtIndex($input);
+
+        if ($skirtIndex === null) {
+            throw new InvalidArgumentException('A long skirt or dress is required for the split layout.');
+        }
+
+        $context = self::garmentContext($input->garmentAttributes);
+        $otherIndexes = self::splitOtherGarmentIndexes($input, $skirtIndex);
+        $items = [];
+
+        foreach ($input->garmentAttributes as $index => $attributes) {
+            $number = $index + 1;
+
+            if ($index === $skirtIndex) {
+                $position = 'reference image 3';
+            } else {
+                $position = self::splitGarmentPosition(array_search($index, $otherIndexes, true), count($otherIndexes));
+            }
+
+            $items[] = "item {$number} ({$position}): ".self::englishGarmentDescription($attributes);
+        }
+
+        $garmentCount = count($input->garmentRefs);
+        $skirtNumber = $skirtIndex + 1;
+        $lines = [];
+        $lines[] = "Reference image 1 is the single person. Reference image 2 contains the other selected garments; reference image 3 contains item {$skirtNumber}: ".self::englishGarmentDescription($input->garmentAttributes[$skirtIndex]).'.';
+        $lines[] = 'Selected items: '.implode('; ', $items).'.';
+        $lines[] = "Output one photorealistic image of this single person wearing only these {$garmentCount} items. Do not duplicate the person and do not output a collage, grid, white background, borders or separate garment photos.";
+        $lines[] = 'Each item must use only its own reference image and its own color, pattern, structure, length and details; never copy attributes between items. Remove the original clothing and do not keep or add any unselected garment.';
+
+        $base = self::replacementV3Prompt($input->scene, $input->subjectDescription, $context);
+        $garments = self::replacementGarmentPrompt($garmentCount, $input->garmentAttributes, true, $context);
+
+        return implode("\n", $lines)."\n\n".$base."\n\n".$garments;
+    }
+
+    /**
+     * @return list<Base64Image|ImageAttachment>
+     */
+    private static function splitLongSkirtAttachments(VisualGenerationInput $input): array
+    {
+        $skirtIndex = self::splitLongSkirtIndex($input);
+
+        if ($skirtIndex === null) {
+            throw new InvalidArgumentException('A long skirt or dress is required for the split layout.');
+        }
+
+        $otherRefs = [];
+
+        foreach ($input->garmentRefs as $index => $ref) {
+            if ($index !== $skirtIndex) {
+                $otherRefs[] = $ref;
+            }
+        }
+
+        return [
+            self::separateImageAttachment($input->subjectImageRef),
+            self::splitGarmentComposite($otherRefs),
+            self::separateImageAttachment($input->garmentRefs[$skirtIndex]),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $garmentRefs
+     */
+    private static function splitGarmentComposite(array $garmentRefs): Base64Image
+    {
+        if ($garmentRefs === []) {
+            throw new InvalidArgumentException('At least one garment is required for the split layout.');
+        }
+
+        $images = array_map(function (string $ref): ImageInterface {
+            $contents = Storage::disk('public')->get($ref);
+
+            if (! is_string($contents) || $contents === '') {
+                throw new InvalidArgumentException("Image reference is missing: {$ref}");
+            }
+
+            return InterventionImage::decodeBinary($contents);
+        }, $garmentRefs);
+
+        $canvasWidth = 768;
+        $canvasHeight = 1024;
+        $canvas = InterventionImage::createImage($canvasWidth, $canvasHeight)->fill('ffffff');
+        $imageCount = count($images);
+        $columns = $imageCount > 2 ? 2 : 1;
+        $rows = max(1, (int) ceil($imageCount / $columns));
+        $cellWidth = intdiv($canvasWidth, $columns);
+        $cellHeight = intdiv($canvasHeight, $rows);
+
+        foreach ($images as $index => $image) {
+            $image->scaleDown(width: $cellWidth, height: $cellHeight);
+            $column = $index % $columns;
+            $row = intdiv($index, $columns);
+            $x = ($column * $cellWidth) + intdiv($cellWidth - $image->width(), 2);
+            $y = ($row * $cellHeight) + intdiv($cellHeight - $image->height(), 2);
+            $canvas->insert($image, x: $x, y: $y);
+        }
+
+        return Base64Image::fromBase64(
+            base64_encode((string) $canvas->encodeUsingFormat(Format::PNG)),
+            'image/png',
+        );
     }
 
     /**
