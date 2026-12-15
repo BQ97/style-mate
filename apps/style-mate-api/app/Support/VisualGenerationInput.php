@@ -37,6 +37,8 @@ class VisualGenerationInput
 
     public const MAX_SEED = 4294967295;
 
+    public const MAX_SUBJECT_DESCRIPTION_LENGTH = 2000;
+
     public readonly array $garmentRefs;
 
     public readonly array $garmentAttributes;
@@ -77,8 +79,8 @@ class VisualGenerationInput
             throw new InvalidArgumentException('Garment attributes must match the reference image order.');
         }
 
-        if (trim($subjectDescription) === '' || mb_strlen($subjectDescription) > 240) {
-            throw new InvalidArgumentException('A concrete subject description of at most 240 characters is required.');
+        if (trim($subjectDescription) === '' || mb_strlen($subjectDescription) > self::MAX_SUBJECT_DESCRIPTION_LENGTH) {
+            throw new InvalidArgumentException('A concrete subject description of at most '.self::MAX_SUBJECT_DESCRIPTION_LENGTH.' characters is required.');
         }
 
         $refs = [$subjectImageRef, ...$garmentRefs];

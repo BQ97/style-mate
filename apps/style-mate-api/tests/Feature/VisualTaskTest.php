@@ -142,7 +142,9 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
         && ! $prompt->contains('当前服装')
         && ! $prompt->contains('blue shirt')
         && $prompt->contains('原有服装必须被完全替换')
-        && $prompt->contains('第 1 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面')
+        && ! $prompt->contains('外套')
+        && ! $prompt->contains('丝袜应按参考图')
+        && $prompt->contains('第 1 件是上衣，穿在上身，替换原有上身服装')
         && $prompt->contains('第 2 件是下装，穿在下身，替换原有下装'));
     expect($registrationQueries)->toBe([]);
 })->with(['customer', 'employee']);
@@ -159,6 +161,47 @@ test('image references reject absolute URLs traversal and missing files', functi
         'image_ref' => $ref,
     ])->assertOk()->assertJsonPath('ret', 422);
 })->with(['https://example.com/image.png', '../image.png', '20261212/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png']);
+
+test('try-on keeps complete subject analysis when pose framing and background are long', function () {
+    Storage::fake('public');
+    config()->set('filesystems.default', 'public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $pose = str_repeat('正面站立', 10);
+    $framing = str_repeat('全身取景', 10);
+    $background = str_repeat('夜间街道', 10);
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+        'pose' => $pose,
+        'framing' => $framing,
+        'background' => $background,
+    ]);
+    $garment = Garment::factory()->create([
+        'customer_id' => $customer->id,
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('shirt.png')),
+    ]);
+    Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
+
+    $taskId = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'subject_id' => $subject->id])
+        ->assertOk()
+        ->json('data.task_id');
+    (new ProcessVisualTask($taskId))->handle(app(VisualTaskIssuer::class), app(PublicImageStore::class), app(CurrentStore::class));
+
+    $description = AiTask::findOrFail($taskId)->input['subject_description'];
+    expect($description)
+        ->toContain("姿态：{$pose}")
+        ->toContain("构图：{$framing}")
+        ->toContain("背景：{$background}");
+    Image::assertGenerated(fn (ImagePrompt $prompt): bool => $prompt->contains($pose)
+        && $prompt->contains($framing)
+        && $prompt->contains($background));
+});
 
 test('a customer queues a mannequin render for their outfit and cannot read another customer task', function (string $disk) {
     Storage::fake($disk);

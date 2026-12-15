@@ -315,7 +315,7 @@ test('try-on replacement prompt uses Chinese garment descriptions and does not r
         ->toContain('主色未提供，以对应参考图为准；辅色不能替代主色')
         ->toContain('衣物参考 2：已确认属性 [类别: 上衣；子类别: 连帽衫；主色: 白色；辅色（点缀色）: 蓝色]')
         ->toContain('衣物参考 3：已确认属性 [类别: 下装；子类别: 牛仔裤；主色: 黑色；图案: 纯色]')
-        ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是裤子，穿在下身，替换原有下装；保持参考图的腰部、裤腿和裤脚结构。')
+        ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；覆盖在第 2 件上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；穿在第 1 件外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是裤子，穿在下身，替换原有下装；保持参考图的腰部、裤腿、裤脚、版型、长度和材质，不得改短或画成其他下装。')
         ->toContain('全部 3 件衣物同时穿上，不得遗漏')
         ->toContain('右侧每个单元格中的衣物都要实际穿到主体身上')
         ->toContain('参考图敞开时不得拉合')
@@ -352,11 +352,201 @@ test('mannequin replacement prompt distinguishes a skirt and stockings from pant
     expect($capturedPrompt->prompt)
         ->toContain('衣物参考 1：已确认属性 [类别: 下装；子类别: 中长半身裙；主色: 藏蓝色]')
         ->toContain('衣物参考 2：已确认属性 [类别: 配饰；子类别: 丝袜；主色: 黑色]')
-        ->toContain('第 1 件是半身裙，穿在下身，替换原有下装；保持参考图的腰线、裙长和裙摆轮廓，不得画成裤子')
-        ->toContain('第 2 件是丝袜，穿在腿部，按参考图覆盖腿部至脚部，替换原有袜子或打底，不得遗漏，不得画成下装裤子或鞋子')
-        ->toContain('半身裙必须保持裙摆轮廓，不得画成裤子')
-        ->toContain('丝袜应按参考图穿在腿部，覆盖腿部至脚部，不得遗漏')
+        ->toContain('第 1 件是半身裙，穿在下身，替换原有下装；保持参考图的腰线、裙长、裙摆位置和轮廓，不得改短为短裙、超短裙或短裤，也不得画成裤子')
+        ->toContain('第 2 件是丝袜，穿在腿部，按参考图保持袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜；替换原有袜子或打底，不得遗漏，也不得画成下装裤子或鞋子')
+        ->toContain('半身裙必须保持参考图的腰线、裙长、裙摆位置和轮廓，不得改短为短裙、超短裙或短裤，也不得画成裤子')
+        ->toContain('丝袜应按参考图穿在腿部，保持参考图的袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜')
+        ->toContain('第 1 件裙装穿在第 2 件丝袜外面，丝袜在裙摆以上被裙装覆盖、在裙摆以下可见，两件是独立衣物，不得把裙装与丝袜合并成连裤袜、打底裤或裤子；保持参考图的裙长和丝袜袜口高度，不得为了展示丝袜而缩短裙长、抬高或降低袜口')
         ->toContain('全部 2 件衣物同时穿上，不得遗漏');
+});
+
+test('try-on pants prompt forbids unselected stockings without applying irrelevant skirt or outerwear rules', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/sweater.png', $image);
+    Storage::disk('public')->put('garments/coat.png', $image);
+    Storage::disk('public')->put('garments/jeans.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：正面站立；构图：全身；背景：夜间街道；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/sweater.png', 'garments/coat.png', 'garments/jeans.png'],
+        [
+            ['category' => 'tops', 'subcategory' => 'V领套头针织毛衣', 'color' => '粉色'],
+            ['category' => 'outerwear', 'subcategory' => '连帽外套', 'color' => '粉色'],
+            ['category' => 'bottoms', 'subcategory' => 'baggy barrel-leg jeans', 'color' => '黑色'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('本次未选择丝袜')
+        ->toContain('主体原图已有的丝袜、连裤袜或打底裤也必须移除')
+        ->toContain('裤装应从腰部连续延伸至参考图所示的下摆长度')
+        ->toContain('第 3 件是裤子')
+        ->toContain('Pants in item 3 must stay full-length')
+        ->toContain('No stockings, tights, leggings or socks are selected')
+        ->not->toContain('Selected hosiery')
+        ->not->toContain('The selected skirt or dress')
+        ->not->toContain('丝袜应按参考图')
+        ->not->toContain('丝袜应穿')
+        ->not->toContain('半身裙必须')
+        ->not->toContain('若有外套')
+        ->not->toContain('若有上衣');
+});
+
+test('try-on prompt without outerwear or skirt does not mention those garment rules', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/hoodie.png', $image);
+    Storage::disk('public')->put('garments/jeans.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：正面站立；构图：全身；背景：夜间街道；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/hoodie.png', 'garments/jeans.png'],
+        [
+            ['category' => 'tops', 'subcategory' => '连帽卫衣', 'color' => '白色'],
+            ['category' => 'bottoms', 'subcategory' => 'jeans', 'color' => '蓝色'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('本次未选择丝袜')
+        ->toContain('第 1 件是上衣，穿在上身，替换原有上身服装')
+        ->toContain('No stockings, tights, leggings or socks are selected')
+        ->toContain('Pants in item 2 must stay full-length')
+        ->not->toContain('Selected hosiery')
+        ->not->toContain('outerwear')
+        ->not->toContain('skirt')
+        ->not->toContain('dress')
+        ->not->toContain('丝袜应按参考图')
+        ->not->toContain('丝袜应穿')
+        ->not->toContain('外套')
+        ->not->toContain('半身裙')
+        ->not->toContain('裙摆');
+});
+
+test('try-on prompt keeps a long subject description when original stockings are unselected', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/jeans.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+    $subjectDescription = '真人；姿态：正面站立，主体原图腿部穿黑色丝袜；构图：全身；背景：夜间街道，两侧停放多辆汽车，后方有行人、店面和亮起的霓虹灯牌，地面为铺装路面；'.str_repeat('背景细节', 80);
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        $subjectDescription,
+        ['garments/jeans.png'],
+        [['category' => 'bottoms', 'subcategory' => 'jeans', 'color' => '黑色']],
+        'composite',
+    ));
+
+    expect(VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH)->toBe(2000)
+        ->and(mb_strlen($subjectDescription))->toBeLessThanOrEqual(2000)
+        ->and($capturedPrompt->prompt)->toContain($subjectDescription)
+        ->and($capturedPrompt->prompt)->toContain('本次未选择丝袜')
+        ->and($capturedPrompt->prompt)->toContain('No stockings, tights, leggings or socks are selected')
+        ->and($capturedPrompt->prompt)->toContain('remove any that appear in the original clothing, including the subject original photo')
+        ->and($capturedPrompt->prompt)->not->toContain('丝袜应按参考图');
+});
+
+test('try-on prompt ties selected stockings to their own reference in a dress combination', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/dress.png', $image);
+    Storage::disk('public')->put('garments/stockings.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：正面站立；构图：全身；背景：摄影棚；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/dress.png', 'garments/stockings.png'],
+        [
+            ['category' => 'dresses', 'subcategory' => '连衣裙', 'color' => '黑色'],
+            ['category' => 'accessories', 'subcategory' => '丝袜', 'color' => '黑色'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('第 1 件是连衣裙')
+        ->toContain('第 2 件是丝袜')
+        ->toContain('Selected hosiery in item 2')
+        ->toContain('The selected skirt or dress in item 1 is worn over the hosiery in item 2')
+        ->toContain('第 2 件丝袜应按参考图穿在腿部，保持参考图的袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜')
+        ->toContain('第 1 件裙装穿在第 2 件丝袜外面，丝袜在裙摆以上被裙装覆盖、在裙摆以下可见，两件是独立衣物，不得把裙装与丝袜合并成连裤袜、打底裤或裤子；保持参考图的裙长和丝袜袜口高度，不得为了展示丝袜而缩短裙长、抬高或降低袜口')
+        ->not->toContain('裤装应从腰部')
+        ->not->toContain('半身裙必须')
+        ->toContain('全部 2 件衣物同时穿上，不得遗漏');
+});
+
+test('try-on English overview binds raw garment descriptions and grid positions to each reference', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/top.png', $image);
+    Storage::disk('public')->put('garments/skirt.png', $image);
+    Storage::disk('public')->put('garments/tights.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：正面站立；构图：全身；背景：夜间街道；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/top.png', 'garments/skirt.png', 'garments/tights.png'],
+        [
+            ['category' => 'tops', 'subcategory' => 'V领套头针织毛衣', 'color' => '粉色'],
+            ['category' => 'bottoms', 'subcategory' => 'long skirt', 'color' => '藏蓝色'],
+            ['category' => 'accessories', 'subcategory' => 'tights', 'color' => '黑色'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('item 1 (top-left): pink V-neck knit sweater')
+        ->toContain('item 2 (top-right): navy long skirt')
+        ->toContain('item 3 (bottom-left): black tights')
+        ->toContain('Long skirt or dress in item 2 must keep its full length')
+        ->toContain('Selected hosiery in item 3 must be worn on the legs')
+        ->toContain('The selected skirt or dress in item 2 is worn over the hosiery in item 3')
+        ->toContain('Output one photorealistic image of the single person wearing only these 3 items.');
 });
 
 test('mannequin concise prompt describes every garment and how it is worn', function () {

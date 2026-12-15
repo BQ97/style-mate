@@ -65,7 +65,7 @@ class VisualImageGenerator
 
     private static function visualGenerationV2Prompt(VisualGenerationInput $input): string
     {
-        $prompt = self::replacementPrompt($input->scene, $input->subjectDescription);
+        $prompt = self::replacementV2Prompt($input->scene, $input->subjectDescription);
         $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
 
         return $input->mode === 'separate'
@@ -75,12 +75,283 @@ class VisualImageGenerator
 
     private static function visualGenerationV3Prompt(VisualGenerationInput $input): string
     {
-        $prompt = self::replacementPrompt($input->scene, self::chineseSubjectDescription($input->subjectDescription));
-        $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes, true);
+        $context = self::garmentContext($input->garmentAttributes);
+        $prompt = self::replacementV3Prompt(
+            $input->scene,
+            self::chineseSubjectDescription($input->subjectDescription),
+            $context,
+        );
+        $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes, true, $context);
+        $prompt = self::englishCorePrompt($input, $context)."\n\n".$prompt;
 
         return $input->mode === 'separate'
             ? self::separateReplacementPrompt(count($input->garmentRefs), $prompt)
             : self::compositeReplacementPrompt(count($input->garmentRefs), $prompt);
+    }
+
+    /**
+     * @param  array{has_stockings: bool, stocking_indexes: list<int>, has_outerwear: bool, outerwear_index: int|null, has_skirt: bool, has_dress: bool, has_pants: bool, inner_index: int|null, inner_is_dress: bool, has_unknown_category: bool, skirt_indexes: list<int>, dress_indexes: list<int>}  $context
+     */
+    private static function englishCorePrompt(VisualGenerationInput $input, array $context): string
+    {
+        $garmentCount = count($input->garmentRefs);
+        $subject = $input->scene === 'mannequin' ? 'mannequin' : 'person';
+        $items = [];
+
+        foreach ($input->garmentAttributes as $index => $attributes) {
+            $number = $index + 1;
+            $position = self::englishReferencePosition($index, $garmentCount);
+            $items[] = "item {$number} ({$position}): ".self::englishGarmentDescription($attributes);
+        }
+
+        $lines = [];
+        $lines[] = "Edit the left reference photo showing the single {$subject}. Keep only this one {$subject}, do not duplicate them, and preserve the subject's appearance, pose, camera angle and background.";
+        $lines[] = "Replace the original clothes with the {$garmentCount} selected items in the right-side reference grid: ".implode('; ', $items).'.';
+        $lines[] = 'Each item must use only its own reference image and its own color, pattern, structure, length and details; never copy attributes between items. Remove the original clothing and do not keep or add any unselected garment.';
+        $longSkirtIndexes = [];
+        $fullLengthPantsIndexes = [];
+        $shortPantsIndexes = [];
+
+        foreach ($input->garmentAttributes as $index => $attributes) {
+            if (self::isLongBottom($attributes) && (self::isSkirtAttributes($attributes) || ($attributes['category'] ?? null) === 'dresses')) {
+                $longSkirtIndexes[] = $index + 1;
+            }
+
+            if (! self::isPantsAttributes($attributes)) {
+                continue;
+            }
+
+            if (self::isShortPants($attributes)) {
+                $shortPantsIndexes[] = $index + 1;
+            } else {
+                $fullLengthPantsIndexes[] = $index + 1;
+            }
+        }
+
+        if ($longSkirtIndexes !== []) {
+            $lines[] = 'Long skirt or dress in '.self::englishItemNumbers($longSkirtIndexes).' must keep its full length and hem height from the reference; keep the hem at or below the knee, reaching the lower calf as in its reference, and never shorten it to a mini or above-knee skirt.';
+        }
+
+        if ($fullLengthPantsIndexes !== []) {
+            $lines[] = 'Pants in '.self::englishItemNumbers($fullLengthPantsIndexes).' must stay full-length with the exact waist, leg shape, hem height and material from the reference; do not shorten or crop them to capri pants, shorts or cropped trousers.';
+        }
+
+        if ($shortPantsIndexes !== []) {
+            $lines[] = 'Shorts in '.self::englishItemNumbers($shortPantsIndexes).' must keep their exact length and hem from the reference; do not lengthen them into long pants.';
+        }
+
+        if ($context['has_stockings']) {
+            $numbers = self::englishItemNumbers($context['stocking_indexes']);
+            $lines[] = "Selected hosiery in {$numbers} must be worn on the legs with the exact top height and coverage shown in its reference. If it is full-length tights or pantyhose, it must cover continuously from the waist to the toes; do not shorten it to knee-high socks, thigh-high stockings or short socks, and do not draw it as pants or shoes.";
+
+            $layerBottoms = array_values(array_unique([...$context['skirt_indexes'], ...$context['dress_indexes']]));
+
+            if ($layerBottoms !== []) {
+                $bottoms = self::englishItemNumbers($layerBottoms);
+                $lines[] = "The selected skirt or dress in {$bottoms} is worn over the hosiery in {$numbers}; the hosiery is covered above the hem and visible below it. Keep the skirt or dress length and hem from the reference; do not shorten it to show more leg and do not merge it with the hosiery.";
+            }
+        } else {
+            $lines[] = 'No stockings, tights, leggings or socks are selected: do not add them and remove any that appear in the original clothing, including the subject original photo.';
+        }
+
+        if ($context['has_skirt'] && ! $context['has_stockings']) {
+            $lines[] = "Keep the skirt's reference length and silhouette; do not shorten it to a mini skirt or shorts, and do not turn it into pants.";
+        }
+
+        if ($context['has_dress'] && ! $context['has_stockings']) {
+            $lines[] = "Keep the dress's reference length and hem; do not shorten it.";
+        }
+
+        if ($context['has_outerwear'] && $context['outerwear_index'] !== null && $context['inner_index'] !== null) {
+            $inner = $context['inner_is_dress'] ? 'dress' : 'top';
+            $lines[] = "Item {$context['outerwear_index']} outerwear is worn over item {$context['inner_index']} {$inner}; keep the {$inner} visible as in its reference and respect the outerwear's open or closed state from the reference.";
+        }
+
+        $lines[] = "Output one photorealistic image of the single {$subject} wearing only these {$garmentCount} items. Do not duplicate the {$subject} and do not output a collage, grid, white background or separate garment photos.";
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isLongBottom(array $attributes): bool
+    {
+        if (! in_array($attributes['category'] ?? null, ['bottoms', 'skirts', 'dresses'], true)) {
+            return false;
+        }
+
+        $subcategory = mb_strtolower((string) ($attributes['subcategory'] ?? ''));
+
+        return str_contains($subcategory, 'long')
+            || str_contains($subcategory, 'maxi')
+            || str_contains($subcategory, '长裙')
+            || str_contains($subcategory, '长裤')
+            || str_contains($subcategory, '长款');
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isShortPants(array $attributes): bool
+    {
+        if (! self::isPantsAttributes($attributes)) {
+            return false;
+        }
+
+        $subcategory = mb_strtolower((string) ($attributes['subcategory'] ?? ''));
+
+        return str_contains($subcategory, 'short')
+            || str_contains($subcategory, 'capri')
+            || str_contains($subcategory, 'cropped')
+            || str_contains($subcategory, '短裤')
+            || str_contains($subcategory, '五分裤')
+            || str_contains($subcategory, '七分裤');
+    }
+
+    private static function englishReferencePosition(int $index, int $garmentCount): string
+    {
+        return match ($garmentCount) {
+            1 => 'center of the right side',
+            2 => $index === 0 ? 'top-right' : 'bottom-right',
+            3 => $index === 0 ? 'top-left' : ($index === 1 ? 'top-right' : 'bottom-left'),
+            4 => match ($index) {
+                0 => 'top-left',
+                1 => 'top-right',
+                2 => 'bottom-left',
+                default => 'bottom-right',
+            },
+            default => 'right-side reference grid',
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function englishGarmentDescription(array $attributes): string
+    {
+        $parts = [];
+        $color = is_string($attributes['color'] ?? null) ? trim($attributes['color']) : '';
+        $pattern = is_string($attributes['pattern'] ?? null) ? trim($attributes['pattern']) : '';
+        $subcategory = is_string($attributes['subcategory'] ?? null) ? trim($attributes['subcategory']) : '';
+
+        if ($color !== '') {
+            $label = self::englishAttributeLabel('color', $color);
+
+            if ($label !== '') {
+                $parts[] = $label;
+            }
+        }
+
+        if ($pattern !== '' && ! in_array(mb_strtolower($pattern), ['solid', '纯色'], true)) {
+            $label = self::englishAttributeLabel('pattern', $pattern);
+
+            if ($label !== '') {
+                $parts[] = $label;
+            }
+        }
+
+        $label = $subcategory !== ''
+            ? self::englishSubcategoryLabel($subcategory)
+            : self::englishCategoryLabel((string) ($attributes['category'] ?? ''));
+
+        if ($label !== '') {
+            $parts[] = $label;
+        }
+
+        return $parts === [] ? 'garment' : implode(' ', $parts);
+    }
+
+    private static function englishAttributeLabel(string $field, string $value): string
+    {
+        $normalized = str_replace(['_', '-'], ' ', mb_strtolower(trim($value)));
+        $labels = match ($field) {
+            'color' => [
+                'black' => 'black', '白色' => 'white', 'white' => 'white',
+                '灰色' => 'gray', 'gray' => 'gray', 'grey' => 'gray',
+                '红色' => 'red', 'red' => 'red', '橙色' => 'orange', 'orange' => 'orange',
+                '黄色' => 'yellow', 'yellow' => 'yellow', '绿色' => 'green', 'green' => 'green',
+                '蓝色' => 'blue', 'blue' => 'blue', '紫色' => 'purple', 'purple' => 'purple',
+                '粉色' => 'pink', 'pink' => 'pink', '棕色' => 'brown', 'brown' => 'brown',
+                '米色' => 'beige', 'beige' => 'beige', '藏蓝色' => 'navy', 'navy' => 'navy',
+                '其他' => 'other', 'other' => 'other', '黑色' => 'black',
+            ],
+            'pattern' => [
+                'striped' => 'striped', '条纹' => 'striped',
+                'plaid' => 'plaid', '格纹' => 'plaid',
+                'polka dot' => 'polka-dot', '波点' => 'polka-dot',
+                'floral' => 'floral', '花卉' => 'floral',
+                'geometric' => 'geometric', '几何图案' => 'geometric',
+                'animal' => 'animal print', '动物纹' => 'animal print',
+                'logo' => 'logo print', '标识图案' => 'logo print',
+                'other' => 'other', '其他' => 'other',
+            ],
+            default => [],
+        };
+
+        return $labels[$normalized] ?? '';
+    }
+
+    private static function englishSubcategoryLabel(string $value): string
+    {
+        $normalized = str_replace(['_', '-'], ' ', mb_strtolower(trim($value)));
+        $labels = [
+            'v领套头针织毛衣' => 'V-neck knit sweater',
+            '连帽卫衣' => 'hooded sweatshirt',
+            '连帽外套' => 'hooded jacket',
+            '长款半身裙' => 'long skirt',
+            '长裙' => 'long skirt',
+            '中长半身裙' => 'midi skirt',
+            '半身裙' => 'skirt',
+            '短裙' => 'short skirt',
+            '迷你裙' => 'mini skirt',
+            '连衣裙' => 'dress',
+            '牛仔裤' => 'jeans',
+            '长裤' => 'pants',
+            '短裤' => 'shorts',
+            '打底裤' => 'leggings',
+            '丝袜' => 'stockings',
+            '连裤袜' => 'tights',
+            '裤袜' => 'tights',
+            '长筒袜' => 'knee-high stockings',
+        ];
+
+        if (isset($labels[$normalized])) {
+            return $labels[$normalized];
+        }
+
+        return $normalized;
+    }
+
+    private static function englishCategoryLabel(string $category): string
+    {
+        return match (mb_strtolower(trim($category))) {
+            'tops' => 'top',
+            'bottoms' => 'bottom',
+            'outerwear' => 'outerwear',
+            'dresses' => 'dress',
+            'shoes' => 'shoes',
+            'accessories' => 'accessory',
+            default => 'garment',
+        };
+    }
+
+    /**
+     * @param  list<int>  $indexes
+     */
+    private static function englishItemNumbers(array $indexes): string
+    {
+        $indexes = array_values(array_unique($indexes));
+        sort($indexes);
+        $labels = array_map(static fn (int $index): string => 'item '.$index, $indexes);
+
+        if (count($labels) === 1) {
+            return $labels[0];
+        }
+
+        $last = array_pop($labels);
+
+        return implode(', ', $labels).' and '.$last;
     }
 
     private static function visualGenerationV4Prompt(VisualGenerationInput $input): string
@@ -123,7 +394,10 @@ class VisualImageGenerator
         $constraintLine = "全部{$garmentCount}件衣物都必须出现，不能遗漏，不能多出其他衣物；保留每件参考图的结构、颜色、图案和细节；不能出现参考图网格、白色底或单独平铺的衣物。{$preservation}";
 
         $lines = [$referenceLine, $sceneLine, $wearLine, $constraintLine];
-        $lines[] = '主体描述：'.self::promptDetail(self::chineseSubjectDescription($input->subjectDescription)).'。';
+        $lines[] = '主体描述：'.self::promptDetail(
+            self::chineseSubjectDescription($input->subjectDescription),
+            VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH,
+        ).'。';
 
         return implode("\n", $lines);
     }
@@ -236,7 +510,7 @@ class VisualImageGenerator
         return $prompt."\n第一张附件是主体，后续 {$garmentCount} 张附件按顺序分别是衣物参考。每件衣物只在主体对应部位穿着一次；输出中只出现穿在主体身上的衣物，不得包含参考照片、白色底或网格。";
     }
 
-    private static function replacementPrompt(string $scene, string $subjectDescription): string
+    private static function replacementV2Prompt(string $scene, string $subjectDescription): string
     {
         $sceneName = match ($scene) {
             'mannequin' => '假人',
@@ -255,10 +529,255 @@ class VisualImageGenerator
     }
 
     /**
+     * @param  array{
+     *     has_stockings: bool,
+     *     stocking_indexes: list<int>,
+     *     has_outerwear: bool,
+     *     outerwear_index: int|null,
+     *     has_skirt: bool,
+     *     has_dress: bool,
+     *     has_pants: bool,
+     *     inner_index: int|null,
+     *     inner_is_dress: bool,
+     *     has_unknown_category: bool,
+     *     skirt_indexes: list<int>,
+     *     dress_indexes: list<int>
+     * }  $context
+     */
+    private static function replacementV3Prompt(string $scene, string $subjectDescription, array $context): string
+    {
+        $sceneName = match ($scene) {
+            'mannequin' => '假人',
+            'person' => '真人',
+            default => $scene,
+        };
+        $subject = '场景：'.$sceneName.'。主体描述：'.self::promptDetail(
+            $subjectDescription,
+            VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH,
+        );
+
+        $stockingRule = $context['has_stockings']
+            ? '本次选中的丝袜必须按对应参考图穿在腿部，并保持参考图的袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜；不得遗漏，也不得画成下装裤子或鞋子；未选中的丝袜、连裤袜、打底裤等腿部衣物不得新增或保留。'
+            : '本次未选择丝袜，不得新增或保留任何未选中的丝袜、连裤袜、长筒袜、打底裤等腿部衣物；主体原图已有的丝袜、连裤袜或打底裤也必须移除。';
+
+        $task = $subject."\n\n".<<<'PROMPT'
+            任务：换装。把主体身上的原有服装替换为全部衣物参考中的衣物，生成且仅生成一张完整穿搭图，展示主体穿着这些衣物的效果。每一件参考衣物都必须实际穿在主体身上，不能只作为风格参考，也不能保留原有服装。
+            PROMPT;
+
+        $conflict = <<<'PROMPT'
+            保留主体身份、真人面部或无面部假人头部、发型（如有）、体型、姿态、镜头视角和背景；主体为假人时保持无面部。原有服装必须被完全替换：本次未选中的原有衣物（包括未选中的丝袜、连裤袜、打底裤、鞋袜及其他配饰）不得保留或复现；未被任何衣物覆盖的身体部位（如面部、头发、皮肤）及非服装背景保持主体原样，不得以“保持原样”为由保留任何未选中的衣物。忽略衣物参考图中的人物、身体、背景、白色底、网格以及非衣物的标签文字；衣物本身的印花和文字标识必须保留。
+            PROMPT;
+        $conflict .= ' '.$stockingRule;
+
+        $details = <<<'PROMPT'
+            每件衣物必须逐件对应：保留其结构、轮廓、覆盖范围、下摆长度、颜色、图案、材质、缝线、文字标识和可见细节，不同衣物之间的颜色、图案、文字和属性不得串用。
+            PROMPT;
+
+        if ($context['has_outerwear'] && $context['inner_index'] !== null) {
+            $details .= "\n\n".'同时穿着内搭和外套时，内搭必须从外套中露出并保持可辨认；内搭的印花、文字、袖口图案只能出现在内搭上，不得复制到外套上；内搭的袖口被外套遮住时，不要为了展示图案把内搭图案移到外套上。';
+        }
+
+        $bottomRules = [];
+
+        if ($context['has_pants']) {
+            $bottomRules[] = '裤装应从腰部连续延伸至参考图所示的下摆长度，保持参考图的裤腿、裤脚、版型、长度和材质，不得改短或画成其他下装';
+        }
+
+        if ($context['has_skirt']) {
+            $bottomRules[] = '半身裙必须保持参考图的腰线、裙长、裙摆位置和轮廓，不得改短为短裙、超短裙或短裤，也不得画成裤子';
+        }
+
+        if ($context['has_dress']) {
+            $bottomRules[] = '连衣裙必须保持参考图的长度、裙摆位置、下摆和轮廓，不得改短为短裙或超短裙';
+        }
+
+        if ($context['has_stockings']) {
+            $numbers = implode('、', array_map(fn (int $number): string => "第 {$number} 件", $context['stocking_indexes']));
+            $bottomRules[] = "{$numbers}丝袜应按参考图穿在腿部，保持参考图的袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜；不得遗漏，也不得画成下装裤子或鞋子";
+        }
+
+        if (($context['has_skirt'] || $context['has_dress']) && $context['has_stockings']) {
+            $stylingNumbers = implode('、', array_map(fn (int $number): string => "第 {$number} 件", [...$context['skirt_indexes'], ...$context['dress_indexes']]));
+            $stockingNumbers = implode('、', array_map(fn (int $number): string => "第 {$number} 件", $context['stocking_indexes']));
+            $bottomRules[] = "{$stylingNumbers}裙装穿在{$stockingNumbers}丝袜外面，丝袜在裙摆以上被裙装覆盖、在裙摆以下可见，两件是独立衣物，不得把裙装与丝袜合并成连裤袜、打底裤或裤子；保持参考图的裙长和丝袜袜口高度，不得为了展示丝袜而缩短裙长、抬高或降低袜口";
+        }
+
+        if ($bottomRules === [] && $context['has_unknown_category']) {
+            $bottomRules[] = '下装（如适用）应从腰部连续延伸至参考图所示的下摆长度，保留裤腿、下摆或开衩等对应结构，照片裁切之外的下装面料自然延伸出画面';
+        }
+
+        if ($bottomRules !== []) {
+            $details .= "\n\n".implode('；', $bottomRules).'。';
+
+            if ($context['has_pants'] || $context['has_skirt'] || $context['has_dress']) {
+                $details .= '照片裁切之外的下装面料自然延伸出画面。';
+            }
+        }
+
+        $details .= "\n\n".'输出一张连续的穿搭主体图，不得使用拼图或多视角。';
+
+        return $task."\n\n".$conflict."\n\n".$details;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $garmentAttributes
+     * @return array{
+     *     has_stockings: bool,
+     *     stocking_indexes: list<int>,
+     *     has_outerwear: bool,
+     *     outerwear_index: int|null,
+     *     has_skirt: bool,
+     *     has_dress: bool,
+     *     has_pants: bool,
+     *     inner_index: int|null,
+     *     inner_is_dress: bool,
+     *     has_unknown_category: bool,
+     *     skirt_indexes: list<int>,
+     *     dress_indexes: list<int>
+     * }
+     */
+    private static function garmentContext(array $garmentAttributes): array
+    {
+        $context = [
+            'has_stockings' => false,
+            'stocking_indexes' => [],
+            'has_outerwear' => false,
+            'outerwear_index' => null,
+            'has_skirt' => false,
+            'has_dress' => false,
+            'has_pants' => false,
+            'inner_index' => null,
+            'inner_is_dress' => false,
+            'has_unknown_category' => false,
+            'skirt_indexes' => [],
+            'dress_indexes' => [],
+        ];
+        $knownCategories = ['tops', 'bottoms', 'outerwear', 'dresses', 'shoes', 'accessories', 'other'];
+
+        foreach ($garmentAttributes as $index => $attributes) {
+            $number = $index + 1;
+            $category = is_string($attributes['category'] ?? null) ? $attributes['category'] : null;
+
+            if (self::isStockingsAttributes($attributes)) {
+                $context['has_stockings'] = true;
+                $context['stocking_indexes'][] = $number;
+            }
+
+            if ($category === 'outerwear') {
+                $context['has_outerwear'] = true;
+
+                if ($context['outerwear_index'] === null) {
+                    $context['outerwear_index'] = $number;
+                }
+            }
+
+            if (self::isSkirtAttributes($attributes)) {
+                $context['has_skirt'] = true;
+                $context['skirt_indexes'][] = $number;
+            }
+
+            if (self::isDressAttributes($attributes)) {
+                $context['has_dress'] = true;
+                $context['dress_indexes'][] = $number;
+            }
+
+            if (self::isPantsAttributes($attributes)) {
+                $context['has_pants'] = true;
+            }
+
+            if (! in_array($category, $knownCategories, true)) {
+                $context['has_unknown_category'] = true;
+            }
+
+            if ($context['inner_index'] === null && in_array($category, ['tops', 'dresses'], true)) {
+                $context['inner_index'] = $number;
+                $context['inner_is_dress'] = $category === 'dresses';
+            }
+        }
+
+        return $context;
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isStockingsAttributes(array $attributes): bool
+    {
+        if (! in_array($attributes['category'] ?? null, ['accessories', 'bottoms'], true)) {
+            return false;
+        }
+
+        $subcategory = is_string($attributes['subcategory'] ?? null) ? mb_strtolower($attributes['subcategory']) : '';
+
+        return self::matchesSubcategory($subcategory, ['stocking', 'stockings', 'tights', 'pantyhose', 'hosiery', '丝袜', '裤袜', '长筒袜', '连裤袜', '打底袜']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isSkirtAttributes(array $attributes): bool
+    {
+        if (self::isStockingsAttributes($attributes)) {
+            return false;
+        }
+
+        $category = $attributes['category'] ?? null;
+
+        if ($category === 'skirts') {
+            return true;
+        }
+
+        if ($category !== 'bottoms') {
+            return false;
+        }
+
+        $subcategory = is_string($attributes['subcategory'] ?? null) ? mb_strtolower($attributes['subcategory']) : '';
+
+        return self::matchesSubcategory($subcategory, [
+            'skirt', 'skirts', 'miniskirt', 'midiskirt', 'maxiskirt',
+            '半身裙', '半裙', '短裙', '中裙', '长裙', '中长裙', '中长半身裙', '长半身裙',
+            '短半身裙', '迷你裙', '百褶裙', 'a字裙', '包臀裙', '伞裙', '直筒裙', '铅笔裙',
+            '牛仔裙', '纱裙', '高腰裙', '开叉裙', '蛋糕裙', '鱼尾裙', '蓬蓬裙',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isDressAttributes(array $attributes): bool
+    {
+        return ($attributes['category'] ?? null) === 'dresses';
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function isPantsAttributes(array $attributes): bool
+    {
+        if (($attributes['category'] ?? null) !== 'bottoms' || self::isStockingsAttributes($attributes) || self::isSkirtAttributes($attributes)) {
+            return false;
+        }
+
+        $subcategory = is_string($attributes['subcategory'] ?? null) ? mb_strtolower($attributes['subcategory']) : '';
+
+        return self::matchesSubcategory($subcategory, [
+            'pant', 'pants', 'trouser', 'trousers', 'jeans', 'shorts', 'leggings',
+            'legging', 'slacks', 'chinos', 'joggers', 'sweatpants', 'culottes',
+            '裤子', '长裤', '短裤', '牛仔裤', '阔腿裤', '运动裤', '休闲裤', '西裤', '打底裤',
+            '紧身裤', '喇叭裤', '铅笔裤', '工装裤', '背带裤', '五分裤', '七分裤', '九分裤',
+            '安全裤', '卫裤', '沙滩裤', '灯笼裤', '哈伦裤', '裤装',
+        ]);
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $garmentAttributes
      */
-    private static function replacementGarmentPrompt(int $garmentCount, array $garmentAttributes, bool $useChineseValues = false): string
-    {
+    private static function replacementGarmentPrompt(
+        int $garmentCount,
+        array $garmentAttributes,
+        bool $useChineseValues = false,
+        ?array $context = null,
+    ): string {
         $lines = [];
         $roles = [];
 
@@ -291,7 +810,11 @@ class VisualImageGenerator
 
             $lines[] = $line;
 
-            if (($role = self::garmentRole($attributes, $number)) !== null) {
+            $role = $context === null
+                ? self::garmentRole($attributes, $number)
+                : self::garmentRoleV3($attributes, $number, $context);
+
+            if ($role !== null) {
                 $roles[] = $role;
             }
         }
@@ -508,6 +1031,59 @@ class VisualImageGenerator
     }
 
     /**
+     * @param  array<string, mixed>  $attributes
+     * @param  array{
+     *     has_stockings: bool,
+     *     stocking_indexes: list<int>,
+     *     has_outerwear: bool,
+     *     outerwear_index: int|null,
+     *     has_skirt: bool,
+     *     has_dress: bool,
+     *     has_pants: bool,
+     *     inner_index: int|null,
+     *     inner_is_dress: bool,
+     *     has_unknown_category: bool,
+     *     skirt_indexes: list<int>,
+     *     dress_indexes: list<int>
+     * }  $context
+     */
+    private static function garmentRoleV3(array $attributes, int $number, array $context): ?string
+    {
+        $category = $attributes['category'] ?? null;
+
+        if (self::isStockingsAttributes($attributes)) {
+            return "第 {$number} 件是丝袜，穿在腿部，按参考图保持袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜；替换原有袜子或打底，不得遗漏，也不得画成下装裤子或鞋子";
+        }
+
+        if ($category === 'bottoms') {
+            if (self::isSkirtAttributes($attributes)) {
+                return "第 {$number} 件是半身裙，穿在下身，替换原有下装；保持参考图的腰线、裙长、裙摆位置和轮廓，不得改短为短裙、超短裙或短裤，也不得画成裤子";
+            }
+
+            if (self::isPantsAttributes($attributes)) {
+                return "第 {$number} 件是裤子，穿在下身，替换原有下装；保持参考图的腰部、裤腿、裤脚、版型、长度和材质，不得改短或画成其他下装";
+            }
+
+            return "第 {$number} 件是下装，穿在下身，替换原有下装";
+        }
+
+        return match ($category) {
+            'outerwear' => $context['inner_index'] !== null
+                ? "第 {$number} 件是外套，穿在最外层上身，替换原有上身服装；覆盖在第 {$context['inner_index']} 件".($context['inner_is_dress'] ? '连衣裙' : '上衣').'外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节'
+                : "第 {$number} 件是外套，穿在最外层上身，替换原有上身服装；保持参考图的开合状态：参考图敞开时不得拉合",
+            'tops' => $context['has_outerwear'] && $context['outerwear_index'] !== null
+                ? "第 {$number} 件是上衣，穿在上身，替换原有上身服装；穿在第 {$context['outerwear_index']} 件外套里面，露出帽子、领口、胸前图案或下摆"
+                : "第 {$number} 件是上衣，穿在上身，替换原有上身服装",
+            'bottoms' => "第 {$number} 件是下装，穿在下身，替换原有下装",
+            'dresses' => "第 {$number} 件是连衣裙，覆盖上身至下身，替换原有上下装；保持参考图的长度、裙摆位置、下摆和轮廓，不得改短为短裙或超短裙",
+            'shoes' => "第 {$number} 件是鞋，穿在脚上，替换原有鞋子",
+            'accessories' => "第 {$number} 件是配饰，佩戴在对应部位",
+            'other' => "第 {$number} 件按参考图穿在对应部位",
+            default => null,
+        };
+    }
+
+    /**
      * @param  list<string>  $tokens
      */
     private static function matchesSubcategory(string $subcategory, array $tokens): bool
@@ -557,9 +1133,9 @@ class VisualImageGenerator
         return implode("\n", $lines);
     }
 
-    private static function promptDetail(string $value): string
+    private static function promptDetail(string $value, int $limit = 240): string
     {
-        return mb_substr(preg_replace('/\s+/u', ' ', trim($value)) ?? '', 0, 240);
+        return mb_substr(preg_replace('/\s+/u', ' ', trim($value)) ?? '', 0, $limit);
     }
 
     private static function sharedPrompt(string $scene, string $subjectDescription): string

@@ -51,6 +51,28 @@ test('visual generation input accepts only public relative image refs and paired
         garmentAttributes: [],
         mode: 'composite',
     ))->toThrow(InvalidArgumentException::class);
+
+    $longDescription = str_repeat('a', VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH);
+    $longInput = new VisualGenerationInput(
+        scene: 'person',
+        subjectImageRef: 'person.png',
+        subjectDescription: $longDescription,
+        garmentRefs: ['garments/top.png'],
+        garmentAttributes: [['category' => 'tops']],
+        mode: 'composite',
+    );
+
+    expect($longInput->subjectDescription)->toBe($longDescription)
+        ->and(VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH)->toBe(2000);
+
+    expect(fn () => new VisualGenerationInput(
+        scene: 'person',
+        subjectImageRef: 'person.png',
+        subjectDescription: str_repeat('a', VisualGenerationInput::MAX_SUBJECT_DESCRIPTION_LENGTH + 1),
+        garmentRefs: ['garments/top.png'],
+        garmentAttributes: [['category' => 'tops']],
+        mode: 'composite',
+    ))->toThrow(InvalidArgumentException::class, 'at most 2000 characters');
 });
 
 test('subject analysis agent is independent and prompt contract has a version', function () {

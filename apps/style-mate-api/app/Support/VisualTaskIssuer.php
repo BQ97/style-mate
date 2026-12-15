@@ -375,17 +375,23 @@ class VisualTaskIssuer
      */
     private function subjectDescription(array $analysis): string
     {
-        $pose = is_string($analysis['pose']) && trim($analysis['pose']) !== ''
-            ? mb_substr(trim($analysis['pose']), 0, 36)
-            : '未提供';
-        $framing = is_string($analysis['framing']) && trim($analysis['framing']) !== ''
-            ? mb_substr(trim($analysis['framing']), 0, 36)
-            : '未提供';
-        $background = is_string($analysis['background']) && trim($analysis['background']) !== ''
-            ? mb_substr(trim($analysis['background']), 0, 36)
-            : '未提供';
+        $pose = $this->subjectDescriptionPart($analysis['pose']);
+        $framing = $this->subjectDescriptionPart($analysis['framing']);
+        $background = $this->subjectDescriptionPart($analysis['background']);
 
         return "真人；姿态：{$pose}；构图：{$framing}；背景：{$background}；原有服装全部替换为衣物参考，不得保留原服装。";
+    }
+
+    private function subjectDescriptionPart(mixed $value): string
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return '未提供';
+        }
+
+        $normalized = trim($value);
+        $normalized = rtrim($normalized, "；;。 \t\n\r\0\x0B");
+
+        return $normalized === '' ? '未提供' : $normalized;
     }
 
     private function mannequinDescription(): string
