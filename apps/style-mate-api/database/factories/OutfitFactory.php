@@ -27,6 +27,7 @@ class OutfitFactory extends Factory
             'status' => 'draft',
             'title' => fake()->sentence(3),
             'conditions' => ['occasion' => 'casual'],
+            'plan_gender' => 'male',
             'description' => fake()->paragraph(),
             'claim_id' => null,
         ];

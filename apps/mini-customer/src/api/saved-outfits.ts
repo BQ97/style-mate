@@ -8,6 +8,7 @@ export interface SavedOutfit {
   title: string | null
   description: string | null
   conditions: Record<string, unknown> | null
+  plan_gender: 'male' | 'female' | null
   mannequin_image_ref: string | null
   favorited: boolean
   store_id: number | null
@@ -15,7 +16,7 @@ export interface SavedOutfit {
 }
 export interface SavedDetail {
   outfit: SavedOutfit
-  items: { garment_id: number | null, position: number, item_snapshot: { id: number, category: string, color: string | null, image_ref: string | null, source: string | null } }[]
+  items: { garment_id: number | null, position: number, item_snapshot: { id: number, category: string, color: string | null, image_ref: string | null, source: string | null, gender: 'male' | 'female' | 'unisex' | null, top_role: 'base' | 'inner' | 'outer' | 'both' | null } }[]
 }
 export interface RenderTask {
   task_id: number
@@ -42,10 +43,11 @@ function parseOutfit(v: unknown): SavedOutfit {
   if (!record(v) || !id(v.id) || v.status !== 'saved' || !nullableString(v.title) || !nullableString(v.description)
     || !(v.conditions === null || record(v.conditions) || (Array.isArray(v.conditions) && !v.conditions.length))
     || !(v.mannequin_image_ref === null || isPublicImagePath(v.mannequin_image_ref))
+    || !(v.plan_gender === null || v.plan_gender === undefined || v.plan_gender === 'male' || v.plan_gender === 'female')
     || typeof v.favorited !== 'boolean' || !(v.store_id === null || id(v.store_id)) || !(v.service_id === null || id(v.service_id))) {
     throw new Error('方案数据格式无效')
   }
-  return { id: v.id, status: 'saved', title: v.title, description: v.description, conditions: record(v.conditions) ? v.conditions : null, mannequin_image_ref: v.mannequin_image_ref, favorited: v.favorited, store_id: v.store_id, service_id: v.service_id }
+  return { id: v.id, status: 'saved', title: v.title, description: v.description, conditions: record(v.conditions) ? v.conditions : null, plan_gender: (v.plan_gender ?? null) as 'male' | 'female' | null, mannequin_image_ref: v.mannequin_image_ref, favorited: v.favorited, store_id: v.store_id, service_id: v.service_id }
 }
 export async function savedOutfits(page: number, favorites: boolean) {
   if (!id(page))
@@ -67,10 +69,12 @@ export async function savedOutfit(outfitId: number): Promise<SavedDetail> {
   const items = v.items.map((item: unknown) => {
     if (!record(item) || !(item.garment_id === null || id(item.garment_id)) || !Number.isSafeInteger(item.position) || item.position < 0
       || !record(item.item_snapshot) || !id(item.item_snapshot.id) || typeof item.item_snapshot.category !== 'string'
-      || !nullableString(item.item_snapshot.color) || !(item.item_snapshot.image_ref === null || isPublicImagePath(item.item_snapshot.image_ref))) {
+      || !nullableString(item.item_snapshot.color) || !(item.item_snapshot.image_ref === null || isPublicImagePath(item.item_snapshot.image_ref))
+      || !(item.item_snapshot.gender === null || item.item_snapshot.gender === undefined || ['male', 'female', 'unisex'].includes(item.item_snapshot.gender as string))
+      || !(item.item_snapshot.top_role === null || item.item_snapshot.top_role === undefined || ['base', 'inner', 'outer', 'both'].includes(item.item_snapshot.top_role as string))) {
       throw new Error('方案快照格式无效')
     }
-    return { garment_id: item.garment_id as number | null, position: item.position as number, item_snapshot: { id: item.item_snapshot.id, category: item.item_snapshot.category, color: item.item_snapshot.color, image_ref: item.item_snapshot.image_ref, source: typeof item.item_snapshot.source === 'string' ? item.item_snapshot.source : null } }
+    return { garment_id: item.garment_id as number | null, position: item.position as number, item_snapshot: { id: item.item_snapshot.id, category: item.item_snapshot.category, color: item.item_snapshot.color, image_ref: item.item_snapshot.image_ref, source: typeof item.item_snapshot.source === 'string' ? item.item_snapshot.source : null, gender: (item.item_snapshot.gender ?? null) as 'male' | 'female' | 'unisex' | null, top_role: (item.item_snapshot.top_role ?? null) as 'base' | 'inner' | 'outer' | 'both' | null } }
   })
   return { outfit, items: items.sort((a, b) => a.position - b.position) }
 }

@@ -5,6 +5,7 @@ export interface CustomerProfile {
   name: string | null
   nickname: string | null
   mobile: string | null
+  gender: 'male' | 'female' | null
 }
 
 export interface CustomerAuthProfile {
@@ -31,10 +32,11 @@ export interface CustomerProfileResponse {
 export interface CustomerProfileUpdate {
   name?: string | null
   nickname?: string | null
+  gender?: 'male' | 'female' | null
 }
 
 export interface CustomerProfileUpdateResponse {
-  customer: Pick<CustomerProfile, 'id' | 'name' | 'nickname'>
+  customer: Pick<CustomerProfile, 'id' | 'name' | 'nickname' | 'gender'>
 }
 
 export interface CustomerLogoutResponse {
@@ -51,6 +53,10 @@ function isPositiveInteger(value: unknown): value is number {
 
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
+}
+
+function isCustomerGender(value: unknown): value is 'male' | 'female' | null {
+  return value === null || value === 'male' || value === 'female'
 }
 
 function invalidResponse(endpoint: string): never {
@@ -98,11 +104,13 @@ function parseCustomerProfileResponse(value: unknown): CustomerProfileResponse {
   const name = customer.name
   const nickname = customer.nickname
   const mobile = customer.mobile
+  const gender = customer.gender
   if (
     !isPositiveInteger(id)
     || !isNullableString(name)
     || !isNullableString(nickname)
     || !isNullableString(mobile)
+    || !isCustomerGender(gender)
   ) {
     return invalidResponse('个人资料查询')
   }
@@ -113,6 +121,7 @@ function parseCustomerProfileResponse(value: unknown): CustomerProfileResponse {
       name,
       nickname,
       mobile,
+      gender,
     },
   }
 }
@@ -125,7 +134,8 @@ function parseCustomerProfileUpdateResponse(value: unknown): CustomerProfileUpda
   const id = customer.id
   const name = customer.name
   const nickname = customer.nickname
-  if (!isPositiveInteger(id) || !isNullableString(name) || !isNullableString(nickname)) {
+  const gender = customer.gender
+  if (!isPositiveInteger(id) || !isNullableString(name) || !isNullableString(nickname) || !isCustomerGender(gender)) {
     return invalidResponse('个人资料更新')
   }
 
@@ -134,6 +144,7 @@ function parseCustomerProfileUpdateResponse(value: unknown): CustomerProfileUpda
       id,
       name,
       nickname,
+      gender,
     },
   }
 }

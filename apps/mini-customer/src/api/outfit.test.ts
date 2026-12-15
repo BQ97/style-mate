@@ -3,15 +3,15 @@ import { httpGet, httpPost } from '@/http/http'
 import { createOutfit, createPlan, getDailyUsage, getOutfit, getPlan, listOutfits, saveOutfit } from './outfit'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn() }))
-const result = { description: '通勤', items: [{ garment_id: 7, position: 2, reason: '外搭' }, { garment_id: 4, position: 1, reason: '内搭' }] }
-const outfit = { id: 8, status: 'draft', title: null, description: '通勤', conditions: { generated_reasons: result.items } }
-const detail = { outfit, items: [{ garment_id: 4, position: 1, item_snapshot: { id: 4, category: 'tops', color: null, image_ref: null } }] }
+const result = { description: '通勤', plan_gender: 'male' as const, items: [{ garment_id: 7, position: 2, reason: '外搭' }, { garment_id: 4, position: 1, reason: '内搭' }] }
+const outfit = { id: 8, status: 'draft', title: null, description: '通勤', plan_gender: 'male' as const, conditions: { generated_reasons: result.items } }
+const detail = { outfit, items: [{ garment_id: 4, position: 1, item_snapshot: { id: 4, category: 'tops', color: null, image_ref: null, gender: null, top_role: null } }] }
 beforeEach(() => vi.resetAllMocks())
 describe('customer outfit contract', () => {
   it('creates a plan without empty garment_ids and reads ordered validated task output', async () => {
     vi.mocked(httpPost).mockResolvedValue({ task_id: 2, status: 'pending', is_simulated: false })
-    expect(await createPlan({ source: 'personal_wardrobe', occasion: 'work' })).toBe(2)
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/outfit-generations', { source: 'personal_wardrobe', occasion: 'work' }, undefined, undefined, { hideErrorToast: true })
+    expect(await createPlan({ source: 'personal_wardrobe', occasion: 'work', plan_gender: 'male' })).toBe(2)
+    expect(httpPost).toHaveBeenCalledWith('/api/customer/outfit-generations', { source: 'personal_wardrobe', occasion: 'work', plan_gender: 'male' }, undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpGet).mockResolvedValue({ task_id: 2, status: 'succeeded', is_simulated: false, result, error_code: null, error_message: null })
     expect((await getPlan(2)).result?.items.map(i => i.garment_id)).toEqual([4, 7])
     vi.mocked(httpGet).mockResolvedValue({ task_id: 2, status: 'succeeded', is_simulated: false, result: { ...result, items: [result.items[0], result.items[0]] }, error_code: null, error_message: null })
@@ -22,10 +22,41 @@ describe('customer outfit contract', () => {
     expect((await getDailyUsage()).remaining).toBe(6)
     vi.mocked(httpPost).mockResolvedValueOnce(detail).mockResolvedValueOnce({ outfit_id: 8, status: 'saved' })
     expect((await createOutfit(result)).items[0].item_snapshot.category).toBe('tops')
-    expect(vi.mocked(httpPost).mock.calls[0][1]).toEqual({ description: '通勤', conditions: { generated_reasons: result.items.map(({ garment_id, reason }) => ({ garment_id, reason })) }, items: [{ garment_id: 7, position: 2 }, { garment_id: 4, position: 1 }] })
+    expect(vi.mocked(httpPost).mock.calls[0][1]).toEqual({ description: '通勤', plan_gender: 'male', conditions: { generated_reasons: result.items.map(({ garment_id, reason }) => ({ garment_id, reason })) }, items: [{ garment_id: 7, position: 2 }, { garment_id: 4, position: 1 }] })
     await saveOutfit(8)
     expect((await getOutfit(8)).outfit.id).toBe(8)
     expect((await listOutfits(1, 'draft')).data).toHaveLength(1)
+  })
+  it('accepts a four piece task result and rejects a fifth item', async () => {
+    const items = [
+      { garment_id: 11, position: 1, reason: '内搭' },
+      { garment_id: 12, position: 2, reason: '外套' },
+      { garment_id: 13, position: 3, reason: '半身裙' },
+      { garment_id: 14, position: 4, reason: '丝袜' },
+    ]
+    vi.mocked(httpGet).mockResolvedValueOnce({
+      task_id: 2,
+      status: 'succeeded',
+      is_simulated: false,
+      result: { description: '四件套通勤方案', plan_gender: 'female', items },
+      error_code: null,
+      error_message: null,
+    })
+    expect((await getPlan(2)).result?.items.map(i => i.garment_id)).toEqual([11, 12, 13, 14])
+
+    vi.mocked(httpGet).mockResolvedValueOnce({
+      task_id: 2,
+      status: 'succeeded',
+      is_simulated: false,
+      result: {
+        description: '超出限制',
+        plan_gender: 'female',
+        items: [...items, { garment_id: 15, position: 5, reason: '鞋子' }],
+      },
+      error_code: null,
+      error_message: null,
+    })
+    await expect(getPlan(2)).rejects.toThrow('格式')
   })
   it('rejects mismatched task, save and malformed snapshots', async () => {
     vi.mocked(httpGet).mockResolvedValueOnce({ task_id: 99, status: 'pending', is_simulated: false, result: null, error_code: null, error_message: null }).mockResolvedValueOnce({ ...detail, items: [{ ...detail.items[0], item_snapshot: {} }] })
@@ -36,7 +67,7 @@ describe('customer outfit contract', () => {
   })
   it('preserves additional server fields in validated usage and garment snapshots', async () => {
     const usage = { limit: 10, used: 4, remaining: 6, resets_at: '2026-12-13T16:00:00Z', timezone: 'Asia/Shanghai' }
-    const snapshot = { id: 4, category: 'tops', color: null, image_ref: null, brand: '品牌', seasons: ['spring'] }
+    const snapshot = { id: 4, category: 'tops', color: null, image_ref: null, gender: null, top_role: null, brand: '品牌', seasons: ['spring'] }
     const deletedItem = { garment_id: null, position: 0, item_snapshot: snapshot }
     vi.mocked(httpGet).mockResolvedValueOnce(usage).mockResolvedValueOnce({ outfit, items: [deletedItem] })
     expect(await getDailyUsage()).toEqual(usage)

@@ -35,7 +35,7 @@ test('an outfit plan rejects a pictureless candidate', function () {
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe',
             'occasion' => 'work',
             'garment_ids' => [$garment->id],
         ])
@@ -52,10 +52,11 @@ test('an employee queues an outfit task only for current store candidates', func
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
     StoreSubscription::factory()->create(['store_id' => $store->id]);
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms', 'created_by_employee_id' => $employee->id, 'image_ref' => 'private/test-pants.png']);
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
-            'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
@@ -80,7 +81,7 @@ test('an employee cannot use an outfit candidate from a different store', functi
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
-            'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$otherGarment->id],
+            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$otherGarment->id],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -91,6 +92,7 @@ test('an employee cannot use an outfit candidate from a different store', functi
 test('an outfit task rejects a candidate key not included in the agent input', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     OutfitPlanAgent::fake([[
         'items' => [['candidate_key' => 'candidate_not_in_this_call', 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
@@ -98,7 +100,7 @@ test('an outfit task rejects a candidate key not included in the agent input', f
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -118,12 +120,13 @@ test('an outfit task rejects a candidate key not included in the agent input', f
         && str_contains($prompt->agent->instructions(), '"场合":"work"')
         && ! str_contains($prompt->agent->instructions(), 'candidate-'.$garment->id)
         && ! str_contains($prompt->agent->instructions(), 'garment_id')
-        && count(outfitCandidateKeysFromPrompt($prompt)) === 1);
+        && count(outfitCandidateKeysFromPrompt($prompt)) === 2);
 });
 
 test('an outfit task rejects database ID fields returned instead of a call-local candidate key', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     OutfitPlanAgent::fake([[
         'items' => [['garment_id' => $garment->id, 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
@@ -131,7 +134,7 @@ test('an outfit task rejects database ID fields returned instead of a call-local
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -160,7 +163,7 @@ test('an outfit task returns only validated items in wearing order', function ()
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
         ])
         ->assertOk();
 
@@ -178,19 +181,23 @@ test('an outfit task returns only validated items in wearing order', function ()
 test('an outfit task rejects a result when a candidate is deleted during model processing', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     OutfitPlanAgent::fake(function (string $prompt) use ($garment): array {
         $garment->delete();
-        $candidateKey = outfitCandidateKeysFromPrompt($prompt)[0];
+        [$topKey, $pantsKey] = outfitCandidateKeysFromPrompt($prompt);
 
         return [
-            'items' => [['candidate_key' => $candidateKey, 'position' => 1, 'reason' => 'Looks good']],
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => 'Looks good'],
+                ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => 'Looks good'],
+            ],
             'description' => 'A simple look',
         ];
     });
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
         ])->assertOk();
 
     $this->actingAs($customer, 'sanctum')
@@ -204,14 +211,22 @@ test('an outfit task rejects a result when a candidate is deleted during model p
 test('an outfit task uses the AI SDK default provider and model', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
-    OutfitPlanAgent::fake(fn (string $prompt): array => [
-        'items' => [['candidate_key' => outfitCandidateKeysFromPrompt($prompt)[0], 'position' => 1, 'reason' => '适合通勤']],
-        'description' => '通勤穿搭',
-    ]);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
+    OutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $pantsKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return [
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => '适合通勤'],
+                ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => '适合通勤'],
+            ],
+            'description' => '通勤穿搭',
+        ];
+    });
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -237,7 +252,7 @@ test('saved customer budget and avoided colors constrain the candidate set and f
         'budget_max' => 50,
     ]);
     $top = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'blue', 'price' => 35, 'size' => 'M', 'image_ref' => 'private/test-top.png']);
-    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'green', 'price' => 35, 'image_ref' => 'private/test-bottom.png']);
+    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'color' => 'green', 'price' => 35, 'image_ref' => 'private/test-bottom.png']);
     $avoided = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'red', 'price' => 10, 'image_ref' => 'private/test-avoided.png']);
     OutfitPlanAgent::fake(function (string $prompt): array {
         [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
@@ -252,10 +267,10 @@ test('saved customer budget and avoided colors constrain the candidate set and f
     });
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$avoided->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$avoided->id],
     ])->assertOk()->assertJsonPath('ret', 422);
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
@@ -275,7 +290,8 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
     foreach (range(1, 21) as $index) {
         Garment::factory()->create([
             'customer_id' => $customer->id,
-            'subcategory' => 'candidate '.$index,
+            'category' => $index % 2 === 1 ? 'tops' : 'bottoms',
+            'subcategory' => $index % 2 === 1 ? 'candidate '.$index : 'pants',
             'image_ref' => 'private/test-candidate-'.$index.'.png',
         ]);
     }
@@ -287,14 +303,17 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
             ->and(count(array_unique($candidateKeys)))->toBe(21);
 
         return [
-            'items' => [['candidate_key' => $candidateKeys[0], 'position' => 1, 'reason' => 'Selected from full set']],
+            'items' => [
+                ['candidate_key' => $candidateKeys[0], 'position' => 1, 'reason' => 'Selected from full set'],
+                ['candidate_key' => $candidateKeys[1], 'position' => 2, 'reason' => 'Selected from full set'],
+            ],
             'description' => 'A plan',
         ];
     });
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe',
             'occasion' => 'work',
         ])
         ->assertOk()
@@ -311,12 +330,18 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
 test('outfit candidate keys change for each model invocation', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     $candidateKeySets = [];
     OutfitPlanAgent::fake(function (string $prompt) use (&$candidateKeySets): array {
         $candidateKeySets[] = outfitCandidateKeysFromPrompt($prompt);
 
+        $keys = $candidateKeySets[array_key_last($candidateKeySets)];
+
         return [
-            'items' => [['candidate_key' => $candidateKeySets[array_key_last($candidateKeySets)][0], 'position' => 1, 'reason' => 'A plan']],
+            'items' => [
+                ['candidate_key' => $keys[0], 'position' => 1, 'reason' => 'A plan'],
+                ['candidate_key' => $keys[1], 'position' => 2, 'reason' => 'A plan'],
+            ],
             'description' => 'A plan',
         ];
     });
@@ -324,9 +349,9 @@ test('outfit candidate keys change for each model invocation', function () {
     foreach ([1, 2] as $_) {
         $created = $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/outfit-generations', [
-                'source' => 'personal_wardrobe',
+                'plan_gender' => 'male', 'source' => 'personal_wardrobe',
                 'occasion' => 'work',
-                'garment_ids' => [$garment->id],
+                'garment_ids' => [$garment->id, $pants->id],
             ])
             ->assertOk();
 
@@ -346,7 +371,8 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
     foreach (range(1, 120) as $index) {
         Garment::factory()->create([
             'customer_id' => $customer->id,
-            'subcategory' => str_repeat('s', 100),
+            'category' => $index % 2 === 1 ? 'tops' : 'bottoms',
+            'subcategory' => $index % 2 === 1 ? str_repeat('s', 100) : 'pants',
             'pattern' => str_repeat((string) ($index % 10), 100),
             'image_ref' => 'private/test-large-candidate-'.$index.'.png',
         ]);
@@ -355,7 +381,7 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
     OutfitPlanAgent::fake();
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe',
             'occasion' => 'work',
         ])
         ->assertOk();

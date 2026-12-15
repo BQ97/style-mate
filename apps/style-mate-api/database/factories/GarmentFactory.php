@@ -24,10 +24,18 @@ class GarmentFactory extends Factory
             'created_by_employee_id' => null,
             'image_ref' => null,
             'category' => 'tops',
-            'subcategory' => null,
+            'subcategory' => fn (array $attributes): ?string => ($attributes['category'] ?? null) === 'bottoms'
+                ? 'pants'
+                : null,
             'color' => fake()->safeColorName(),
             'secondary_color' => null,
             'pattern' => null,
+            'gender' => 'unisex',
+            'top_role' => fn (array $attributes): ?string => match ($attributes['category'] ?? null) {
+                'tops' => 'base',
+                'outerwear' => 'outer',
+                default => null,
+            },
             'seasons' => [],
             'occasions' => [],
             'source' => 'manual',

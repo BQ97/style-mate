@@ -17,6 +17,7 @@ class OutfitUpdateRequest extends BasicRequest
             'title' => ['sometimes', 'nullable', 'string', 'max:200'],
             'conditions' => ['sometimes', 'array'],
             'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'plan_gender' => ['sometimes', 'required', 'in:male,female'],
             'items' => ['sometimes', 'array', 'min:1', 'max:12'],
             'items.*.garment_id' => ['nullable', 'integer', 'min:1', 'exists:garments,id'],
             'items.*.position' => ['required_with:items', 'integer', 'min:0'],
@@ -32,6 +33,8 @@ class OutfitUpdateRequest extends BasicRequest
     {
         return [
             ...parent::messages(),
+            'plan_gender.required' => '请选择男装或女装方案。',
+            'plan_gender.in' => '方案类型只能是男装或女装。',
             'items.min' => '搭配方案至少需要一个单品。',
             'items.max' => '一个方案最多包含 12 个单品。',
             'items.*.garment_id.exists' => '所选单品不存在。',

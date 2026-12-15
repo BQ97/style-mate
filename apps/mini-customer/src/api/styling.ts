@@ -19,6 +19,7 @@ export interface StoreProduct {
   category: string
   color: string | null
   image_ref: string | null
+  gender: 'male' | 'female' | 'unisex' | null
   price: string | number | null
 }
 
@@ -85,7 +86,8 @@ export async function getProducts(page: number, filters: ProductFilters = {}) {
   const products = value.data.map((item: unknown): StoreProduct => {
     if (!record(item) || !positiveInteger(item.id) || !positiveInteger(item.store_id) || item.customer_id !== null
       || item.source !== 'store_product' || item.sale_status !== 'available' || typeof item.category !== 'string'
-      || !item.category || !nullableString(item.color) || !nullableString(item.image_ref) || !money(item.price)) {
+      || !item.category || !nullableString(item.color) || !nullableString(item.image_ref) || !money(item.price)
+      || !(item.gender === null || item.gender === undefined || ['male', 'female', 'unisex'].includes(item.gender as string))) {
       throw new Error('门店商品数据格式无效')
     }
     return {
@@ -97,6 +99,7 @@ export async function getProducts(page: number, filters: ProductFilters = {}) {
       category: item.category,
       color: item.color,
       image_ref: item.image_ref,
+      gender: (item.gender ?? null) as StoreProduct['gender'],
       price: item.price,
     }
   })

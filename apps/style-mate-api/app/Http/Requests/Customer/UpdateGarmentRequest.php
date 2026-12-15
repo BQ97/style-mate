@@ -21,6 +21,8 @@ class UpdateGarmentRequest extends BasicRequest
             'color' => ['sometimes', 'nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
             'secondary_color' => ['sometimes', 'nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
             'pattern' => ['sometimes', 'nullable', 'string', 'max:100', ...$taxonomy->validationRule('pattern')],
+            'gender' => ['sometimes', 'nullable', 'string', 'in:male,female,unisex'],
+            'top_role' => ['sometimes', 'nullable', 'string', 'in:base,inner,outer,both'],
             'seasons' => ['sometimes', 'array'],
             'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'occasions' => ['sometimes', 'array'],
@@ -42,6 +44,8 @@ class UpdateGarmentRequest extends BasicRequest
         return [
             ...parent::messages(),
             'category.required' => '衣物类别不能为空。',
+            'gender.in' => '衣物适用性别不合法。',
+            'top_role.in' => '上身穿着角色不合法。',
             'price.numeric' => '价格必须是数字。',
             'price.min' => '价格不能小于 0。',
         ];

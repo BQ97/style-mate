@@ -25,7 +25,11 @@ test('customer store products require a prior service claim from that store', fu
         'store_id' => $store->id, 'customer_id' => null,
         'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
     ]);
-    $generation = ['source' => 'store_products', 'occasion' => 'work', 'garment_ids' => [$product->id]];
+    $pantsProduct = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms',
+        'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
+    ]);
+    $generation = ['plan_gender' => 'male', 'source' => 'store_products', 'occasion' => 'work', 'garment_ids' => [$product->id, $pantsProduct->id]];
     $tryOnRef = storeTestImage(UploadedFile::fake()->image('self.png'));
     $subject = Subject::factory()->create([
         'customer_id' => $customer->id,
@@ -38,7 +42,8 @@ test('customer store products require a prior service claim from that store', fu
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $generation)
         ->assertOk()->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
-        'items' => [['garment_id' => $product->id, 'position' => 0]],
+        'plan_gender' => 'male',
+        'items' => [['garment_id' => $product->id, 'position' => 0], ['garment_id' => $pantsProduct->id, 'position' => 1]],
     ])->assertOk()->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
         'garment_ids' => [$product->id], 'subject_id' => $subject->id,
@@ -54,10 +59,11 @@ test('customer store products require a prior service claim from that store', fu
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $generation)
         ->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'source' => 'store_products', 'occasion' => 'work',
+        'plan_gender' => 'male', 'source' => 'store_products', 'occasion' => 'work',
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
-        'items' => [['garment_id' => $product->id, 'position' => 0]],
+        'plan_gender' => 'male',
+        'items' => [['garment_id' => $product->id, 'position' => 0], ['garment_id' => $pantsProduct->id, 'position' => 1]],
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')
         ->assertOk()->assertJsonPath('data.data.0.image_ref', $imageRef);

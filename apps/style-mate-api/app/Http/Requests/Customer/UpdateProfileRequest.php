@@ -16,6 +16,7 @@ class UpdateProfileRequest extends BasicRequest
         return [
             'name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'nickname' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'gender' => ['sometimes', 'nullable', 'in:male,female'],
         ];
     }
 
@@ -27,5 +28,18 @@ class UpdateProfileRequest extends BasicRequest
     public function attributes(): array
     {
         return parent::attributes();
+    }
+
+    /**
+     * Explain invalid profile input.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            ...parent::messages(),
+            'gender.in' => '账号性别只能是男或女。',
+        ];
     }
 }

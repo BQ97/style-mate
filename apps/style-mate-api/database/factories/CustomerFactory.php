@@ -20,6 +20,7 @@ class CustomerFactory extends Factory
         return [
             'name' => fake()->name(),
             'nickname' => fake()->firstName(),
+            'gender' => null,
             'mobile' => fake()->unique()->numerify('1##########'),
             'last_login_at' => null,
             'mini_appid' => null,

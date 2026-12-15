@@ -18,6 +18,7 @@ const isSaving = ref(false)
 const loadError = ref('')
 const name = ref('')
 const nickname = ref('')
+const gender = ref<'male' | 'female' | ''>('')
 
 const profile = computed(() => userStore.userInfo)
 
@@ -25,6 +26,7 @@ watch(profile, (customer) => {
   if (!customer) {
     name.value = ''
     nickname.value = ''
+    gender.value = ''
   }
 })
 
@@ -57,6 +59,7 @@ async function loadProfile() {
     }
     name.value = customer.name || ''
     nickname.value = customer.nickname || ''
+    gender.value = customer.gender || ''
   }
   catch (error) {
     if (!isAuthError(error)) {
@@ -86,6 +89,7 @@ async function saveProfile() {
     const response = await updateCustomerProfile({
       name: name.value.trim() || null,
       nickname: nickname.value.trim() || null,
+      gender: gender.value || null,
     })
     const updatedProfile = {
       ...profileAtStart,
@@ -172,6 +176,18 @@ function openPage(path: string) {
       <wd-cell title="手机号" :value="profile.mobile || '未提供'" />
       <wd-input v-model="name" label="姓名" placeholder="选填" clearable />
       <wd-input v-model="nickname" label="昵称" placeholder="选填" clearable />
+      <text class="mt-3 block text-[24rpx] text-[#68756a]">账号性别用于默认选中方案类型，不限制本次选择，也不影响衣物访问权限。</text>
+      <view class="mt-2 flex gap-2">
+        <wd-button size="small" :variant="gender === 'male' ? 'base' : 'plain'" type="primary" @click="gender = 'male'">
+          男
+        </wd-button>
+        <wd-button size="small" :variant="gender === 'female' ? 'base' : 'plain'" type="primary" @click="gender = 'female'">
+          女
+        </wd-button>
+        <wd-button size="small" :variant="gender === '' ? 'base' : 'plain'" @click="gender = ''">
+          未设置
+        </wd-button>
+      </view>
       <text v-if="loadError" class="mt-3 block text-[24rpx] text-[#b54747] leading-relaxed">
         {{ loadError }}
       </text>

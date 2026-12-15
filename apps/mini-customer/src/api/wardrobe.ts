@@ -1,5 +1,8 @@
 import { httpDelete, httpGet, httpPatch, httpPost } from '@/http/http'
 
+export type GarmentGender = 'male' | 'female' | 'unisex'
+export type TopRole = 'base' | 'inner' | 'outer' | 'both'
+
 export interface Garment {
   id: number
   customer_id: number
@@ -10,6 +13,8 @@ export interface Garment {
   color: string | null
   secondary_color: string | null
   pattern: string | null
+  gender: GarmentGender | null
+  top_role: TopRole | null
   seasons: string[]
   occasions: string[]
   source: 'manual' | 'recognition'
@@ -39,6 +44,8 @@ export interface GarmentAttributes {
   color: string | null
   secondary_color: string | null
   pattern: string | null
+  gender: GarmentGender | null
+  top_role: TopRole | null
   seasons: string[]
   occasions: string[]
   notes: string | null
@@ -56,11 +63,17 @@ function nullableString(value: unknown): value is string | null {
 function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string')
 }
+function nullableEnum<T extends string>(value: unknown, values: readonly T[]): value is T | null {
+  return value === null || (typeof value === 'string' && values.includes(value as T))
+}
 function parseGarment(value: unknown): Garment {
   if (!record(value) || !positiveInteger(value.id) || !positiveInteger(value.customer_id) || value.store_id !== null
     || !nullableString(value.image_ref) || typeof value.category !== 'string' || !value.category
     || !nullableString(value.subcategory) || !nullableString(value.color) || !nullableString(value.secondary_color)
-    || !nullableString(value.pattern) || !strings(value.seasons) || !strings(value.occasions)
+    || !nullableString(value.pattern)
+    || !nullableEnum(value.gender, ['male', 'female', 'unisex'] as const)
+    || !nullableEnum(value.top_role, ['base', 'inner', 'outer', 'both'] as const)
+    || !strings(value.seasons) || !strings(value.occasions)
     || (value.source !== 'manual' && value.source !== 'recognition') || !nullableString(value.notes)) {
     throw new Error('衣物数据格式无效')
   }
@@ -74,6 +87,8 @@ function parseGarment(value: unknown): Garment {
     color: value.color,
     secondary_color: value.secondary_color,
     pattern: value.pattern,
+    gender: value.gender,
+    top_role: value.top_role,
     seasons: value.seasons,
     occasions: value.occasions,
     source: value.source,

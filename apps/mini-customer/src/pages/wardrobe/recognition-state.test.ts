@@ -7,8 +7,8 @@ import { createRecognitionState, ensureRecognitionSessionCleanup } from './recog
 vi.mock('@/api/recognition', () => ({ createRecognitionTask: vi.fn(), getRecognitionTask: vi.fn() }))
 const identity = { token: 'token', owner: 1 }
 const result = {
-  attributes: { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: [] },
-  confidence: { category: 0.9, subcategory: 0.8, color: 0.8, secondary_color: 0.8, pattern: 0.8, seasons: 0.8, occasions: 0.8 },
+  attributes: { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, gender: null, top_role: null, seasons: ['spring'], occasions: [] },
+  confidence: { category: 0.9, subcategory: 0.8, color: 0.8, secondary_color: 0.8, pattern: 0.8, gender: 0.8, top_role: 0.8, seasons: 0.8, occasions: 0.8 },
   needs_review: false,
 }
 function task(status: 'pending' | 'processing' | 'succeeded' | 'failed') {

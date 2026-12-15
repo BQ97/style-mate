@@ -21,7 +21,7 @@ const validLoginResponse = {
 }
 
 const validProfileResponse = {
-  customer: { id: 8, name: 'Taylor', nickname: 'T', mobile: '13800000000' },
+  customer: { id: 8, name: 'Taylor', nickname: 'T', mobile: '13800000000', gender: null },
 }
 
 describe('customer API contract and response validation', () => {
@@ -66,7 +66,7 @@ describe('customer API contract and response validation', () => {
   })
 
   it('validates profile updates and logout responses', async () => {
-    const updatedProfile = { customer: { id: 8, name: 'Taylor', nickname: null } }
+    const updatedProfile = { customer: { id: 8, name: 'Taylor', nickname: null, gender: null } }
     vi.mocked(httpPatch).mockResolvedValue(updatedProfile)
     await expect(updateCustomerProfile({ name: 'Taylor' })).resolves.toEqual(updatedProfile)
     expect(httpPatch).toHaveBeenCalledWith('/api/customer/system/profile', { name: 'Taylor' })

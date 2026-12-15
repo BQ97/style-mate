@@ -19,6 +19,7 @@ use Laravel\Sanctum\PersonalAccessToken;
  * @property int $id
  * @property string|null $name
  * @property string|null $nickname
+ * @property string|null $gender 账号性别：male 或 female
  * @property string $mobile
  * @property Carbon|null $last_login_at
  * @property string|null $mini_appid
@@ -64,6 +65,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 #[Fillable([
     'name',
     'nickname',
+    'gender',
     'mobile',
     'last_login_at',
     'mini_appid',

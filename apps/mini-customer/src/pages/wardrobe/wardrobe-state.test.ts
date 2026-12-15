@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { createWardrobeState, garmentDetailUrl, wardrobeError } from './wardrobe-state'
 
 function item(id: number): Garment {
-  return { id, customer_id: 1, store_id: null, image_ref: null, category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, seasons: [], occasions: [], source: 'manual', notes: null }
+  return { id, customer_id: 1, store_id: null, image_ref: null, category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, gender: null, top_role: null, seasons: [], occasions: [], source: 'manual', notes: null }
 }
 function page(current: number, ids: number[], last = 2): WardrobePage {
   return { current_page: current, per_page: 20, last_page: last, total: 3, data: ids.map(item) }

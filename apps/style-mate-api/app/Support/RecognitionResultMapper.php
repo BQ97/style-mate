@@ -25,7 +25,10 @@ class RecognitionResultMapper
             return null;
         }
 
-        $limits = ['category' => 50, 'subcategory' => 100, 'color' => 50, 'secondary_color' => 50, 'pattern' => 100];
+        $limits = [
+            'category' => 50, 'subcategory' => 100, 'color' => 50, 'secondary_color' => 50, 'pattern' => 100,
+            'gender' => 20, 'top_role' => 20,
+        ];
         $attributes = [];
         $confidence = [];
         $needsReview = false;
@@ -56,6 +59,51 @@ class RecognitionResultMapper
 
         if ($needsReview) {
             $attributes['category'] = null;
+        }
+
+        $genderMap = [
+            'male' => 'male', '男' => 'male', '男装' => 'male', '男士' => 'male',
+            'female' => 'female', '女' => 'female', '女装' => 'female', '女士' => 'female',
+            'unisex' => 'unisex', '男女皆可' => 'unisex', '男女通用' => 'unisex', '中性' => 'unisex',
+        ];
+        $gender = $attributes['gender'];
+
+        if ($gender === null) {
+            $needsReview = true;
+        } else {
+            $mappedGender = $genderMap[mb_strtolower(trim($gender))] ?? null;
+
+            if ($mappedGender === null || ! in_array($mappedGender, OutfitComposition::GARMENT_GENDERS, true)) {
+                $needsReview = true;
+            }
+
+            $attributes['gender'] = $mappedGender;
+        }
+
+        $roleMap = [
+            'base' => 'base', '基础' => 'base', '基础上衣' => 'base', '仅基础' => 'base',
+            '仅单穿' => 'base', '单穿' => 'base',
+            'inner' => 'inner', '内搭' => 'inner', '仅内搭' => 'inner', '只能作内搭' => 'inner', '可作内搭' => 'inner',
+            'outer' => 'outer', '外套' => 'outer', '仅外套' => 'outer', '只能作外套' => 'outer', '可作外套' => 'outer',
+            'both' => 'both', '两者皆可' => 'both', '均可' => 'both', '内搭外套皆可' => 'both',
+        ];
+        $roleRelevant = in_array($attributes['category'], ['tops', 'outerwear'], true);
+        $topRole = $attributes['top_role'];
+
+        if ($topRole !== null) {
+            $mappedRole = $roleMap[mb_strtolower(trim($topRole))] ?? null;
+
+            if ($mappedRole === null || ! in_array($mappedRole, OutfitComposition::TOP_ROLES, true)) {
+                $needsReview = $needsReview || $roleRelevant;
+            }
+
+            $attributes['top_role'] = $mappedRole;
+        }
+
+        if (! $roleRelevant) {
+            $attributes['top_role'] = null;
+        } elseif ($attributes['top_role'] === null) {
+            $needsReview = true;
         }
 
         $subcategory = $attributes['subcategory'];
@@ -136,7 +184,7 @@ class RecognitionResultMapper
         $needsReview = $needsReview || count($mappedOccasions) !== count($attributes['occasions']);
         $attributes['occasions'] = $mappedOccasions;
 
-        foreach (array_keys($limits + ['seasons' => 0, 'occasions' => 0]) as $field) {
+        foreach (array_keys(array_diff_key($limits, ['gender' => true, 'top_role' => true]) + ['seasons' => 0, 'occasions' => 0]) as $field) {
             $score = $rawConfidence[$field] ?? null;
 
             if (! is_int($score) && ! is_float($score)) {
@@ -149,6 +197,27 @@ class RecognitionResultMapper
 
             $confidence[$field] = (float) $score;
             $needsReview = $needsReview || $score < 0.7;
+        }
+
+        foreach (['gender', 'top_role'] as $field) {
+            $score = $rawConfidence[$field] ?? null;
+
+            if ($score === null) {
+                $confidence[$field] = 0.0;
+                $needsReview = $needsReview || $field === 'gender' || ($field === 'top_role' && $roleRelevant);
+
+                continue;
+            }
+
+            if ((! is_int($score) && ! is_float($score)) || $score < 0 || $score > 1) {
+                return null;
+            }
+
+            $confidence[$field] = (float) $score;
+
+            if ($field === 'gender' || $roleRelevant) {
+                $needsReview = $needsReview || $score < 0.7;
+            }
         }
 
         $attributes += ['brand' => null, 'size' => null, 'price' => null];

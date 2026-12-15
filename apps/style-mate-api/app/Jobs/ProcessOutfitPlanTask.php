@@ -6,6 +6,7 @@ use App\Ai\Agents\OutfitPlanAgent;
 use App\Models\AiTask;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
+use App\Support\OutfitComposition;
 use App\Support\OutfitPlanIssuer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -61,12 +62,38 @@ class ProcessOutfitPlanTask implements ShouldQueue
         }
 
         $input = $task->input;
+        $planGender = $input['plan_gender'] ?? null;
+
+        if (! in_array($planGender, OutfitComposition::PLAN_GENDERS, true)) {
+            $task->update(['status' => 'failed', 'error_code' => 'no_valid_combination', 'error_message' => '请重新选择男装或女装方案。']);
+
+            return null;
+        }
+
         $candidates = $issuer->candidates($actor, $task->store_id, $input);
         $authorizedIds = $candidates->pluck('id')->sort()->values()->all();
         $originalIds = collect($input['candidate_ids'] ?? [])->sort()->values()->all();
 
         if ($authorizedIds === [] || $authorizedIds !== $originalIds) {
             $task->update(['status' => 'failed', 'error_code' => 'source_unavailable', 'error_message' => '衣物来源或访问权限已失效。']);
+
+            return null;
+        }
+
+        $compositionCandidates = $candidates->map(fn ($garment): array => [
+            'id' => $garment->id,
+            'category' => $garment->category,
+            'subcategory' => $garment->subcategory,
+            'gender' => $garment->gender,
+            'top_role' => $garment->top_role,
+        ])->all();
+
+        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender)) {
+            $task->update([
+                'status' => 'failed',
+                'error_code' => 'no_valid_combination',
+                'error_message' => '当前可选衣物无法组成合法搭配，请补充上衣、裤装、半身裙或女装连衣裙。',
+            ]);
 
             return null;
         }
@@ -85,6 +112,12 @@ class ProcessOutfitPlanTask implements ShouldQueue
                 '细分类' => $garment->subcategory,
                 '颜色' => $garment->color,
                 '图案' => $garment->pattern,
+                '适用性别' => $garment->gender === null
+                    ? '未知'
+                    : (OutfitComposition::GENDER_LABELS[$garment->gender] ?? '未知'),
+                '上身角色' => $garment->top_role === null
+                    ? '未知'
+                    : (OutfitComposition::ROLE_LABELS[$garment->top_role] ?? '未知'),
                 '季节' => $garment->seasons,
                 '场合' => $garment->occasions,
                 '尺码' => $garment->size,
@@ -105,6 +138,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             '场合' => $input['occasion'],
             '指定风格' => $input['style'] ?? null,
             '指定季节' => $input['seasons'] ?? [],
+            '方案类型' => OutfitComposition::GENDER_LABELS[$planGender],
         ];
 
         try {
@@ -131,6 +165,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
 
         $selectedIds = [];
         $positions = [];
+        $selectedGarments = [];
         $totalPrice = 0;
 
         foreach ($items as $item) {
@@ -155,6 +190,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             $selectedIds[] = $garmentId;
             $positions[] = $item['position'];
             $garment = $candidates->firstWhere('id', $garmentId);
+            $selectedGarments[] = $garment;
 
             if (in_array($garment->color, $excludedColors, true)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果包含已排除颜色。']);
@@ -167,6 +203,24 @@ class ProcessOutfitPlanTask implements ShouldQueue
 
         if ($budgetMax !== null && $totalPrice > (float) $budgetMax) {
             $task->update(['status' => 'failed', 'error_code' => 'budget_exceeded', 'error_message' => '生成方案超出预算。']);
+
+            return $response;
+        }
+
+        $selectedComposition = array_map(fn ($garment): array => [
+            'id' => $garment->id,
+            'category' => $garment->category,
+            'subcategory' => $garment->subcategory,
+            'gender' => $garment->gender,
+            'top_role' => $garment->top_role,
+        ], $selectedGarments);
+
+        if (! OutfitComposition::isValid($selectedComposition, $planGender)) {
+            $task->update([
+                'status' => 'failed',
+                'error_code' => 'invalid_combination',
+                'error_message' => '搭配组合不符合男装或女装方案规则，请重试。',
+            ]);
 
             return $response;
         }
@@ -194,6 +248,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
         $task->update(['status' => 'succeeded', 'result' => [
             'items' => $items,
             'description' => trim($output['description']),
+            'plan_gender' => $planGender,
         ]]);
 
         return $response;

@@ -6,7 +6,7 @@ import { useCustomerImage } from '@/hooks/useCustomerImage'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
 import GarmentImage from './components/GarmentImage.vue'
-import { changedAttributes, formAttributes, garmentForm } from './garment-form'
+import { changedAttributes, formAttributes, garmentForm, garmentGenderLabels, topRoleLabels } from './garment-form'
 import { wardrobeError } from './wardrobe-state'
 import { createRecognitionState, ensureRecognitionSessionCleanup } from './recognition-state'
 
@@ -39,6 +39,8 @@ const recognition = createRecognitionState(
       color: result.attributes.color ?? '',
       secondary_color: result.attributes.secondary_color ?? '',
       pattern: result.attributes.pattern ?? '',
+      gender: result.attributes.gender ?? '',
+      top_role: result.attributes.top_role ?? '',
       seasons: result.attributes.seasons.join(', '),
       occasions: result.attributes.occasions.join(', '),
     })
@@ -50,6 +52,10 @@ const recognition = createRecognitionState(
 ensureRecognitionSessionCleanup(() => ({ token: tokenStore.hasLogin ? tokenStore.validToken : '', owner: userStore.userInfo?.id ?? 0 }))
 const formLocked = computed(() => saving.value || recognition.state.creating
   || (!!recognition.state.taskId && recognition.state.status !== 'succeeded'))
+watch(() => form.category, (category) => {
+  if (category.trim() !== 'tops' && category.trim() !== 'outerwear' && form.top_role)
+    form.top_role = ''
+})
 
 function clearForIdentityChange() {
   revision++
@@ -248,6 +254,8 @@ onUnmounted(() => {
           候选置信度：分类 {{ Math.round(recognition.state.result.confidence.category * 100) }}%；
           主色 {{ Math.round(recognition.state.result.confidence.color * 100) }}%；
           图案 {{ Math.round(recognition.state.result.confidence.pattern * 100) }}%；
+          适用性别 {{ Math.round((recognition.state.result.confidence.gender ?? 0) * 100) }}%；
+          上身角色 {{ Math.round((recognition.state.result.confidence.top_role ?? 0) * 100) }}%；
           季节 {{ Math.round(recognition.state.result.confidence.seasons * 100) }}%；
           场合 {{ Math.round(recognition.state.result.confidence.occasions * 100) }}%
           （{{ recognition.state.result.needs_review ? '建议逐项复核' : '可复核确认' }}）
@@ -290,6 +298,30 @@ onUnmounted(() => {
         <wd-cell title="图案编码" border>
           <template #value>
             <input v-model="form.pattern" :disabled="formLocked" :maxlength="100" placeholder="可选">
+          </template>
+        </wd-cell>
+        <wd-cell title="适用性别" border>
+          <template #value>
+            <view class="flex flex-wrap justify-end gap-1">
+              <wd-button size="small" :disabled="formLocked" :type="form.gender === '' ? 'primary' : 'default'" :variant="form.gender === '' ? 'base' : 'plain'" @click="form.gender = ''">
+                未设置
+              </wd-button>
+              <wd-button v-for="(label, value) in garmentGenderLabels" :key="value" size="small" :disabled="formLocked" :type="form.gender === value ? 'primary' : 'default'" :variant="form.gender === value ? 'base' : 'plain'" @click="form.gender = value">
+                {{ label }}
+              </wd-button>
+            </view>
+          </template>
+        </wd-cell>
+        <wd-cell v-if="['tops', 'outerwear'].includes(form.category.trim())" title="上身角色" border>
+          <template #value>
+            <view class="flex flex-wrap justify-end gap-1">
+              <wd-button size="small" :disabled="formLocked" :type="form.top_role === '' ? 'primary' : 'default'" :variant="form.top_role === '' ? 'base' : 'plain'" @click="form.top_role = ''">
+                未设置
+              </wd-button>
+              <wd-button v-for="(label, value) in topRoleLabels" :key="value" size="small" :disabled="formLocked" :type="form.top_role === value ? 'primary' : 'default'" :variant="form.top_role === value ? 'base' : 'plain'" @click="form.top_role = value">
+                {{ label }}
+              </wd-button>
+            </view>
           </template>
         </wd-cell>
         <wd-cell title="季节编码" border>

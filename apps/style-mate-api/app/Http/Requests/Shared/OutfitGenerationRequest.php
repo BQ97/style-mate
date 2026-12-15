@@ -16,6 +16,7 @@ class OutfitGenerationRequest extends BasicRequest
     {
         return array_merge($this->routeParameterRules(), [
             'source' => ['required', 'in:personal_wardrobe,store_wardrobe,store_products,mixed'],
+            'plan_gender' => ['required', 'in:male,female'],
             'occasion' => ['required', 'string', 'max:100', ...$taxonomy->validationRule('occasion')],
             'style' => ['nullable', 'string', 'max:100'],
             'budget_max' => ['nullable', 'numeric', 'min:0'],
@@ -41,6 +42,8 @@ class OutfitGenerationRequest extends BasicRequest
             ...parent::messages(),
             'source.required' => '请选择搭配来源。',
             'source.in' => '搭配来源不受支持。',
+            'plan_gender.required' => '请选择男装或女装方案。',
+            'plan_gender.in' => '方案类型只能是男装或女装。',
             'occasion.required' => '请填写搭配场合。',
             'occasion.max' => '搭配场合不能超过 100 个字符。',
             'budget_max.numeric' => '预算上限必须是数字。',

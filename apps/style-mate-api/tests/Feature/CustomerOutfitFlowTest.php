@@ -11,8 +11,10 @@ test('a customer saves their selected draft before mannequin rendering and can r
     $customer = Customer::factory()->create();
     $other = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     $outfitId = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
-        'items' => [['garment_id' => $garment->id, 'position' => 0]],
+        'plan_gender' => 'male',
+        'items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]],
     ])->assertOk()->assertJsonPath('data.outfit.status', 'draft')->json('data.outfit.id');
 
     $this->actingAs($other, 'sanctum')->postJson("/api/customer/outfits/{$outfitId}/save")

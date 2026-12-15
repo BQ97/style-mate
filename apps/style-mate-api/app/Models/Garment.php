@@ -23,6 +23,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $color 主要颜色
  * @property string|null $secondary_color 辅助颜色
  * @property string|null $pattern 衣物图案
+ * @property string|null $gender 适用性别：male、female 或 unisex
+ * @property string|null $top_role 上身穿着角色
  * @property array<array-key, mixed> $seasons 适用季节列表
  * @property array<array-key, mixed> $occasions 适用场景列表
  * @property string $source 衣物录入来源
@@ -87,6 +89,8 @@ use Illuminate\Support\Carbon;
     'color',
     'secondary_color',
     'pattern',
+    'gender',
+    'top_role',
     'seasons',
     'occasions',
     'source',

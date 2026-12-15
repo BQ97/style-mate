@@ -61,3 +61,33 @@ function storeTestImage(UploadedFile $file): string
 
     return $path;
 }
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function outfitTopSnapshot(string $imageRef, array $overrides = []): array
+{
+    return [
+        'image_ref' => $imageRef,
+        'category' => 'tops',
+        'gender' => 'unisex',
+        'top_role' => 'base',
+        ...$overrides,
+    ];
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function outfitBottomSnapshot(string $imageRef, array $overrides = []): array
+{
+    return [
+        'image_ref' => $imageRef,
+        'category' => 'bottoms',
+        'subcategory' => 'pants',
+        'gender' => 'unisex',
+        ...$overrides,
+    ];
+}

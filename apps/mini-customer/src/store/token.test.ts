@@ -27,6 +27,7 @@ const profile = {
   name: 'Taylor',
   nickname: 'T',
   mobile: '13800000000',
+  gender: null,
 }
 
 describe('useTokenStore customer Sanctum session', () => {

@@ -60,6 +60,10 @@ class VisualTaskIssuer
             return [422, '请先保存方案再生成假人展示图。'];
         }
 
+        if (! $this->outfits->isCompositionValid($outfit)) {
+            return [422, '方案组合不符合要求，请重新选择衣物。'];
+        }
+
         $snapshots = $outfit->items->pluck('item_snapshot')->all();
         $refs = array_map(fn (array $snapshot): ?string => $snapshot['image_ref'] ?? null, $snapshots);
         $attributes = array_map(fn (array $snapshot): array => Arr::only($snapshot, [
@@ -78,7 +82,7 @@ class VisualTaskIssuer
             'subject_image_ref' => self::MANNEQUIN_IMAGE_REF,
             'subject_description' => $this->mannequinDescription(),
             'image_mode' => 'composite',
-            'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
+            'template_version' => VisualImageGenerator::MANNEQUIN_PROMPT_TEMPLATE_VERSION,
             'inference_parameters' => $this->inferenceParameters($actor),
             'image_refs' => $refs,
             'garment_attributes' => $attributes,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { OutfitGenerationInput, OutfitSource } from '@/api/outfit'
-import { areGarmentsEligibleForOutfit, createOutfitGeneration, getStoreGarment } from '@/api/outfit'
+import type { OutfitGenerationInput, OutfitSource, PlanGender } from '@/api/outfit'
+import { areGarmentsEligibleForOutfit, createOutfitGeneration, filterGarmentsForPlanGender, getStoreGarment } from '@/api/outfit'
 import { requireBusinessAccess } from '@/router/access'
 import {
   clearLegacyOutfitStorage,
@@ -14,6 +14,11 @@ definePage({ style: { navigationBarTitleText: 'AI 搭配' } })
 
 const scenes = ['通勤', '周末', '约会', '门店推荐']
 const selectedScene = ref('通勤')
+const selectedPlanGender = ref<PlanGender | ''>('')
+const planGenders: Array<{ label: string, value: PlanGender }> = [
+  { label: '男装方案', value: 'male' },
+  { label: '女装方案', value: 'female' },
+]
 const seasons = ['不限', '春', '夏', '秋', '冬']
 const selectedSeason = ref('不限')
 const sources: Array<{ label: string, value: OutfitSource }> = [
@@ -54,6 +59,7 @@ watch(getOutfitIdentityKey, (identity) => {
   observedIdentity = identity
   clearLegacyOutfitStorage()
   selectedScene.value = '通勤'
+  selectedPlanGender.value = ''
   selectedSeason.value = '不限'
   selectedSource.value = 'mixed'
   budget.value = ''
@@ -64,6 +70,34 @@ watch(getOutfitIdentityKey, (identity) => {
 
 function openSelection() {
   uni.navigateTo({ url: '/pages/outfit/select' })
+}
+
+async function choosePlanGender(gender: PlanGender) {
+  if (isGenerating.value)
+    return
+  selectedPlanGender.value = gender
+  const session = getOutfitSessionSnapshot()
+  if (!session || !selectedIds.value.length)
+    return
+  const ids = [...selectedIds.value]
+  try {
+    const garments = await Promise.all(ids.map(async id => (await getStoreGarment(id)).garment))
+    if (!isSameOutfitSession(session) || selectedPlanGender.value !== gender)
+      return
+    const compatible = filterGarmentsForPlanGender(garments, gender)
+      .map(garment => garment.id)
+    const removed = ids.length - compatible.length
+    selectedIds.value = compatible
+    const key = selectionStorageKey()
+    if (key)
+      uni.setStorageSync(key, selectedIds.value)
+    if (removed)
+      uni.showToast({ title: `已移除 ${removed} 件不适用当前方案的衣物`, icon: 'none' })
+  }
+  catch {
+    if (isSameOutfitSession(session))
+      uni.showToast({ title: '无法校验所选衣物，请稍后重试', icon: 'none' })
+  }
 }
 
 function removeSelected(id: number) {
@@ -82,6 +116,10 @@ async function generateLook() {
 
   if (isGenerating.value)
     return
+  if (!selectedPlanGender.value) {
+    uni.showToast({ title: '请先选择男装或女装方案', icon: 'none' })
+    return
+  }
 
   const budgetMax = budget.value.trim() ? Number(budget.value) : undefined
   if (budgetMax !== undefined && (!Number.isFinite(budgetMax) || budgetMax < 0)) {
@@ -92,6 +130,7 @@ async function generateLook() {
   const input: OutfitGenerationInput = {
     source: selectedSource.value,
     occasion: selectedScene.value,
+    plan_gender: selectedPlanGender.value,
     ...(budgetMax !== undefined ? { budget_max: budgetMax } : {}),
     ...(selectedSeason.value !== '不限' ? { seasons: [selectedSeason.value] } : {}),
     ...(excludedColors.value.trim()
@@ -110,7 +149,7 @@ async function generateLook() {
       }))
       if (!isSameOutfitSession(session))
         return
-      if (!areGarmentsEligibleForOutfit(selectedGarments, input.source, storeId)) {
+      if (!areGarmentsEligibleForOutfit(selectedGarments, input.source, storeId, input.plan_gender)) {
         uni.showToast({ title: '所选衣物已失效或与来源不匹配，请重新选择', icon: 'none' })
         return
       }
@@ -151,6 +190,15 @@ async function generateLook() {
       <text class="eyebrow">AI STYLING</text>
       <text class="title">为顾客搭一套合适的造型</text>
       <text class="desc">选择场景和店内衣物，快速得到一套搭配建议。</text>
+    </view>
+
+    <view class="panel">
+      <view class="panel-head">
+        <text class="panel-title">方案类型</text><text class="panel-note">必选，决定取用衣物</text>
+      </view>
+      <view class="scene-list">
+        <text v-for="gender in planGenders" :key="gender.value" class="scene" :class="{ active: selectedPlanGender === gender.value }" @click="choosePlanGender(gender.value)">{{ gender.label }}</text>
+      </view>
     </view>
 
     <view class="panel">

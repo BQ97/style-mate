@@ -4,7 +4,7 @@ import { getProducts } from '@/api/styling'
 import { getWardrobePage } from '@/api/wardrobe'
 import { useTokenStore } from '@/store/token'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
-import { outfitDraft, toggleSelection } from './draft'
+import { isPieceCompatible, outfitDraft, toggleSelection } from './draft'
 import { outfitError } from './errors'
 
 definePage({ style: { navigationBarTitleText: '选择衣物' } })
@@ -50,7 +50,7 @@ async function loadMore() {
     let result: { data: SelectedPiece[], lastPage: number }
     if (selectedKind === 'personal') {
       const personal = await getWardrobePage(next, 20, { ...common, ...(filters.season.trim() ? { season: filters.season.trim() } : {}), ...(filters.occasion.trim() ? { occasion: filters.occasion.trim() } : {}) })
-      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category: item.category, color: item.color, image_ref: item.image_ref })), lastPage: personal.last_page }
+      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category: item.category, color: item.color, image_ref: item.image_ref, gender: item.gender })), lastPage: personal.last_page }
     }
     else {
       const min = filters.minPrice.trim()
@@ -58,7 +58,7 @@ async function loadMore() {
       if ((min && (!Number.isFinite(Number(min)) || Number(min) < 0)) || (max && (!Number.isFinite(Number(max)) || Number(max) < 0)) || (min && max && Number(max) < Number(min)))
         throw new Error('请输入有效的价格范围')
       const products = await getProducts(next, { ...common, ...(min ? { min_price: Number(min) } : {}), ...(max ? { max_price: Number(max) } : {}) })
-      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category: item.category, color: item.color, image_ref: item.image_ref })), lastPage: products.lastPage }
+      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category: item.category, color: item.color, image_ref: item.image_ref, gender: item.gender })), lastPage: products.lastPage }
     }
     if (request !== revision || session() !== startSession)
       return
@@ -97,6 +97,9 @@ function toggle(item: SelectedPiece) {
   catch (e) {
     uni.showToast({ title: e instanceof Error ? e.message : '无法选择', icon: 'none' })
   }
+}
+function genderLabel(gender: SelectedPiece['gender']) {
+  return gender === 'male' ? '男装' : gender === 'female' ? '女装' : gender === 'unisex' ? '男女皆可' : '未设置适用性别'
 }
 function finish() {
   uni.navigateBack()
@@ -138,7 +141,9 @@ onReachBottom(loadMore)
           <GarmentImage :path="item.image_ref" />
         </view>
         <view class="flex-1">
-          <text class="block">{{ item.category }} · {{ item.color || '未填写颜色' }}</text><text v-if="!item.image_ref" class="text-[22rpx] text-[#8a938a]">无图，后续展示图需补图</text>
+          <text class="block">{{ item.category }} · {{ item.color || '未填写颜色' }} · {{ genderLabel(item.gender) }}</text>
+          <text v-if="!isPieceCompatible(item, draft.planGender)" class="block text-[22rpx] text-[#b54747]">不适用当前方案</text>
+          <text v-if="!item.image_ref" class="text-[22rpx] text-[#8a938a]">无图，后续展示图需补图</text>
         </view>
         <text>{{ draft.selected.some(piece => piece.id === item.id) ? '✓' : '＋' }}</text>
       </view>

@@ -37,10 +37,28 @@ class OutfitPlanIssuer
             return [503, '衣物分类规则尚未发布，请稍后重试。'];
         }
 
+        $planGender = $input['plan_gender'] ?? null;
+
+        if (! in_array($planGender, OutfitComposition::PLAN_GENDERS, true)) {
+            return [422, '请选择男装或女装方案。'];
+        }
+
         $garments = $this->candidates($actor, $storeId, $input);
 
         if ($garments->isEmpty() || (isset($input['garment_ids']) && $garments->count() !== count($input['garment_ids']))) {
             return [422, '没有符合条件且有权使用的衣物。'];
+        }
+
+        $compositionCandidates = $garments->map(fn (Garment $garment): array => [
+            'id' => $garment->id,
+            'category' => $garment->category,
+            'subcategory' => $garment->subcategory,
+            'gender' => $garment->gender,
+            'top_role' => $garment->top_role,
+        ])->all();
+
+        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender)) {
+            return [422, '当前可选衣物无法组成合法搭配，请补充上衣、裤装、半身裙或女装连衣裙。'];
         }
 
         [$task, $created, $entitlementError] = DB::transaction(function () use ($actor, $storeId, $input, $garments, $taxonomyVersionId): array {
@@ -104,6 +122,12 @@ class OutfitPlanIssuer
      */
     public function candidates(Employee|Customer $actor, ?int $storeId, array $input): Collection
     {
+        $planGender = $input['plan_gender'] ?? null;
+
+        if (! in_array($planGender, OutfitComposition::PLAN_GENDERS, true)) {
+            return new Collection;
+        }
+
         $query = Garment::query();
         $source = $input['source'] ?? 'personal_wardrobe';
         $preferences = $actor instanceof Customer ? $actor->stylePreference : null;
@@ -137,6 +161,7 @@ class OutfitPlanIssuer
             $query->where('source', '!=', 'store_product')->orWhere('sale_status', 'available');
         });
         $query->whereNotNull('image_ref');
+        $query->whereIn('gender', [$planGender, 'unisex']);
 
         if (isset($input['garment_ids'])) {
             $query->whereIn('id', $input['garment_ids']);
@@ -189,6 +214,7 @@ class OutfitPlanIssuer
             'task_id' => $task->id,
             'status' => $task->status,
             'is_simulated' => false,
+            'plan_gender' => $task->input['plan_gender'] ?? null,
             'result' => $task->status === 'succeeded' ? $task->result : null,
             'error_code' => $task->status === 'failed' ? $task->error_code : null,
             'error_message' => $task->status === 'failed' ? $task->error_message : null,

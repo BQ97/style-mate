@@ -50,19 +50,25 @@ class OutfitStore
     {
         $taxonomyVersionId = $this->taxonomy->publishedVersionId();
         $items = $taxonomyVersionId === null ? null : $this->validatedItems($actor, $storeId, $input['items']);
+        $planGender = $input['plan_gender'] ?? null;
 
         if ($items === null) {
             return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
         }
 
-        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items, $taxonomyVersionId): Outfit {
+        if (! $this->compositionIsValid(array_map(fn (array $item): array => $item['item_snapshot'], $items), $planGender)) {
+            return [422, '方案组合不符合要求，请按男装或女装方案规则选择衣物。'];
+        }
+
+        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items, $taxonomyVersionId, $planGender): Outfit {
             $outfit = Outfit::query()->create([
-                ...Arr::only($input, ['title', 'description', 'conditions']),
+                ...Arr::only($input, ['title', 'description', 'conditions', 'plan_gender']),
                 'store_id' => $storeId,
                 'customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'taxonomy_version_id' => $taxonomyVersionId,
+                'plan_gender' => $planGender,
                 'status' => 'draft',
             ]);
             $outfit->items()->createMany($items);
@@ -83,6 +89,7 @@ class OutfitStore
 
         $items = null;
         $taxonomyVersionId = $outfit->taxonomy_version_id;
+        $planGender = array_key_exists('plan_gender', $input) ? $input['plan_gender'] : $outfit->plan_gender;
 
         if (isset($input['items'])) {
             $taxonomyVersionId = $this->taxonomy->publishedVersionId();
@@ -93,10 +100,21 @@ class OutfitStore
             }
         }
 
+        if ($items !== null || array_key_exists('plan_gender', $input)) {
+            $snapshots = $items === null
+                ? $outfit->items()->orderBy('position')->get()->pluck('item_snapshot')->all()
+                : array_map(fn (array $item): array => $item['item_snapshot'], $items);
+
+            if (! $this->compositionIsValid($snapshots, $planGender)) {
+                return [422, '方案组合不符合要求，请按男装或女装方案规则选择衣物。'];
+            }
+        }
+
         $staleMannequinRef = null;
 
-        DB::transaction(function () use ($outfit, $input, $items, $taxonomyVersionId, &$staleMannequinRef): void {
-            $outfit->fill(Arr::only($input, ['title', 'description', 'conditions']));
+        DB::transaction(function () use ($outfit, $input, $items, $taxonomyVersionId, $planGender, &$staleMannequinRef): void {
+            $outfit->fill(Arr::only($input, ['title', 'description', 'conditions', 'plan_gender']));
+            $outfit->plan_gender = $planGender;
 
             if ($items !== null) {
                 $outfit->taxonomy_version_id = $taxonomyVersionId;
@@ -136,6 +154,10 @@ class OutfitStore
     {
         Gate::forUser($employee)->authorize('save', $outfit);
 
+        if (! $this->isCompositionValid($outfit)) {
+            return [422, '方案组合不符合要求，请重新选择衣物。'];
+        }
+
         DB::transaction(function () use ($outfit, $employee, $input): void {
             $locked = Outfit::query()->whereKey($outfit->id)->lockForUpdate()->firstOrFail();
 
@@ -161,6 +183,10 @@ class OutfitStore
      */
     public function saveCustomer(Outfit $outfit): array
     {
+        if (! $this->isCompositionValid($outfit)) {
+            return [422, '方案组合不符合要求，请重新选择衣物。'];
+        }
+
         if ($outfit->status !== 'saved') {
             $outfit->update(['status' => 'saved']);
         }
@@ -227,6 +253,7 @@ class OutfitStore
                     'title',
                     'description',
                     'conditions',
+                    'plan_gender',
                     'service_id',
                     'mannequin_image_ref',
                     'favorited_at',
@@ -300,6 +327,8 @@ class OutfitStore
                     'color',
                     'secondary_color',
                     'pattern',
+                    'gender',
+                    'top_role',
                     'seasons',
                     'occasions',
                     'source',
@@ -310,6 +339,21 @@ class OutfitStore
                 ]),
             ];
         }, $items);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function compositionIsValid(array $items, ?string $planGender): bool
+    {
+        return OutfitComposition::isValid($items, $planGender);
+    }
+
+    public function isCompositionValid(Outfit $outfit): bool
+    {
+        $snapshots = $outfit->items()->orderBy('position')->get()->pluck('item_snapshot')->all();
+
+        return OutfitComposition::isValid($snapshots, $outfit->plan_gender);
     }
 
     /**

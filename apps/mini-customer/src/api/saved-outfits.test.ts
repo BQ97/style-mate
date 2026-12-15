@@ -3,8 +3,8 @@ import { httpDelete, httpGet, httpPost } from '@/http/http'
 import { createMannequinRender, deleteSavedOutfit, mannequinRender, savedOutfit, savedOutfits, setSavedFavorite } from './saved-outfits'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
-const outfit = { id: 8, status: 'saved', title: null, description: '通勤', conditions: { generated_reasons: [{ garment_id: 3, reason: '协调' }] }, store_id: null, service_id: null, mannequin_image_ref: null, favorited: false }
-const detail = { outfit, items: [{ garment_id: null, position: 2, item_snapshot: { id: 3, category: 'tops', color: null, image_ref: '20261213/a.jpg' } }] }
+const outfit = { id: 8, status: 'saved', title: null, description: '通勤', plan_gender: null, conditions: { generated_reasons: [{ garment_id: 3, reason: '协调' }] }, store_id: null, service_id: null, mannequin_image_ref: null, favorited: false }
+const detail = { outfit, items: [{ garment_id: null, position: 2, item_snapshot: { id: 3, category: 'tops', color: null, image_ref: '20261213/a.jpg', gender: null, top_role: null } }] }
 const options = { hideErrorToast: true }
 beforeEach(() => vi.resetAllMocks())
 

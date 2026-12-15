@@ -182,12 +182,13 @@ test('a configured recognition task stores mapped SDK output without unobservabl
     RecognitionAgent::fake([[
         'attributes' => [
             'category' => '上衣', 'subcategory' => null, 'color' => 'blue',
-            'secondary_color' => null, 'pattern' => null,
+            'secondary_color' => null, 'pattern' => null, 'gender' => 'unisex', 'top_role' => 'base',
             'seasons' => ['winter'], 'occasions' => [], 'brand' => 'fabricated',
         ],
         'confidence' => [
             'category' => 0.95, 'subcategory' => 0.8, 'color' => 0.9,
             'secondary_color' => 0.8, 'pattern' => 0.8,
+            'gender' => 0.9, 'top_role' => 0.9,
             'seasons' => 0.9, 'occasions' => 0.8,
         ],
     ]]);

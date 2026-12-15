@@ -1,3 +1,4 @@
+import type { GarmentGender, TopRole } from '@/api/outfit'
 import { http, httpDelete, httpGet, httpPost } from '@/http/http'
 
 export type WardrobeSource = 'manual' | 'recognition' | 'store_product'
@@ -12,6 +13,8 @@ export interface WardrobeItem {
   color: string | null
   secondary_color: string | null
   pattern: string | null
+  gender: GarmentGender | null
+  top_role: TopRole | null
   seasons: string[]
   occasions: string[]
   source: WardrobeSource
@@ -57,6 +60,8 @@ export interface RecognitionTask {
       color: string | null
       secondary_color: string | null
       pattern: string | null
+      gender: GarmentGender | null
+      top_role: TopRole | null
       seasons: string[]
       occasions: string[]
       brand: string | null
@@ -105,6 +110,8 @@ export function parseRecognitionTask(value: unknown): RecognitionTask {
       || !nullableString(attributes.color)
       || !nullableString(attributes.secondary_color)
       || !nullableString(attributes.pattern)
+      || !(attributes.gender === null || attributes.gender === 'male' || attributes.gender === 'female' || attributes.gender === 'unisex')
+      || !(attributes.top_role === null || attributes.top_role === 'base' || attributes.top_role === 'inner' || attributes.top_role === 'outer' || attributes.top_role === 'both')
       || !nullableString(attributes.brand)
       || !nullableString(attributes.size)
       || !(attributes.price === null || (typeof attributes.price === 'number' && Number.isFinite(attributes.price)))
@@ -112,6 +119,9 @@ export function parseRecognitionTask(value: unknown): RecognitionTask {
       || !stringArray(attributes.occasions)
       || typeof data.needs_review !== 'boolean'
       || !validConfidence) {
+      throw new Error('识别任务响应格式无效')
+    }
+    if (!('gender' in confidence) || !('top_role' in confidence)) {
       throw new Error('识别任务响应格式无效')
     }
   }

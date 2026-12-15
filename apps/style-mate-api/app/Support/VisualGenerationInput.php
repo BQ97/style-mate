@@ -12,10 +12,13 @@ class VisualGenerationInput
 
     public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v3';
 
+    public const MANNEQUIN_PROMPT_TEMPLATE_VERSION = 'visual-generation-v4';
+
     public const SUPPORTED_PROMPT_TEMPLATE_VERSIONS = [
         self::LEGACY_PROMPT_TEMPLATE_VERSION,
         self::PREVIOUS_PROMPT_TEMPLATE_VERSION,
         self::PROMPT_TEMPLATE_VERSION,
+        self::MANNEQUIN_PROMPT_TEMPLATE_VERSION,
     ];
 
     public const INFERENCE_PARAMETERS = [

@@ -174,7 +174,8 @@ test('public disk allows shared image references while retaining resource and ta
     ]);
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $garmentRef]);
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    $outfit->items()->create(['garment_id' => $garment->id, 'position' => 1, 'item_snapshot' => ['image_ref' => $garmentRef]]);
+    $outfit->items()->create(['garment_id' => $garment->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($garmentRef)]);
+    $outfit->items()->create(['position' => 1, 'item_snapshot' => outfitBottomSnapshot($garmentRef)]);
 
     $this->actingAs($other, 'sanctum')->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $garmentRef])
         ->assertOk()->assertJsonPath('ret', 200);

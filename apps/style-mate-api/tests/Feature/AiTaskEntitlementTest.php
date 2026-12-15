@@ -51,6 +51,7 @@ test('customer plan and try-on share ten daily uses and reset on the next Shangh
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $imageRef]);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'top_role' => null, 'image_ref' => $imageRef]);
     $subject = Subject::factory()->create([
         'customer_id' => $customer->id,
         'store_id' => null,
@@ -69,14 +70,15 @@ test('customer plan and try-on share ten daily uses and reset on the next Shangh
     }
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
     ])->assertOk()->assertJsonPath('ret', 429);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
         'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
     ])->assertOk()->assertJsonPath('ret', 429);
 
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/recognition-tasks', [
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 200);
@@ -85,7 +87,7 @@ test('customer plan and try-on share ten daily uses and reset on the next Shangh
 
     $this->travelTo(Carbon::parse('2026-12-14 00:01:00', 'Asia/Shanghai'));
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
     ])->assertOk()->assertJsonPath('ret', 200);
 });
 
@@ -94,7 +96,8 @@ test('an in-flight duplicate does not consume another use at the daily limit', f
     Queue::fake();
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-garment.png']);
-    $payload = ['source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id]];
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'top_role' => null, 'image_ref' => 'private/test-garment.png']);
+    $payload = ['plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id]];
 
     foreach (range(1, 9) as $number) {
         AiTask::factory()->create(['created_by_customer_id' => $customer->id, 'task_type' => 'outfit', 'operation' => 'plan', 'status' => 'succeeded']);
@@ -118,6 +121,7 @@ test('employee task creation needs an active subscription while recognition rema
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $imageRef]);
+    $pants = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'category' => 'bottoms', 'top_role' => null, 'image_ref' => $imageRef]);
     $subject = Subject::factory()->create([
         'customer_id' => null,
         'store_id' => $store->id,
@@ -126,10 +130,11 @@ test('employee task creation needs an active subscription while recognition rema
         'status' => 'succeeded',
     ]);
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
 
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', [
-        'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+        'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
     ])->assertOk()->assertJsonPath('ret', 403);
     $this->actingAs($employee, 'sanctum')->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()->assertJsonPath('ret', 403);
@@ -142,7 +147,7 @@ test('employee task creation needs an active subscription while recognition rema
 
     $subscription = StoreSubscription::factory()->create(['store_id' => $store->id, 'expires_at' => now()->addDay()]);
     $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', [
-        'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id],
+        'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
     ])->assertOk()->assertJsonPath('ret', 200);
 
     $subscription->update(['expires_at' => now()->subSecond()]);
@@ -161,6 +166,7 @@ test('disabling a subscribed store blocks paid task creation for both store role
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'image_ref' => $imageRef]);
+    $pants = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'category' => 'bottoms', 'top_role' => null, 'image_ref' => $imageRef]);
     $subject = Subject::factory()->create([
         'customer_id' => null,
         'store_id' => $store->id,
@@ -169,8 +175,9 @@ test('disabling a subscribed store blocks paid task creation for both store role
         'status' => 'succeeded',
     ]);
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
-    $plan = ['source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id]];
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
+    $plan = ['plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id]];
     $tryOn = ['garment_ids' => [$garment->id], 'subject_id' => $subject->id];
 
     $this->actingAs($admin, 'sanctum')->patchJson("/api/admin/stores/{$store->id}/status", ['status' => 'disabled'])->assertJsonPath('ret', 200);

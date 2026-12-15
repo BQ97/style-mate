@@ -4,6 +4,7 @@ import type { OutfitSource } from '@/pages/outfit/draft'
 export interface PlanInput {
   source: OutfitSource
   occasion: string
+  plan_gender: 'male' | 'female'
   style?: string
   budget_max?: number
   seasons?: string[]
@@ -14,14 +15,21 @@ export interface PlanItem { garment_id: number, position: number, reason: string
 export interface PlanTask {
   task_id: number
   status: 'pending' | 'processing' | 'succeeded' | 'failed'
-  result: { items: PlanItem[], description: string } | null
+  result: { items: PlanItem[], description: string, plan_gender: 'male' | 'female' } | null
   error_code: string | null
   error_message: string | null
 }
 export interface DailyUsage { limit: number, used: number, remaining: number, resets_at: string }
-export interface Snapshot { id: number, category: string, color: string | null, image_ref: string | null }
+export interface Snapshot {
+  id: number
+  category: string
+  color: string | null
+  image_ref: string | null
+  gender: 'male' | 'female' | 'unisex' | null
+  top_role: 'base' | 'inner' | 'outer' | 'both' | null
+}
 export interface OutfitDetail {
-  outfit: { id: number, status: 'draft' | 'saved', title: string | null, description: string | null, conditions: Record<string, unknown> | null }
+  outfit: { id: number, status: 'draft' | 'saved', title: string | null, description: string | null, conditions: Record<string, unknown> | null, plan_gender: 'male' | 'female' | null }
   items: { garment_id: number | null, position: number, item_snapshot: Snapshot }[]
 }
 function record(v: unknown): v is Record<string, unknown> {
@@ -50,9 +58,9 @@ export function parseTask(v: unknown): PlanTask {
   if (!record(v) || !id(v.task_id) || !status(v.status) || v.is_simulated !== false || !nullable(v.error_code) || !nullable(v.error_message))
     throw new Error('任务数据格式无效')
   if (v.status === 'succeeded') {
-    if (!record(v.result) || typeof v.result.description !== 'string' || !planItems(v.result.items))
+    if (!record(v.result) || typeof v.result.description !== 'string' || (v.result.plan_gender !== 'male' && v.result.plan_gender !== 'female') || !planItems(v.result.items))
       throw new Error('搭配结果格式无效')
-    return { task_id: v.task_id, status: v.status, result: { description: v.result.description, items: [...v.result.items].sort((a, b) => a.position - b.position) }, error_code: v.error_code, error_message: v.error_message }
+    return { task_id: v.task_id, status: v.status, result: { description: v.result.description, plan_gender: v.result.plan_gender, items: [...v.result.items].sort((a, b) => a.position - b.position) }, error_code: v.error_code, error_message: v.error_message }
   }
   if (v.result !== null)
     throw new Error('任务数据格式无效')
@@ -77,17 +85,20 @@ export async function getDailyUsage(): Promise<DailyUsage> {
   return { ...v, limit: v.limit, used: v.used, remaining: v.remaining, resets_at: v.resets_at }
 }
 function parseOutfit(v: unknown): OutfitDetail['outfit'] {
-  if (!record(v) || !id(v.id) || (v.status !== 'draft' && v.status !== 'saved') || !nullable(v.title) || !nullable(v.description) || !(v.conditions === null || record(v.conditions) || (Array.isArray(v.conditions) && v.conditions.length === 0)))
+  if (!record(v) || !id(v.id) || (v.status !== 'draft' && v.status !== 'saved') || !nullable(v.title) || !nullable(v.description) || !(v.plan_gender === null || v.plan_gender === 'male' || v.plan_gender === 'female') || !(v.conditions === null || record(v.conditions) || (Array.isArray(v.conditions) && v.conditions.length === 0)))
     throw new Error('方案数据格式无效')
-  return { id: v.id, status: v.status, title: v.title, description: v.description, conditions: record(v.conditions) ? v.conditions : null }
+  return { id: v.id, status: v.status, title: v.title, description: v.description, conditions: record(v.conditions) ? v.conditions : null, plan_gender: v.plan_gender as 'male' | 'female' | null }
 }
 function parseDetail(v: unknown): OutfitDetail {
   if (!record(v) || !Array.isArray(v.items))
     throw new Error('方案数据格式无效')
   const outfit = parseOutfit(v.outfit)
   const items = v.items.map((item: unknown) => {
-    if (!record(item) || !nullableId(item.garment_id) || !nonnegativeInteger(item.position) || !record(item.item_snapshot) || !id(item.item_snapshot.id) || typeof item.item_snapshot.category !== 'string' || !nullable(item.item_snapshot.color) || !nullable(item.item_snapshot.image_ref))
+    if (!record(item) || !nullableId(item.garment_id) || !nonnegativeInteger(item.position) || !record(item.item_snapshot) || !id(item.item_snapshot.id) || typeof item.item_snapshot.category !== 'string' || !nullable(item.item_snapshot.color) || !nullable(item.item_snapshot.image_ref)
+      || !(item.item_snapshot.gender === null || item.item_snapshot.gender === undefined || ['male', 'female', 'unisex'].includes(item.item_snapshot.gender as string))
+      || !(item.item_snapshot.top_role === null || item.item_snapshot.top_role === undefined || ['base', 'inner', 'outer', 'both'].includes(item.item_snapshot.top_role as string))) {
       throw new Error('方案快照格式无效')
+    }
     return {
       garment_id: item.garment_id,
       position: item.position,
@@ -97,6 +108,8 @@ function parseDetail(v: unknown): OutfitDetail {
         category: item.item_snapshot.category,
         color: item.item_snapshot.color,
         image_ref: item.item_snapshot.image_ref,
+        gender: (item.item_snapshot.gender ?? null) as 'male' | 'female' | 'unisex' | null,
+        top_role: (item.item_snapshot.top_role ?? null) as 'base' | 'inner' | 'outer' | 'both' | null,
       },
     }
   })
@@ -105,6 +118,7 @@ function parseDetail(v: unknown): OutfitDetail {
 export async function createOutfit(result: NonNullable<PlanTask['result']>) {
   return parseDetail(await httpPost<unknown>('/api/customer/outfits', {
     description: result.description,
+    plan_gender: result.plan_gender,
     conditions: { generated_reasons: result.items.map(({ garment_id, reason }) => ({ garment_id, reason })) },
     items: result.items.map(({ garment_id, position }) => ({ garment_id, position })),
   }, undefined, undefined, { hideErrorToast: true }))

@@ -5,6 +5,7 @@ import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
 import { requireBusinessAccess } from '@/router/access'
+import { garmentGenderLabels, topRoleLabels } from './garment-labels'
 
 definePage({ style: { navigationBarTitleText: '门店衣物' } })
 
@@ -44,6 +45,8 @@ const form = reactive({
   color: '',
   secondaryColor: '',
   pattern: '',
+  gender: '' as '' | keyof typeof garmentGenderLabels,
+  topRole: '' as '' | keyof typeof topRoleLabels,
   seasons: [] as string[],
   occasions: '',
   source: 'manual' as WardrobeSource,
@@ -67,6 +70,10 @@ const seasonPickerValue = computed({
   },
 })
 const canSubmitImage = computed(() => hasRequiredGarmentImage(imageRef.value, form.localImage))
+watch(() => form.category, (category) => {
+  if (category.trim() !== 'tops' && category.trim() !== 'outerwear' && form.topRole)
+    form.topRole = ''
+})
 
 function currentPageScope(): RecognitionSessionScope | null {
   const employeeId = userStore.userInfo.userId
@@ -86,6 +93,8 @@ function resetFormForSessionChange() {
   form.color = ''
   form.secondaryColor = ''
   form.pattern = ''
+  form.gender = ''
+  form.topRole = ''
   form.seasons = []
   form.occasions = ''
   form.source = 'manual'
@@ -150,6 +159,8 @@ function applyItem(item: {
   color: string | null
   secondary_color: string | null
   pattern: string | null
+  gender: 'male' | 'female' | 'unisex' | null
+  top_role: 'base' | 'inner' | 'outer' | 'both' | null
   seasons: string[]
   occasions: string[]
   source: WardrobeSource
@@ -164,6 +175,8 @@ function applyItem(item: {
   form.color = item.color || ''
   form.secondaryColor = item.secondary_color || ''
   form.pattern = item.pattern || ''
+  form.gender = item.gender || ''
+  form.topRole = item.top_role || ''
   form.seasons = [...item.seasons]
   form.occasions = item.occasions.join(', ')
   form.source = item.source
@@ -255,6 +268,8 @@ async function loadRecognitionCandidate(taskId: number) {
       color: attributes.color,
       secondary_color: attributes.secondary_color,
       pattern: attributes.pattern,
+      gender: attributes.gender,
+      top_role: attributes.top_role,
       seasons: attributes.seasons,
       occasions: attributes.occasions,
       source: 'recognition',
@@ -361,6 +376,10 @@ async function savePiece() {
     uni.showToast({ title: '请选择衣物类别', icon: 'none' })
     return
   }
+  if (form.topRole && form.category !== 'tops' && form.category !== 'outerwear') {
+    saveError.value = '上身穿着角色仅适用于上衣和外套'
+    return
+  }
   if (form.source === 'store_product' && form.price.trim() && (!Number.isFinite(Number(form.price)) || Number(form.price) < 0)) {
     uni.showToast({ title: '请填写有效的非负价格', icon: 'none' })
     return
@@ -399,6 +418,8 @@ async function savePiece() {
       color: form.color.trim() || null,
       secondary_color: form.secondaryColor.trim() || null,
       pattern: form.pattern.trim() || null,
+      gender: form.gender || null,
+      top_role: form.topRole || null,
       seasons: form.seasons,
       occasions: form.occasions.split(',').map(value => value.trim()).filter(Boolean),
       source: form.source,
@@ -425,6 +446,8 @@ async function savePiece() {
         color: payload.color,
         secondary_color: payload.secondary_color,
         pattern: payload.pattern,
+        gender: payload.gender,
+        top_role: payload.top_role,
         seasons: payload.seasons,
         occasions: payload.occasions,
         brand: payload.brand,
@@ -493,6 +516,16 @@ async function savePiece() {
       <view class="form-card">
         <wd-cell title="类别" :value="categories.find(item => item.value === form.category)?.label || form.category || '请选择'" is-link clickable @click="openCategoryPicker" />
         <wd-input v-model="form.color" :disabled="saving" label="主色" placeholder="例如：米白、炭灰" />
+        <view class="source-row">
+          <text class="source-label">适用性别</text>
+          <text :class="{ selected: form.gender === '' }" @click="form.gender = ''">未设置</text>
+          <text v-for="(label, value) in garmentGenderLabels" :key="value" :class="{ selected: form.gender === value }" @click="form.gender = value">{{ label }}</text>
+        </view>
+        <view v-if="['tops', 'outerwear'].includes(form.category)" class="source-row">
+          <text class="source-label">上身角色</text>
+          <text :class="{ selected: form.topRole === '' }" @click="form.topRole = ''">未设置</text>
+          <text v-for="(label, value) in topRoleLabels" :key="value" :class="{ selected: form.topRole === value }" @click="form.topRole = value">{{ label }}</text>
+        </view>
         <wd-cell title="适用季节" :value="form.seasons.map(value => seasons.find(item => item.value === value)?.label || value).join('、') || '请选择'" is-link clickable @click="openSeasonPicker" />
       </view>
 
@@ -663,6 +696,12 @@ async function savePiece() {
 .source-row .selected {
   background: #e2ebe1;
   color: #46624d;
+}
+.source-label {
+  padding-left: 0 !important;
+  background: transparent !important;
+  color: #252b25 !important;
+  font-weight: 600;
 }
 .status-card {
   margin-top: 28rpx;

@@ -14,10 +14,12 @@ uses(LazilyRefreshDatabase::class);
 test('a customer cannot create an outfit from a pictureless garment', function () {
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => null]);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfits', [
-            'items' => [['garment_id' => $garment->id, 'position' => 0]],
+            'plan_gender' => 'male',
+            'items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -33,11 +35,16 @@ test('an employee creates an outfit draft with a persistent garment snapshot and
         'store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id,
         'category' => 'tops', 'color' => 'blue', 'image_ref' => 'private/test-tops.png',
     ]);
+    $pants = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id,
+        'category' => 'bottoms', 'image_ref' => 'private/test-pants.png',
+    ]);
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfits', [
+            'plan_gender' => 'male',
             'title' => 'Blue outfit',
-            'items' => [['garment_id' => $garment->id, 'position' => 0]],
+            'items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
@@ -72,7 +79,7 @@ test('an employee cannot create an outfit from another store garment', function 
     $otherGarment = Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory()]);
 
     $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/outfits', ['items' => [['garment_id' => $otherGarment->id, 'position' => 0]]])
+        ->postJson('/api/employee/outfits', ['plan_gender' => 'male', 'items' => [['garment_id' => $otherGarment->id, 'position' => 0]]])
         ->assertOk()
         ->assertJsonPath('ret', 422);
 
@@ -82,10 +89,10 @@ test('an employee cannot create an outfit from another store garment', function 
 test('an outfit draft rejects duplicate positions and leaves no outfit', function () {
     $customer = Customer::factory()->create();
     $first = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-first.png']);
-    $second = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-second.png']);
+    $second = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-second.png']);
 
     $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/outfits', ['items' => [
+        ->postJson('/api/customer/outfits', ['plan_gender' => 'male', 'items' => [
             ['garment_id' => $first->id, 'position' => 0],
             ['garment_id' => $second->id, 'position' => 0],
         ]])
@@ -102,8 +109,9 @@ test('a draft is private to its creator until saved, then visible to current sto
     StoreMembership::factory()->create(['employee_id' => $creator->id, 'store_id' => $store->id]);
     StoreMembership::factory()->create(['employee_id' => $colleague->id, 'store_id' => $store->id]);
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $creator->id, 'image_ref' => 'private/test-tops.png']);
+    $pants = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $creator->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     $outfitId = $this->actingAs($creator, 'sanctum')
-        ->postJson('/api/employee/outfits', ['items' => [['garment_id' => $garment->id, 'position' => 0]]])
+        ->postJson('/api/employee/outfits', ['plan_gender' => 'male', 'items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]]])
         ->json('data.outfit.id');
 
     $this->actingAs($colleague, 'sanctum')
@@ -127,16 +135,17 @@ test('a draft is private to its creator until saved, then visible to current sto
 test('changing draft items invalidates its old mannequin image', function () {
     Storage::fake('public');
     $customer = Customer::factory()->create();
-    $first = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-first.png']);
-    $second = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-second.png']);
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-top.png']);
+    $first = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-first.png']);
+    $second = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-second.png']);
     $outfitId = $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/outfits', ['items' => [['garment_id' => $first->id, 'position' => 0]]])
+        ->postJson('/api/customer/outfits', ['plan_gender' => 'male', 'items' => [['garment_id' => $top->id, 'position' => 0], ['garment_id' => $first->id, 'position' => 1]]])
         ->json('data.outfit.id');
     Storage::disk('public')->put('old/image.png', 'image');
     Outfit::query()->find($outfitId)->update(['mannequin_image_ref' => 'old/image.png']);
 
     $this->actingAs($customer, 'sanctum')
-        ->patchJson("/api/customer/outfits/{$outfitId}", ['items' => [['garment_id' => $second->id, 'position' => 0]]])
+        ->patchJson("/api/customer/outfits/{$outfitId}", ['items' => [['garment_id' => $second->id, 'position' => 0], ['garment_id' => $top->id, 'position' => 1]]])
         ->assertOk()
         ->assertJsonPath('data.outfit.mannequin_image_ref', null)
         ->assertJsonPath('data.items.0.garment_id', $second->id);
@@ -148,15 +157,16 @@ test('changing a draft garment snapshot invalidates its old mannequin image', fu
     Storage::fake('public');
     $customer = Customer::factory()->create();
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'color' => 'blue', 'image_ref' => 'private/test-garment.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
     $outfitId = $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/outfits', ['items' => [['garment_id' => $garment->id, 'position' => 0]]])
+        ->postJson('/api/customer/outfits', ['plan_gender' => 'male', 'items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]]])
         ->json('data.outfit.id');
     Storage::disk('public')->put('old/image.png', 'image');
     Outfit::query()->find($outfitId)->update(['mannequin_image_ref' => 'old/image.png']);
     $garment->update(['color' => 'red']);
 
     $this->actingAs($customer, 'sanctum')
-        ->patchJson("/api/customer/outfits/{$outfitId}", ['items' => [['garment_id' => $garment->id, 'position' => 0]]])
+        ->patchJson("/api/customer/outfits/{$outfitId}", ['items' => [['garment_id' => $garment->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]]])
         ->assertOk()
         ->assertJsonPath('data.outfit.mannequin_image_ref', null)
         ->assertJsonPath('data.items.0.item_snapshot.color', 'red');

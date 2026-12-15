@@ -21,7 +21,7 @@ async function invoke(url: string, options: InvokeOptions = {}) {
   }
   if (options.userInfo) {
     const { useUserStore } = await import('@/store/user')
-    useUserStore().setUserInfo({ id: 1, name: null, nickname: 'U', mobile: null, ...options.userInfo })
+    useUserStore().setUserInfo({ id: 1, name: null, nickname: 'U', mobile: null, gender: null, ...options.userInfo })
   }
   const { navigateToInterceptor } = await import('./interceptor')
   return navigateToInterceptor.invoke({ url })

@@ -7,6 +7,8 @@ import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import MannequinImage from './components/MannequinImage.vue'
 import { outfitError } from './errors'
 import { outfitSource, readTask, snapshotReason, taskKey } from './saved-state'
+import { planGenderLabels } from './draft'
+import { garmentGenderLabels, topRoleLabels } from '@/pages/wardrobe/garment-form'
 
 definePage({ style: { navigationBarTitleText: '方案详情' } })
 const token = useTokenStore()
@@ -240,6 +242,7 @@ onUnmounted(() => {
     </view>
     <view v-if="detail" class="rounded-[18rpx] bg-white p-4">
       <text class="block text-[36rpx] font-semibold">{{ detail.outfit.title || '搭配方案' }}</text>
+      <text v-if="detail.outfit.plan_gender" class="mt-2 block text-[24rpx] text-[#68756a]">方案类型：{{ planGenderLabels[detail.outfit.plan_gender] }}</text>
       <text class="mt-2 block">{{ outfitSource(detail) }} · {{ detail.items.length }} 件单品</text>
       <text class="mt-2 block">{{ detail.outfit.description || '暂无说明' }}</text>
       <view v-for="item in detail.items" :key="item.position" class="flex gap-3 border-b py-3">
@@ -248,6 +251,7 @@ onUnmounted(() => {
         </view>
         <view>
           <text class="block">{{ item.position }} · {{ item.item_snapshot.category }} · {{ item.item_snapshot.color || '未填写颜色' }}</text>
+          <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="block text-[23rpx]">{{ item.item_snapshot.gender ? `适用性别：${garmentGenderLabels[item.item_snapshot.gender]}` : '' }} {{ item.item_snapshot.top_role ? `角色：${topRoleLabels[item.item_snapshot.top_role]}` : '' }}</text>
           <text class="block">{{ snapshotReason(detail, item.item_snapshot.id) }}</text>
         </view>
       </view>

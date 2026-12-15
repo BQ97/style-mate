@@ -66,6 +66,14 @@ class WardrobeController extends Controller
             return [422, '衣物图片引用无效。'];
         }
 
+        if (! in_array($attributes['category'], ['tops', 'outerwear'], true)) {
+            if (($attributes['top_role'] ?? null) !== null) {
+                return [422, '上身穿着角色仅适用于上衣和外套。'];
+            }
+
+            $attributes['top_role'] = null;
+        }
+
         return DB::transaction(function () use ($attributes, $imageRef, $customer, $recognition, $catalog, $taxonomy, $taxonomyVersionId): array {
             $garmentTaxonomyVersionId = $taxonomyVersionId;
 
@@ -135,6 +143,16 @@ class WardrobeController extends Controller
 
         if (isset($attributes['image_ref']) && ! $images->exists($attributes['image_ref'])) {
             return [422, '衣物图片引用无效。'];
+        }
+
+        $effectiveCategory = $attributes['category'] ?? $garment->category;
+
+        if (! in_array($effectiveCategory, ['tops', 'outerwear'], true)) {
+            if (($attributes['top_role'] ?? null) !== null) {
+                return [422, '上身穿着角色仅适用于上衣和外套。'];
+            }
+
+            $attributes['top_role'] = null;
         }
 
         $previousImageRef = array_key_exists('image_ref', $attributes) ? $garment->image_ref : null;

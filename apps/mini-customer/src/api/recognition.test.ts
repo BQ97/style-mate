@@ -4,8 +4,8 @@ import { confirmRecognitionGarment } from './wardrobe'
 import { createRecognitionTask, getRecognitionTask } from './recognition'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpPatch: vi.fn(), httpDelete: vi.fn() }))
-const attributes = { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: [] }
-const confidence = { category: 0.9, subcategory: 0.8, color: 0.7, secondary_color: 0.5, pattern: 0.5, seasons: 0.9, occasions: 0.9 }
+const attributes = { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, gender: null, top_role: null, seasons: ['spring'], occasions: [] }
+const confidence = { category: 0.9, subcategory: 0.8, color: 0.7, secondary_color: 0.5, pattern: 0.5, gender: 0.6, top_role: 0.6, seasons: 0.9, occasions: 0.9 }
 
 beforeEach(() => vi.resetAllMocks())
 

@@ -13,6 +13,8 @@ describe('garment form', () => {
       color: null,
       secondary_color: null,
       pattern: null,
+      gender: null,
+      top_role: null,
       seasons: ['spring', 'summer'],
       occasions: ['daily'],
       notes: '备注',

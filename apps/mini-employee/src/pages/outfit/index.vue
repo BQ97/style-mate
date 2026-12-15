@@ -122,6 +122,7 @@ function nextPage() {
       <view v-for="outfit in visibleOutfits" :key="outfit.id" class="outfit-card" @click="openDetail(outfit)">
         <view class="outfit-copy">
           <text class="outfit-title">{{ outfit.title || `搭配方案 #${outfit.id}` }}</text>
+          <text v-if="outfit.plan_gender" class="outfit-note">方案类型：{{ outfit.plan_gender === 'male' ? '男装' : '女装' }}</text>
           <text class="outfit-note">{{ outfit.description || '文字说明暂无' }}</text>
           <text class="outfit-meta">#{{ outfit.id }} · {{ outfit.status === 'saved' ? '已保存' : '草稿' }} · {{ outfit.created_at }}</text>
         </view>

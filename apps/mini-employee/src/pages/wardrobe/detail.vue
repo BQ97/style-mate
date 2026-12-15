@@ -4,6 +4,7 @@ import { clearRecognitionImagesExcept, deleteWardrobeItem, getWardrobeItem, isSa
 import { fetchPrivateImage } from '@/api/images'
 import { requireBusinessAccess } from '@/router/access'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
+import { garmentGenderLabels, topRoleLabels } from './garment-labels'
 
 definePage({ style: { navigationBarTitleText: '衣物详情' } })
 
@@ -237,6 +238,12 @@ function confirmDelete() {
         </view>
         <view v-if="item.pattern" class="info-row">
           <text>图案</text><text>{{ item.pattern }}</text>
+        </view>
+        <view class="info-row">
+          <text>适用性别</text><text>{{ item.gender ? garmentGenderLabels[item.gender] : '未设置' }}</text>
+        </view>
+        <view class="info-row">
+          <text>上身角色</text><text>{{ item.top_role ? topRoleLabels[item.top_role] : '未设置' }}</text>
         </view>
         <view v-if="item.seasons.length" class="info-row">
           <text>季节</text><text>{{ item.seasons.join('、') }}</text>

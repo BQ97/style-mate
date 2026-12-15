@@ -48,7 +48,7 @@ it('保留资料编辑，并提供已保存方案、本人试穿及公开图片�
   expect(wrapper.text()).toContain('持有图片直链的人无需登录即可访问')
   await wrapper.findAll('button').find(button => button.text() === '保存资料')!.trigger('click')
   await flushPromises()
-  expect(mocks.update).toHaveBeenCalledWith({ name: '姓名', nickname: '昵称' })
+  expect(mocks.update).toHaveBeenCalledWith({ name: '姓名', nickname: '昵称', gender: null })
   await wrapper.findAll('div').find(element => element.text().includes('我的搭配与收藏'))!.trigger('click')
   expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-list' })
   await wrapper.findAll('div').find(element => element.text().includes('本人试穿与历史'))!.trigger('click')

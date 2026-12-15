@@ -124,6 +124,32 @@ test('an employee can read and update a garment in their current store without c
     ]);
 });
 
+test('an employee can store and update garment gender and top role', function () {
+    Storage::fake('public');
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $imageRef = storeTestImage(UploadedFile::fake()->image('jacket.png'));
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/wardrobe/items', [
+            'category' => 'outerwear', 'source' => 'manual', 'image_ref' => $imageRef,
+            'gender' => 'male', 'top_role' => 'outer',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.gender', 'male')
+        ->assertJsonPath('data.garment.top_role', 'outer');
+
+    $this->actingAs($employee, 'sanctum')
+        ->patchJson('/api/employee/wardrobe/items/'.$created->json('data.garment.id'), [
+            'gender' => 'unisex', 'top_role' => 'both',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.garment.gender', 'unisex')
+        ->assertJsonPath('data.garment.top_role', 'both');
+});
+
 test('an employee cannot clear a garment image with a null update', function () {
     Storage::fake('public');
     $employee = Employee::factory()->create();

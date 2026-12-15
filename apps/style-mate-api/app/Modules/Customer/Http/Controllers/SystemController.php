@@ -57,12 +57,12 @@ class SystemController extends Controller
      * 查询当前消费者个人信息。
      *
      * @param  BasicRequest  $request  当前已认证请求。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{customer: array{id: int, name: string|null, nickname: string|null, mobile: string|null}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{customer: array{id: int, name: string|null, nickname: string|null, gender: string|null, mobile: string|null}}}
      */
     #[Get('system/profile', name: 'customer.system.profile')]
     public function showProfile(BasicRequest $request): array
     {
-        return [200, ['customer' => $request->user()->only(['id', 'name', 'nickname', 'mobile'])]];
+        return [200, ['customer' => $request->user()->only(['id', 'name', 'nickname', 'gender', 'mobile'])]];
     }
 
     /**
@@ -78,7 +78,7 @@ class SystemController extends Controller
      * 设置当前消费者个人信息。
      *
      * @param  UpdateProfileRequest  $request  需要更新的姓名、昵称等允许修改的个人资料。
-     * @return array{0: int, 1: string}|array{0: int, 1: array{customer: array{id: int, name: string|null, nickname: string|null}}}
+     * @return array{0: int, 1: string}|array{0: int, 1: array{customer: array{id: int, name: string|null, nickname: string|null, gender: string|null}}}
      */
     #[Patch('system/profile', name: 'customer.system.update-profile')]
     public function updateProfile(UpdateProfileRequest $request): array
@@ -87,7 +87,7 @@ class SystemController extends Controller
         $customer->fill($request->validated());
         $customer->save();
 
-        return [200, ['customer' => $customer->only(['id', 'name', 'nickname'])]];
+        return [200, ['customer' => $customer->only(['id', 'name', 'nickname', 'gender'])]];
     }
 
     /**

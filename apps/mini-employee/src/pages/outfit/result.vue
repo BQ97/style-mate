@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Garment, OutfitGenerationInput, OutfitPlanResult } from '@/api/outfit'
 import { createOutfitDraft, getOutfitGeneration, getStoreGarment, parseOutfitPlanResult, saveOutfit as saveOutfitAPI } from '@/api/outfit'
+import GarmentImage from '@/components/GarmentImage.vue'
 import { requireBusinessAccess } from '@/router/access'
 import {
   clearLegacyOutfitStorage,
@@ -9,6 +10,7 @@ import {
   getOutfitStorageKey,
   isSameOutfitSession,
 } from './session'
+import { resolveOutfitRoleLabels } from './outfit-roles'
 
 definePage({ style: { navigationBarTitleText: '搭配方案结果' } })
 
@@ -24,6 +26,11 @@ const taskStatus = ref('pending')
 const plan = ref<OutfitPlanResult | null>(null)
 const verifiedItems = ref<VerifiedPlanItem[]>([])
 const errorMessage = ref('')
+const planGenderLabels = { male: '男装', female: '女装' } as const
+const actualRoleLabels = computed(() => resolveOutfitRoleLabels(verifiedItems.value.map(item => ({
+  category: item.garment.category,
+  top_role: item.garment.top_role,
+}))))
 const isSaving = ref(false)
 const savedDraftId = ref<number | null>(null)
 let pollingActive = false
@@ -44,7 +51,7 @@ function generationInput(session: ReturnType<typeof getOutfitSessionSnapshot>): 
   if (!value || typeof value !== 'object')
     return null
   const input = value as Partial<OutfitGenerationInput>
-  if (!input.source || !input.occasion)
+  if (!input.source || !input.occasion || (input.plan_gender !== 'male' && input.plan_gender !== 'female'))
     return null
   return input as OutfitGenerationInput
 }
@@ -188,6 +195,7 @@ async function saveOutfit() {
       const draft = await createOutfitDraft({
         title: `AI 搭配 · ${input?.occasion || '门店方案'}`,
         description: plan.value.description,
+        plan_gender: plan.value.plan_gender,
         conditions: input ? { ...input } : {},
         items: verifiedItems.value.map(item => ({
           garment_id: item.garment_id,
@@ -232,10 +240,15 @@ async function saveOutfit() {
     </view>
     <view v-if="plan" class="card">
       <text class="card-title">搭配说明</text>
+      <text class="card-note">本次方案类型：{{ planGenderLabels[plan.plan_gender] }}</text>
       <text class="card-note">{{ plan.description }}</text>
-      <view v-for="item in verifiedItems" :key="item.garment_id" class="item-row">
+      <view v-for="(item, index) in verifiedItems" :key="item.garment_id" class="item-row">
+        <view class="item-image">
+          <GarmentImage :path="item.garment.image_ref" />
+        </view>
         <view class="item-copy">
           <text class="item-title">{{ item.position + 1 }}. {{ item.garment.subcategory || item.garment.category || `门店衣物 #${item.garment_id}` }}</text>
+          <text v-if="actualRoleLabels[index]" class="item-note">本次穿着角色：{{ actualRoleLabels[index] }}</text>
           <text class="item-note">{{ [item.garment.color, item.reason].filter(Boolean).join(' · ') }}</text>
         </view>
       </view>
@@ -302,11 +315,21 @@ async function saveOutfit() {
   margin-top: 20rpx;
 }
 .item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 18rpx;
   padding: 20rpx 0;
   border-top: 1rpx solid #f0f1ec;
 }
+.item-image {
+  flex-shrink: 0;
+  width: 100rpx;
+  height: 100rpx;
+}
 .item-copy {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
 }
 .item-title {

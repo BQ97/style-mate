@@ -234,3 +234,71 @@ test('a confirmed recognition task cannot be reused after its garment is deleted
         ->assertOk()->assertJsonPath('ret', 422);
     expect(Garment::withTrashed()->where('recognition_task_id', $task->id)->count())->toBe(1);
 });
+
+test('a customer can store and update a garment gender and top role', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category' => 'tops', 'source' => 'manual', 'image_ref' => $imageRef,
+            'gender' => 'female', 'top_role' => 'inner',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.gender', 'female')
+        ->assertJsonPath('data.garment.top_role', 'inner');
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson('/api/customer/wardrobe/items/'.$created->json('data.garment.id'), [
+            'gender' => 'unisex', 'top_role' => 'both',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.garment.gender', 'unisex')
+        ->assertJsonPath('data.garment.top_role', 'both');
+});
+
+test('a customer garment rejects invalid gender and role values without guessing them', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category' => 'tops', 'source' => 'manual', 'image_ref' => $imageRef, 'gender' => 'other',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category' => 'bottoms', 'source' => 'manual', 'image_ref' => $imageRef, 'top_role' => 'base',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('garments', 0);
+});
+
+test('a confirmed recognition task keeps the chosen garment gender and top role', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+    $task = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'created_by_employee_id' => null,
+        'task_type' => 'recognition', 'status' => 'succeeded',
+        'input' => ['image_ref' => $imageRef],
+        'result' => ['attributes' => ['category' => 'tops', 'gender' => 'female', 'top_role' => 'inner']],
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category' => 'tops', 'source' => 'recognition', 'recognition_task_id' => $task->id,
+            'image_ref' => $imageRef, 'gender' => 'female', 'top_role' => 'inner',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.gender', 'female')
+        ->assertJsonPath('data.garment.top_role', 'inner');
+});

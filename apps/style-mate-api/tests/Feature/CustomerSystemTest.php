@@ -53,3 +53,20 @@ test('a customer can read and edit only their own profile fields', function () {
     expect($customer->fresh()->mobile)->toBe('13800000000')
         ->and($customer->fresh()->status)->toBe('active');
 });
+
+test('a customer profile stores garment gender preference without treating it as a permission', function () {
+    $customer = Customer::factory()->create(['gender' => null]);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/system/profile')
+        ->assertOk()->assertJsonPath('data.customer.gender', null);
+
+    $this->actingAs($customer, 'sanctum')->patchJson('/api/customer/system/profile', ['gender' => 'female'])
+        ->assertOk()->assertJsonPath('data.customer.gender', 'female');
+
+    expect($customer->fresh()->gender)->toBe('female');
+
+    $this->actingAs($customer, 'sanctum')->patchJson('/api/customer/system/profile', ['gender' => 'unisex'])
+        ->assertOk()->assertJsonPath('ret', 422);
+
+    expect($customer->fresh()->gender)->toBe('female');
+});

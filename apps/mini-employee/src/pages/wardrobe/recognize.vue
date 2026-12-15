@@ -12,6 +12,7 @@ import {
   matchesRecognitionRecoveryScope,
   rememberRecognitionImage,
 } from '@/api/wardrobe'
+import { garmentGenderLabels, topRoleLabels } from './garment-labels'
 import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
 import { requireBusinessAccess } from '@/router/access'
@@ -42,6 +43,8 @@ const confidenceLabels: Record<string, string> = {
   color: '主色',
   secondary_color: '辅色',
   pattern: '图案',
+  gender: '适用性别',
+  top_role: '上身角色',
   seasons: '季节',
   occasions: '场合',
 }
@@ -56,6 +59,8 @@ const reviewFields = reactive({
   color: '',
   secondaryColor: '',
   pattern: '',
+  gender: '' as '' | keyof typeof garmentGenderLabels,
+  topRole: '' as '' | keyof typeof topRoleLabels,
   seasons: '',
   occasions: '',
   brand: '',
@@ -166,6 +171,8 @@ function applyTask(task: RecognitionTask) {
     reviewFields.color = attributes.color || ''
     reviewFields.secondaryColor = attributes.secondary_color || ''
     reviewFields.pattern = attributes.pattern || ''
+    reviewFields.gender = attributes.gender || ''
+    reviewFields.topRole = attributes.top_role || ''
     reviewFields.seasons = attributes.seasons.join(', ')
     reviewFields.occasions = attributes.occasions.join(', ')
     reviewFields.brand = attributes.brand || ''
@@ -401,6 +408,10 @@ async function confirmCandidate() {
     uni.showToast({ title: '请填写衣物类别', icon: 'none' })
     return
   }
+  if (reviewFields.topRole && reviewFields.category.trim() !== 'tops' && reviewFields.category.trim() !== 'outerwear') {
+    uni.showToast({ title: '上身穿着角色仅适用于上衣和外套', icon: 'none' })
+    return
+  }
 
   submitting.value = true
   try {
@@ -410,6 +421,8 @@ async function confirmCandidate() {
       color: reviewFields.color.trim() || null,
       secondary_color: reviewFields.secondaryColor.trim() || null,
       pattern: reviewFields.pattern.trim() || null,
+      gender: reviewFields.gender || null,
+      top_role: reviewFields.topRole || null,
       seasons: splitValues(reviewFields.seasons),
       occasions: splitValues(reviewFields.occasions),
       brand: reviewFields.brand.trim() || null,
@@ -562,6 +575,16 @@ onUnload(() => {
         <wd-input v-model="reviewFields.color" label="主色" placeholder="可选" />
         <wd-input v-model="reviewFields.secondaryColor" label="辅色" placeholder="可选" />
         <wd-input v-model="reviewFields.pattern" label="图案" placeholder="可选" />
+        <view class="choice-row">
+          <text class="choice-label">适用性别</text>
+          <text :class="{ selected: reviewFields.gender === '' }" @click="reviewFields.gender = ''">未设置</text>
+          <text v-for="(label, value) in garmentGenderLabels" :key="value" :class="{ selected: reviewFields.gender === value }" @click="reviewFields.gender = value">{{ label }}</text>
+        </view>
+        <view v-if="['tops', 'outerwear'].includes(reviewFields.category.trim())" class="choice-row">
+          <text class="choice-label">上身角色</text>
+          <text :class="{ selected: reviewFields.topRole === '' }" @click="reviewFields.topRole = ''">未设置</text>
+          <text v-for="(label, value) in topRoleLabels" :key="value" :class="{ selected: reviewFields.topRole === value }" @click="reviewFields.topRole = value">{{ label }}</text>
+        </view>
         <wd-input v-model="reviewFields.seasons" label="建议季节" placeholder="多个用逗号分隔" />
         <wd-input v-model="reviewFields.occasions" label="建议场合" placeholder="多个用逗号分隔" />
         <wd-input v-model="reviewFields.brand" label="品牌" placeholder="未知时保持空白" />
@@ -731,5 +754,31 @@ onUnload(() => {
   display: flex;
   flex-direction: column;
   gap: 14rpx;
+}
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  padding: 18rpx 0;
+  border-top: 1rpx solid #f0f1ec;
+}
+.choice-row text {
+  padding: 10rpx 16rpx;
+  border-radius: 28rpx;
+  background: #f2f3ee;
+  color: #7e887e;
+  font-size: 23rpx;
+}
+.choice-row .selected {
+  background: #e2ebe1;
+  color: #46624d;
+  font-weight: 600;
+}
+.choice-row .choice-label {
+  padding-left: 0;
+  background: transparent;
+  color: #252b25;
+  font-weight: 600;
 }
 </style>

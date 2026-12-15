@@ -11,6 +11,7 @@ const customer = {
   name: 'Taylor',
   nickname: 'T',
   mobile: '13800000000',
+  gender: null,
 }
 
 function deferred<T>() {

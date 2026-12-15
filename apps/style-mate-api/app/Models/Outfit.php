@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string $status 搭配方案状态
  * @property string|null $title 搭配方案标题
  * @property array<array-key, mixed> $conditions 生成搭配时使用的条件
+ * @property string|null $plan_gender 方案类型：male 或 female
  * @property string|null $description 搭配说明
  * @property int|null $claim_id 关联的消费者领取记录 ID；未领取时为空
  * @property Carbon|null $deleted_at 软删除时间
@@ -77,6 +78,7 @@ use Illuminate\Support\Carbon;
     'favorited_at',
     'title',
     'conditions',
+    'plan_gender',
     'description',
     'mannequin_image_ref',
     'claim_id',

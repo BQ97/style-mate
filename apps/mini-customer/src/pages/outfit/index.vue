@@ -4,6 +4,7 @@ import { getOutfit, listOutfits, saveOutfit } from '@/api/outfit'
 import { useTokenStore } from '@/store/token'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import { outfitError } from './errors'
+import { planGenderLabels } from './draft'
 
 definePage({ style: { navigationBarTitleText: '我的搭配', navigationBarBackgroundColor: '#f1f1f1' } })
 const token = useTokenStore()
@@ -134,6 +135,7 @@ onReachBottom(load)
     </view>
     <view v-if="detail" class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block font-semibold">{{ detail.outfit.title || '搭配方案' }}</text>
+      <text v-if="detail.outfit.plan_gender" class="mt-2 block text-[23rpx] text-[#68756a]">方案类型：{{ planGenderLabels[detail.outfit.plan_gender] }}</text>
       <text class="mt-2 block">{{ detail.outfit.description || '暂无说明' }}</text>
       <view v-for="item in detail.items" :key="item.position" class="flex gap-3 border-b border-[#f0f1ec] py-3">
         <view class="h-[80rpx] w-[80rpx]">
@@ -157,7 +159,7 @@ onReachBottom(load)
     </view>
     <template v-else>
       <view v-for="outfit in outfits" :key="outfit.id" class="mt-3 rounded-[18rpx] bg-white p-4" @click="open(outfit.id)">
-        <text class="block font-semibold">{{ outfit.title || '搭配方案' }}</text><text class="mt-2 block text-[23rpx]">{{ outfit.description || '暂无说明' }}</text>
+        <text class="block font-semibold">{{ outfit.title || '搭配方案' }}</text><text v-if="outfit.plan_gender" class="mt-2 block text-[23rpx] text-[#68756a]">方案类型：{{ planGenderLabels[outfit.plan_gender] }}</text><text class="mt-2 block text-[23rpx]">{{ outfit.description || '暂无说明' }}</text>
       </view>
       <text v-if="!loading && !error && !outfits.length" class="mt-4 block">暂无{{ filter === 'saved' ? '已保存方案' : '草稿' }}</text>
       <wd-button v-if="page < lastPage" class="mt-3" size="small" :disabled="loading" @click="load">

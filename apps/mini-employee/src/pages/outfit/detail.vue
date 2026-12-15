@@ -1,18 +1,27 @@
 <script setup lang="ts">
 import type { OutfitDetail, ServiceDetail } from '@/api/outfit'
 import { createServiceClaimLink, getOutfit, getServiceDetail, revokeServiceClaimLink, saveOutfit } from '@/api/outfit'
+import GarmentImage from '@/components/GarmentImage.vue'
 import { requireBusinessAccess } from '@/router/access'
+import { garmentGenderLabels, topRoleLabels } from '../wardrobe/garment-labels'
 import {
   clearLegacyOutfitStorage,
   getOutfitIdentityKey,
   getOutfitSessionSnapshot,
   isSameOutfitSession,
 } from './session'
+import { resolveOutfitRoleLabels } from './outfit-roles'
 
 definePage({ style: { navigationBarTitleText: '已保存方案详情' } })
 
 const outfitId = ref<number | null>(null)
 const detail = ref<OutfitDetail | null>(null)
+const actualRoleLabels = computed(() => detail.value
+  ? resolveOutfitRoleLabels(detail.value.items.map(item => ({
+      category: item.item_snapshot.category,
+      top_role: item.item_snapshot.top_role,
+    })))
+  : [])
 const service = ref<ServiceDetail | null>(null)
 const claimUrl = ref('')
 const serviceError = ref('')
@@ -239,10 +248,18 @@ function revokeLink(linkId: number) {
     <template v-else-if="detail">
       <view class="card">
         <text class="card-title">{{ detail.outfit.status === 'saved' ? '已保存方案' : '方案草稿' }}</text>
+        <text v-if="detail.outfit.plan_gender" class="card-note">方案类型：{{ detail.outfit.plan_gender === 'male' ? '男装' : '女装' }}</text>
         <text class="card-note">{{ detail.outfit.description || '暂无整体说明' }}</text>
-        <view v-for="item in detail.items" :key="`${item.garment_id}-${item.position}`" class="item-row">
-          <text class="item-title">{{ item.position + 1 }}. {{ item.item_snapshot.subcategory || item.item_snapshot.category || `衣物 #${item.garment_id}` }}</text>
-          <text class="item-note">{{ [item.item_snapshot.color, item.item_snapshot.pattern].filter(Boolean).join(' · ') || '快照中没有额外属性' }}</text>
+        <view v-for="(item, index) in detail.items" :key="`${item.garment_id}-${item.position}`" class="item-row">
+          <view class="item-image">
+            <GarmentImage :path="item.item_snapshot.image_ref" />
+          </view>
+          <view class="item-copy">
+            <text class="item-title">{{ item.position + 1 }}. {{ item.item_snapshot.subcategory || item.item_snapshot.category || `衣物 #${item.garment_id}` }}</text>
+            <text v-if="actualRoleLabels[index]" class="item-note">本次穿着角色：{{ actualRoleLabels[index] }}</text>
+            <text class="item-note">{{ [item.item_snapshot.color, item.item_snapshot.pattern].filter(Boolean).join(' · ') || '快照中没有额外属性' }}</text>
+            <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="item-note">{{ [item.item_snapshot.gender ? garmentGenderLabels[item.item_snapshot.gender] : '', item.item_snapshot.top_role ? topRoleLabels[item.item_snapshot.top_role] : ''].filter(Boolean).join(' · ') }}</text>
+          </view>
         </view>
       </view>
       <view class="card">
@@ -335,7 +352,19 @@ function revokeLink(linkId: number) {
   border-top: 1rpx solid #f0f1ec;
 }
 .item-row {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 18rpx;
+}
+.item-image {
+  flex-shrink: 0;
+  width: 120rpx;
+  height: 120rpx;
+}
+.item-copy {
+  flex: 1;
+  min-width: 0;
 }
 .item-title,
 .link-state {

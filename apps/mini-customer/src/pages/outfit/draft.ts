@@ -1,17 +1,22 @@
 import { effectScope, reactive, watch } from 'vue'
 import { getProducts } from '@/api/styling'
+import type { GarmentGender } from '@/api/wardrobe'
 import { getWardrobeGarment } from '@/api/wardrobe'
 
 export type OutfitSource = 'personal_wardrobe' | 'store_products' | 'mixed'
+export type PlanGender = 'male' | 'female'
+export const planGenderLabels: Record<PlanGender, string> = { male: '男装', female: '女装' }
 export interface SelectedPiece {
   id: number
   kind: 'personal' | 'product'
   category: string
   color: string | null
   image_ref: string | null
+  gender: GarmentGender | null
 }
 export interface OutfitDraft {
   occasion: string
+  planGender: PlanGender | ''
   style: string
   seasons: string
   budget: string
@@ -21,7 +26,7 @@ export interface OutfitDraft {
 }
 
 function emptyDraft(): OutfitDraft {
-  return { occasion: '', style: '', seasons: '', budget: '', excludedColors: '', source: 'personal_wardrobe', selected: [] }
+  return { occasion: '', planGender: '', style: '', seasons: '', budget: '', excludedColors: '', source: 'personal_wardrobe', selected: [] }
 }
 
 const draft = reactive<OutfitDraft>(emptyDraft())
@@ -50,10 +55,27 @@ export function toggleSelection(piece: SelectedPiece) {
   const index = draft.selected.findIndex(item => item.id === piece.id)
   if (index >= 0)
     draft.selected.splice(index, 1)
+  else if (!isPieceCompatible(piece, draft.planGender))
+    throw new Error('该衣物不适用于当前方案类型')
   else if (draft.selected.length < 20)
     draft.selected.push(piece)
   else
     throw new Error('最多选择 20 件衣物')
+}
+
+export function isPieceCompatible(piece: Pick<SelectedPiece, 'gender'>, planGender: PlanGender | '') {
+  if (!planGender)
+    return true
+
+  return piece.gender === 'unisex' || piece.gender === planGender
+}
+
+export function setPlanGender(planGender: PlanGender) {
+  draft.planGender = planGender
+  const before = draft.selected.length
+  draft.selected = draft.selected.filter(item => isPieceCompatible(item, planGender))
+
+  return before - draft.selected.length
 }
 
 export function setSource(source: OutfitSource) {
@@ -69,7 +91,7 @@ export async function validateSelection(current: OutfitDraft, session: string, g
   for (const piece of personal) {
     try {
       const garment = await getWardrobeGarment(piece.id)
-      valid.set(piece.id, { id: garment.id, kind: 'personal', category: garment.category, color: garment.color, image_ref: garment.image_ref })
+      valid.set(piece.id, { id: garment.id, kind: 'personal', category: garment.category, color: garment.color, image_ref: garment.image_ref, gender: garment.gender })
     }
     catch (error) {
       const e = error as { statusCode?: number, code?: number }
@@ -85,12 +107,15 @@ export async function validateSelection(current: OutfitDraft, session: string, g
       lastPage = result.lastPage
       for (const product of result.data) {
         if (products.some(item => item.id === product.id))
-          valid.set(product.id, { id: product.id, kind: 'product', category: product.category, color: product.color, image_ref: product.image_ref })
+          valid.set(product.id, { id: product.id, kind: 'product', category: product.category, color: product.color, image_ref: product.image_ref, gender: product.gender })
       }
     } while (page <= lastPage && products.some(item => !valid.has(item.id)))
   }
   if (!session || session !== getSession() || current.selected.length !== selected.length || selected.some((item, index) => current.selected[index] !== item))
     throw new Error('登录状态或选品已变化，请重新检查')
-  current.selected = selected.flatMap(item => valid.has(item.id) ? [valid.get(item.id)!] : [])
+  current.selected = selected.flatMap((item) => {
+    const piece = valid.get(item.id)
+    return piece && isPieceCompatible(piece, current.planGender) ? [piece] : []
+  })
   return selected.length - current.selected.length
 }

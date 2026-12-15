@@ -23,7 +23,7 @@ vi.mock('./plan', async importOriginal => ({ ...await importOriginal<typeof impo
 vi.mock('./draft', async importOriginal => ({ ...await importOriginal<typeof import('./draft')>(), validateSelection: mocks.validate }))
 let show: () => void
 let hide: () => void
-const result = { description: '通勤', items: [{ garment_id: 1, position: 1, reason: '简洁' }] }
+const result = { description: '通勤', plan_gender: 'male', items: [{ garment_id: 1, position: 1, reason: '简洁' }] }
 const pending = { task_id: 3, status: 'pending', result: null, error_code: null, error_message: null }
 const succeeded = { ...pending, status: 'succeeded', result }
 const options = { global: { stubs: {
@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   Object.assign(mocks.local, { ownerId: 8, taskId: 0, outfitId: 0, createUncertain: false })
   Object.assign(mocks.token, { hasLogin: true, validToken: 'token' })
+  Object.assign(mocks.user, { userInfo: { id: 8, gender: 'male' } })
   mocks.local.bind.mockReturnValue(true)
   mocks.validate.mockResolvedValue(0)
   mocks.resolve.mockResolvedValue([{ id: 1, kind: 'personal', category: 'tops', color: null, image_ref: null }])
@@ -79,7 +80,7 @@ describe('outfit editor task workflow', () => {
     expect(mocks.createPlan).not.toHaveBeenCalled()
     release(0)
     await flushPromises()
-    expect(mocks.createPlan).toHaveBeenCalledWith({ source: 'personal_wardrobe', occasion: 'work' })
+    expect(mocks.createPlan).toHaveBeenCalledWith({ source: 'personal_wardrobe', occasion: 'work', plan_gender: 'male' })
     expect(wrapper.text()).toContain('简洁')
     await button(wrapper, '确认并保存方案').trigger('click')
     await flushPromises()

@@ -20,7 +20,7 @@ function install(storage: Map<string, string>) {
 }
 function login(state: ReturnType<typeof install>, id: number, token: string) {
   state.token.setAccessToken(token)
-  state.user.setUserInfo({ id, name: null, nickname: null, mobile: null })
+  state.user.setUserInfo({ id, name: null, nickname: null, mobile: null, gender: null })
 }
 
 describe('local outfit task recovery', () => {

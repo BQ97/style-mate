@@ -107,7 +107,7 @@ test('try-on generation analyzes the current image and lays out garment referenc
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains($layout))->toBeTrue()
         ->and($capturedPrompt->contains('衣物参考 1'))->toBeTrue()
-        ->and($capturedPrompt->contains('从腰部连续延伸至原始下摆'))->toBeTrue()
+        ->and($capturedPrompt->contains('从腰部连续延伸至参考图所示的下摆长度'))->toBeTrue()
         ->and($capturedPrompt->contains('穿搭主体图'))->toBeTrue();
 
     foreach ($garmentRefs as $index => $ref) {
@@ -237,7 +237,7 @@ test('generation input rejects an unsupported prompt template version', function
         ['garments/top.png'],
         [],
         'composite',
-        'visual-generation-v4',
+        'visual-generation-v5',
     ))->toThrow(InvalidArgumentException::class, 'The prompt template version is not supported.');
 });
 
@@ -315,13 +315,87 @@ test('try-on replacement prompt uses Chinese garment descriptions and does not r
         ->toContain('主色未提供，以对应参考图为准；辅色不能替代主色')
         ->toContain('衣物参考 2：已确认属性 [类别: 上衣；子类别: 连帽衫；主色: 白色；辅色（点缀色）: 蓝色]')
         ->toContain('衣物参考 3：已确认属性 [类别: 下装；子类别: 牛仔裤；主色: 黑色；图案: 纯色]')
-        ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是下装，穿在下身，替换原有下装。')
+        ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是裤子，穿在下身，替换原有下装；保持参考图的腰部、裤腿和裤脚结构。')
         ->toContain('全部 3 件衣物同时穿上，不得遗漏')
         ->toContain('右侧每个单元格中的衣物都要实际穿到主体身上')
         ->toContain('参考图敞开时不得拉合')
         ->toContain('内搭的袖口被外套遮住时，不要为了展示图案把内搭图案移到外套上')
         ->toContain('衣物本身的印花和文字标识必须保留')
         ->not->toContain('当前服装', 'track jacket', 'hoodie', 'brown', 'striped', 'standing', 'studio');
+});
+
+test('mannequin replacement prompt distinguishes a skirt and stockings from pants', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('man/dummy.png', $image);
+    Storage::disk('public')->put('garments/skirt.png', $image);
+    Storage::disk('public')->put('garments/stockings.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'mannequin',
+        'man/dummy.png',
+        '参考图中的假人。',
+        ['garments/skirt.png', 'garments/stockings.png'],
+        [
+            ['category' => 'bottoms', 'subcategory' => 'midi skirt', 'color' => 'navy'],
+            ['category' => 'accessories', 'subcategory' => 'stockings', 'color' => 'black'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('衣物参考 1：已确认属性 [类别: 下装；子类别: 中长半身裙；主色: 藏蓝色]')
+        ->toContain('衣物参考 2：已确认属性 [类别: 配饰；子类别: 丝袜；主色: 黑色]')
+        ->toContain('第 1 件是半身裙，穿在下身，替换原有下装；保持参考图的腰线、裙长和裙摆轮廓，不得画成裤子')
+        ->toContain('第 2 件是丝袜，穿在腿部，按参考图覆盖腿部至脚部，替换原有袜子或打底，不得遗漏，不得画成下装裤子或鞋子')
+        ->toContain('半身裙必须保持裙摆轮廓，不得画成裤子')
+        ->toContain('丝袜应按参考图穿在腿部，覆盖腿部至脚部，不得遗漏')
+        ->toContain('全部 2 件衣物同时穿上，不得遗漏');
+});
+
+test('mannequin concise prompt describes every garment and how it is worn', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('man/dummy.png', $image);
+    Storage::disk('public')->put('garments/top.png', $image);
+    Storage::disk('public')->put('garments/coat.png', $image);
+    Storage::disk('public')->put('garments/skirt.png', $image);
+    Storage::disk('public')->put('garments/stockings.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'mannequin',
+        'man/dummy.png',
+        '参考图中的假人。',
+        ['garments/top.png', 'garments/coat.png', 'garments/skirt.png', 'garments/stockings.png'],
+        [
+            ['category' => 'tops', 'subcategory' => 'off-shoulder blouse', 'color' => 'black', 'pattern' => 'striped'],
+            ['category' => 'outerwear', 'subcategory' => 'hooded windbreaker'],
+            ['category' => 'bottoms', 'subcategory' => 'midi skirt'],
+            ['category' => 'accessories', 'subcategory' => 'stockings', 'color' => 'black'],
+        ],
+        'composite',
+        VisualGenerationInput::MANNEQUIN_PROMPT_TEMPLATE_VERSION,
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('参考图左侧是白色无面假人，右侧4个格子按行从左到右、从上到下依次是：1 黑色条纹露肩上衣（内搭）；2 连帽防风外套（外套）；3 中长半身裙（下装）；4 黑色丝袜（腿部）。')
+        ->toContain('只生成一张图，画面里只有一个正面站立的假人，不要背面或侧面，不要左右拼图。')
+        ->toContain('主体同时穿上4件：第1件黑色条纹露肩上衣穿在里层，作为内搭；第2件连帽防风外套敞开穿在最外层，双臂穿进外套袖子，露出第1件的领口或胸前细节；第3件中长半身裙穿在下身，保持裙摆，不是裤子；第4件黑色丝袜穿在腿部和脚部。')
+        ->toContain('全部4件衣物都必须出现，不能遗漏，不能多出其他衣物')
+        ->toContain('保留假人无面、姿态、全身构图和浅色背景。')
+        ->not->toContain('衣物参考', '类别: 上衣', '主色:');
 });
 
 test('an existing v2 task retains its original prompt template', function () {

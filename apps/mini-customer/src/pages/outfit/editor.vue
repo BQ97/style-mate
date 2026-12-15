@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { OutfitSource, SelectedPiece } from './draft'
+import type { OutfitSource, PlanGender, SelectedPiece } from './draft'
 import type { PlanTask } from '@/api/outfit'
 import { createOutfit, createPlan, getDailyUsage, getPlan, saveOutfit } from '@/api/outfit'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
 import { useOutfitTaskStore } from '@/store/outfit-task'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
-import { clearOutfitDraft, outfitDraft, setSource, toggleSelection, validateSelection } from './draft'
+import { clearOutfitDraft, outfitDraft, planGenderLabels, setPlanGender, setSource, toggleSelection, validateSelection } from './draft'
 import { outfitError } from './errors'
 import { planInput, resolvePlanItems } from './plan'
 
@@ -118,6 +118,8 @@ onShow(async () => {
   try {
     if (!await identity() || !visible.value)
       return
+    if (!draft.planGender && user.userInfo?.gender)
+      setPlanGender(user.userInfo.gender)
     void refreshUsage(session())
     if (local.taskId)
       void poll()
@@ -138,6 +140,11 @@ function discard() {
       clearOutfitDraft()
   } })
 }
+function choosePlanGender(value: PlanGender) {
+  const removed = setPlanGender(value)
+  if (removed)
+    uni.showToast({ title: `已移除 ${removed} 件不适用当前方案的衣物`, icon: 'none' })
+}
 async function submit() {
   if (busy.value)
     return
@@ -154,7 +161,7 @@ async function submit() {
     if (current !== revision || session() !== start)
       return
     if (removed)
-      throw new Error(`已移除 ${removed} 件已删除或无权使用的衣物，请重新选择。`)
+      throw new Error(`已移除 ${removed} 件已删除、无权使用或与方案类型不匹配的衣物，请重新选择。`)
     const input = planInput(draft)
     if (JSON.stringify(input) !== before)
       throw new Error('条件或选品已变化，请重新提交。')
@@ -269,6 +276,13 @@ function retryCreate() {
         <text class="mt-2 block text-[23rpx] text-[#68756a]">搭配与试穿共享每日免费次数，失败不计。{{ usage ? `今日剩余 ${usage.remaining}/${usage.limit} 次，按北京时间自然日重置。` : '额度暂不可用，以提交结果为准。' }}</text>
         <text class="mt-2 block text-[23rpx] text-[#68756a]">草稿仅本次应用运行期间保留，不修改长期偏好。场合必填；季节和排除颜色填写代码，多个用逗号分隔。</text>
         <wd-input v-model="draft.occasion" label="场合" placeholder="必填，如 work" clearable />
+        <text class="mt-4 block text-[26rpx]">本次方案类型（默认账号性别，可随时改选）</text>
+        <view class="mt-3 flex flex-wrap gap-2">
+          <wd-button v-for="(label, value) in planGenderLabels" :key="value" size="small" :disabled="busy" :type="draft.planGender === value ? 'primary' : 'default'" :variant="draft.planGender === value ? 'base' : 'plain'" @click="choosePlanGender(value)">
+            {{ label }}方案
+          </wd-button>
+        </view>
+        <text v-if="!draft.planGender" class="mt-2 block text-[23rpx] text-[#b54747]">请选择男装或女装方案。</text>
         <wd-input v-model="draft.style" label="风格" placeholder="选填" clearable />
         <wd-input v-model="draft.seasons" label="季节" placeholder="选填" clearable />
         <wd-input v-model="draft.budget" label="预算上限" placeholder="选填" clearable />
@@ -302,6 +316,7 @@ function retryCreate() {
         <text class="mt-2 block text-[23rpx] text-[#68756a]">仅可在本机恢复保留的任务，不支持跨设备找回全部任务。</text>
         <text v-if="task?.status === 'failed'" class="mt-2 block">{{ task.error_message || '生成失败，请重试或修改条件。' }}</text>
         <template v-if="task?.result && pieces.length === task.result.items.length">
+          <text class="mt-3 block text-[23rpx] text-[#68756a]">本次方案类型：{{ planGenderLabels[task.result.plan_gender] }}</text>
           <text class="mt-3 block">{{ task.result.description }}</text>
           <view v-for="(item, index) in task.result.items" :key="item.garment_id" class="flex gap-3 border-b border-[#f0f1ec] py-3">
             <view class="h-[80rpx] w-[80rpx]">

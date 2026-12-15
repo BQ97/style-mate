@@ -3,10 +3,14 @@ import { httpDelete, httpGet, httpPost } from '@/http/http'
 export type OutfitStatus = 'draft' | 'saved'
 export type OutfitTaskStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
 export type OutfitSource = 'store_wardrobe' | 'store_products' | 'mixed'
+export type PlanGender = 'male' | 'female'
+export type GarmentGender = 'male' | 'female' | 'unisex'
+export type TopRole = 'base' | 'inner' | 'outer' | 'both'
 
 export interface OutfitGenerationInput {
   source: OutfitSource
   occasion: string
+  plan_gender: PlanGender
   style?: string
   budget_max?: number
   seasons?: string[]
@@ -23,6 +27,7 @@ export interface OutfitPlanItem {
 export interface OutfitPlanResult {
   items: OutfitPlanItem[]
   description: string
+  plan_gender: PlanGender
 }
 
 export interface OutfitTask {
@@ -47,6 +52,7 @@ export interface OutfitRecord {
   status: OutfitStatus
   title: string | null
   description: string | null
+  plan_gender: PlanGender | null
   conditions: Record<string, unknown> | null
   service_id: number | null
   mannequin_image_ref: string | null
@@ -62,6 +68,8 @@ export interface OutfitItemSnapshot {
   color: string | null
   secondary_color: string | null
   pattern: string | null
+  gender: GarmentGender | null
+  top_role: TopRole | null
   seasons: string[] | null
   occasions: string[] | null
   source: string
@@ -99,6 +107,8 @@ export interface Garment {
   subcategory: string | null
   color: string | null
   secondary_color: string | null
+  gender: GarmentGender | null
+  top_role: TopRole | null
   source: 'manual' | 'recognition' | 'store_product' | string
   sale_status: string | null
   price: number | string | null
@@ -116,13 +126,19 @@ export function areGarmentsEligibleForOutfit(
   garments: Garment[],
   source: OutfitSource,
   storeId: number,
+  planGender: PlanGender,
 ): boolean {
   return garments.length > 0 && garments.every(garment =>
     garment.store_id === storeId
+    && filterGarmentsForPlanGender([garment], planGender).length === 1
     && (garment.source !== 'store_product' || garment.sale_status === 'available')
     && (source !== 'store_products' || garment.source === 'store_product')
     && (source !== 'store_wardrobe' || garment.source !== 'store_product'),
   )
+}
+
+export function filterGarmentsForPlanGender(garments: Garment[], planGender: PlanGender): Garment[] {
+  return garments.filter(garment => garment.gender === 'unisex' || garment.gender === planGender)
 }
 
 export interface OutfitRenderTask {
@@ -184,8 +200,10 @@ export function parseOutfitPlanResult(value: unknown): OutfitPlanResult | null {
     return null
 
   const result = value as Partial<OutfitPlanResult>
-  if (typeof result.description !== 'string' || !Array.isArray(result.items) || result.items.length === 0 || result.items.length > 12)
+  if (typeof result.description !== 'string' || (result.plan_gender !== 'male' && result.plan_gender !== 'female')
+    || !Array.isArray(result.items) || result.items.length === 0 || result.items.length > 4) {
     return null
+  }
 
   const items: OutfitPlanItem[] = []
   const garmentIds = new Set<number>()
@@ -215,6 +233,7 @@ export function parseOutfitPlanResult(value: unknown): OutfitPlanResult | null {
 
   return {
     description: result.description,
+    plan_gender: result.plan_gender,
     items: items.sort((left, right) => left.position - right.position),
   }
 }
@@ -238,6 +257,7 @@ export function getOutfit(outfitId: number) {
 export function createOutfitDraft(input: {
   title: string
   description: string
+  plan_gender: PlanGender
   conditions: Record<string, unknown>
   items: Array<{ garment_id: number, position: number }>
 }) {

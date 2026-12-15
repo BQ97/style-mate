@@ -3,6 +3,7 @@ import type { Garment } from '@/api/wardrobe'
 import { deleteWardrobeGarment, getWardrobeGarment } from '@/api/wardrobe'
 import { useTokenStore } from '@/store/token'
 import GarmentImage from './components/GarmentImage.vue'
+import { garmentGenderLabels, topRoleLabels } from './garment-form'
 import { wardrobeError } from './wardrobe-state'
 
 definePage({ style: { navigationBarTitleText: '衣物详情', navigationBarBackgroundColor: '#f1f1f1' } })
@@ -123,6 +124,8 @@ function confirmDelete() {
         <wd-cell title="主色" :value="garment.color || '未填写'" border />
         <wd-cell title="辅色" :value="garment.secondary_color || '未填写'" border />
         <wd-cell title="图案" :value="garment.pattern || '未填写'" border />
+        <wd-cell title="适用性别" :value="garment.gender ? garmentGenderLabels[garment.gender] : '未设置'" border />
+        <wd-cell title="上身角色" :value="garment.top_role ? topRoleLabels[garment.top_role] : '未设置'" border />
         <wd-cell title="季节" :value="garment.seasons.join('、') || '未填写'" border />
         <wd-cell title="场合" :value="garment.occasions.join('、') || '未填写'" border />
         <wd-cell title="来源" :value="garment.source === 'manual' ? '手动录入' : '识别录入'" border />

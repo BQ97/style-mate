@@ -3,7 +3,7 @@ import { httpDelete, httpGet, httpPatch, httpPost } from '@/http/http'
 import { createWardrobeGarment, deleteWardrobeGarment, getWardrobeGarment, getWardrobePage, updateWardrobeGarment } from './wardrobe'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpPatch: vi.fn(), httpDelete: vi.fn() }))
-const garment = { id: 8, customer_id: 4, store_id: null, image_ref: null, category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: ['daily'], source: 'manual', notes: null }
+const garment = { id: 8, customer_id: 4, store_id: null, image_ref: null, category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, gender: null, top_role: null, seasons: ['spring'], occasions: ['daily'], source: 'manual', notes: null }
 const page = { data: [garment], current_page: 2, per_page: 20, last_page: 3, total: 45 }
 beforeEach(() => vi.resetAllMocks())
 
@@ -29,7 +29,7 @@ describe('wardrobe API', () => {
     expect(httpGet).toHaveBeenCalledTimes(2)
   })
   it('creates without an image, patches without changing source, and verifies deletion', async () => {
-    const attributes = { image_ref: null, category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, seasons: [], occasions: [], notes: null }
+    const attributes = { image_ref: null, category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, gender: null, top_role: null, seasons: [], occasions: [], notes: null }
     vi.mocked(httpPost).mockResolvedValue({ garment })
     vi.mocked(httpPatch).mockResolvedValue({ garment })
     vi.mocked(httpDelete).mockResolvedValue({ garment_id: 8, deleted: true })

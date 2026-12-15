@@ -22,6 +22,8 @@ class StoreGarmentRequest extends BasicRequest
             'color' => ['nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
             'secondary_color' => ['nullable', 'string', 'max:50', ...$taxonomy->validationRule('color')],
             'pattern' => ['nullable', 'string', 'max:100', ...$taxonomy->validationRule('pattern')],
+            'gender' => ['nullable', 'string', 'in:male,female,unisex'],
+            'top_role' => ['nullable', 'string', 'in:base,inner,outer,both'],
             'seasons' => ['sometimes', 'array'],
             'seasons.*' => ['string', 'max:50', ...$taxonomy->validationRule('season')],
             'occasions' => ['sometimes', 'array'],
@@ -47,6 +49,8 @@ class StoreGarmentRequest extends BasicRequest
             'category.max' => '衣物类别不能超过 50 个字符。',
             'source.required' => '请选择衣物来源。',
             'source.in' => '个人衣物来源只能是手动录入或识别确认。',
+            'gender.in' => '衣物适用性别不合法。',
+            'top_role.in' => '上身穿着角色不合法。',
             'price.numeric' => '价格必须是数字。',
             'price.min' => '价格不能小于 0。',
         ];

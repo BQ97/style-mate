@@ -167,7 +167,8 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $garment = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => $imageRef]);
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'garment_id' => $garment->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -178,7 +179,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
             'subject_image_ref' => 'man/dummy.png',
             'subject_description' => '参考图中的假人。 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原有服装全部替换为衣物参考，不得保留原服装。',
             'image_mode' => 'composite',
-            'template_version' => 'visual-generation-v3',
+            'template_version' => 'visual-generation-v4',
         ]);
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -205,7 +206,13 @@ test('visual task retries preserve the saved image mode template and inference o
     ]);
     OutfitItem::factory()->create([
         'outfit_id' => $outfit->id,
-        'item_snapshot' => ['image_ref' => $imageRef, 'category' => 'tops', 'color' => 'navy'],
+        'position' => 0,
+        'item_snapshot' => outfitTopSnapshot($imageRef, ['category' => 'tops', 'color' => 'navy']),
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id,
+        'position' => 1,
+        'item_snapshot' => outfitBottomSnapshot($imageRef),
     ]);
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -258,7 +265,7 @@ test('visual task retries preserve the saved image mode template and inference o
 
     foreach ($requests as $request) {
         expect($request['provider_options'])->toBe($savedGenerationOptions['inference_parameters'])
-            ->and($request['attachment_count'])->toBe(2)
+            ->and($request['attachment_count'])->toBe(3)
             ->and($request['prompt'])->toContain('第一张附件是主体')
             ->and($request['prompt'])->toContain('衣物参考 1')
             ->and($request['prompt'])->toContain('类别: tops')
@@ -285,9 +292,10 @@ test('visual task retries preserve the saved image mode template and inference o
         ->and($calls->pluck('processed_attachment_status')->all())->toBe(['available', 'available']);
     foreach ($calls as $call) {
         $references = json_decode($call->processed_attachment_references, true);
-        expect($references)->toHaveCount(2)
+        expect($references)->toHaveCount(3)
             ->and($references[0])->toStartWith('ai-diagnostics/'.$task->id.'/')
-            ->and($references[1])->toStartWith('ai-diagnostics/'.$task->id.'/');
+            ->and($references[1])->toStartWith('ai-diagnostics/'.$task->id.'/')
+            ->and($references[2])->toStartWith('ai-diagnostics/'.$task->id.'/');
         Storage::disk('public')->assertExists($references);
         expect(Storage::disk('public')->get($references[0]))
             ->toBe(Storage::disk('public')->get('man/dummy.png'))
@@ -303,7 +311,8 @@ test('a mannequin task uses the default image provider and model', function () {
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
     Image::fake([base64_encode(UploadedFile::fake()->image('generated.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')
@@ -326,13 +335,64 @@ test('a draft outfit cannot queue a mannequin render', function () {
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'draft']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk()->assertJsonPath('ret', 422);
     Queue::assertNothingPushed();
 });
+
+test('a saved outfit with an invalid composition cannot queue a mannequin render', function () {
+    Storage::fake('public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+    $outfit = Outfit::factory()->create([
+        'customer_id' => $customer->id, 'created_by_customer_id' => $customer->id,
+        'status' => 'saved', 'plan_gender' => 'male',
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id, 'position' => 0,
+        'item_snapshot' => outfitTopSnapshot($imageRef, ['gender' => 'male']),
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('ai_tasks', 0);
+    Queue::assertNothingPushed();
+});
+
+test('a saved outfit with an unconfirmed bottom type cannot queue a mannequin render', function (string $subcategory) {
+    Storage::fake('public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('top.png'));
+    $outfit = Outfit::factory()->create([
+        'customer_id' => $customer->id, 'created_by_customer_id' => $customer->id,
+        'status' => 'saved', 'plan_gender' => 'female',
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id, 'position' => 0,
+        'item_snapshot' => outfitTopSnapshot($imageRef, ['gender' => 'female']),
+    ]);
+    OutfitItem::factory()->create([
+        'outfit_id' => $outfit->id, 'position' => 1,
+        'item_snapshot' => outfitBottomSnapshot($imageRef, ['gender' => 'female', 'subcategory' => $subcategory]),
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseCount('ai_tasks', 0);
+    Queue::assertNothingPushed();
+})->with(['short socks', '连衣裙']);
 
 test('a configured image provider must support image generation before a task is queued', function () {
     Storage::fake('public');
@@ -341,7 +401,8 @@ test('a configured image provider must support image generation before a task is
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -362,7 +423,8 @@ test('an employee queues one mannequin task for repeated requests and cannot ren
     StoreSubscription::factory()->create(['store_id' => $store->id]);
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
     $foreign = Outfit::factory()->create(['store_id' => $otherStore->id, 'customer_id' => null, 'status' => 'saved']);
 
     $first = $this->actingAs($employee, 'sanctum')
@@ -384,9 +446,10 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => [
-        'image_ref' => $imageRef, 'category' => 'tops', 'color' => 'white',
-    ]]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef, [
+        'category' => 'tops', 'color' => 'white',
+    ])]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
     $generatedImage = UploadedFile::fake()->image('generated.png')->getContent();
     $providerOptions = null;
     Image::fake(function (ImagePrompt $prompt) use (&$providerOptions, $generatedImage): string {
@@ -401,9 +464,12 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $task = AiTask::findOrFail($created->json('data.task_id'));
     $parameters = $task->input['inference_parameters'];
     expect($task->input['garment_attributes'])
-        ->toBe([['category' => 'tops', 'color' => 'white']])
+        ->toBe([
+            ['category' => 'tops', 'color' => 'white'],
+            ['category' => 'bottoms', 'subcategory' => 'pants'],
+        ])
         ->and($task->input['image_mode'])->toBe('composite')
-        ->and($task->input['template_version'])->toBe('visual-generation-v3')
+        ->and($task->input['template_version'])->toBe('visual-generation-v4')
         ->and($parameters)->toBe([
             'size' => '1024x1024',
             'num_inference_steps' => 4,
@@ -426,11 +492,13 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
-        'image_mode' => 'composite', 'template_version' => 'visual-generation-v3',
+        'image_mode' => 'composite', 'template_version' => 'visual-generation-v4',
     ]);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部')
-        && $prompt->contains('类别: 上衣')
-        && $prompt->contains('主色: 白色')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('只生成一张图，画面里只有一个正面站立的假人')
+        && $prompt->contains('1 白色上衣（上衣）')
+        && $prompt->contains('2 裤子（下装）')
+        && $prompt->contains('第1件白色上衣穿在上身')
+        && $prompt->contains('第2件裤子穿在下身，保持裤腿和裤脚')
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
 })->with(['public']);
@@ -441,11 +509,12 @@ test('a late mannequin result cannot overwrite an edited outfit', function () {
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
     $outfit = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id, 'status' => 'saved']);
-    $item = OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'item_snapshot' => ['image_ref' => $imageRef]]);
+    $item = OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
+    OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk();
-    $item->update(['item_snapshot' => ['image_ref' => $imageRef, 'color' => 'red']]);
+    $item->update(['item_snapshot' => outfitTopSnapshot($imageRef, ['color' => 'red'])]);
     Image::fake();
 
     app(ProcessVisualTask::class, ['taskId' => $created->json('data.task_id')])->handle(

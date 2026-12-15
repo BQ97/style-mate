@@ -50,7 +50,7 @@ class GarmentCatalog
         return $garment->only([
             'id', 'store_id', 'customer_id', 'image_ref', 'recognition_task_id',
             'category', 'subcategory', 'color', 'secondary_color', 'pattern',
-            'seasons', 'occasions', 'source', 'size', 'brand', 'price',
+            'gender', 'top_role', 'seasons', 'occasions', 'source', 'size', 'brand', 'price',
             'sale_status', 'notes', 'created_at', 'updated_at',
         ]);
     }
