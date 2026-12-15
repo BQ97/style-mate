@@ -121,7 +121,9 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
         ])
         ->and($task->input['default_subject_id_at_submission'] ?? null)->toBe($defaultSubjectAtSubmission)
         ->and($task->input['image_refs'])->toBe([$garmentRef, $pantsRef])
-        ->and($task->input['garment_attributes'][0]['category'])->toBe('tops');
+        ->and($task->input['garment_attributes'][0]['category'])->toBe('tops')
+        ->and($task->input['inference_parameters']['seed'])->toBeInt()->toBeGreaterThanOrEqual(0)->toBeLessThanOrEqual(4294967295)
+        ->and($task->input['inference_parameters']['user'])->toBe('sm_'.substr(hash('sha256', "style-mate:{$role}:{$actor->id}"), 0, 32));
     $call = DB::table('ai_model_calls')->where('ai_task_id', $tryOn)->first();
     expect(json_decode($call->image_references, true))->toBe([$personRef, $garmentRef, $pantsRef])
         ->and($call->processed_image_count)->toBe(1);
@@ -131,12 +133,13 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
         ->assertJsonPath('data.subject_id', $subject->id)
         ->assertJsonPath('data.binding_status', $role === 'customer' ? 'replacement_pending' : 'not_applicable');
     Storage::disk('public')->assertExists($task->result['image_ref']);
-    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('姿态：standing')
-        && $prompt->contains('构图：full body')
-        && $prompt->contains('背景：studio')
+    Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体描述：真人；姿态：以主体照片为准；构图：以主体照片为准；背景：以主体照片为准')
+        && ! $prompt->contains('standing')
+        && ! $prompt->contains('full body')
+        && ! $prompt->contains('studio')
         && ! $prompt->contains('当前服装')
         && ! $prompt->contains('blue shirt')
-        && $prompt->contains('原有服装全部替换为衣物参考')
+        && $prompt->contains('原有服装必须被完全替换')
         && $prompt->contains('第 1 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面')
         && $prompt->contains('第 2 件是下装，穿在下身，替换原有下装'));
     expect($registrationQueries)->toBe([]);
@@ -175,7 +178,7 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
             'subject_image_ref' => 'man/dummy.png',
             'subject_description' => '参考图中的假人。 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原有服装全部替换为衣物参考，不得保留原服装。',
             'image_mode' => 'composite',
-            'template_version' => 'visual-generation-v2',
+            'template_version' => 'visual-generation-v3',
         ]);
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -385,21 +388,30 @@ test('a configured mannequin task stores its result when the outfit has not chan
         'image_ref' => $imageRef, 'category' => 'tops', 'color' => 'white',
     ]]);
     $generatedImage = UploadedFile::fake()->image('generated.png')->getContent();
-    Image::fake([base64_encode($generatedImage)]);
+    $providerOptions = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$providerOptions, $generatedImage): string {
+        $providerOptions = $prompt->providerOptions;
+
+        return base64_encode($generatedImage);
+    });
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
         ->assertOk();
     $task = AiTask::findOrFail($created->json('data.task_id'));
+    $parameters = $task->input['inference_parameters'];
     expect($task->input['garment_attributes'])
         ->toBe([['category' => 'tops', 'color' => 'white']])
         ->and($task->input['image_mode'])->toBe('composite')
-        ->and($task->input['template_version'])->toBe('visual-generation-v2')
-        ->and($task->input['inference_parameters'])->toBe([
+        ->and($task->input['template_version'])->toBe('visual-generation-v3')
+        ->and($parameters)->toBe([
             'size' => '1024x1024',
             'num_inference_steps' => 4,
             'guidance_scale' => 1,
-        ]);
+            'seed' => $parameters['seed'],
+            'user' => 'sm_'.substr(hash('sha256', 'style-mate:customer:'.$customer->id), 0, 32),
+        ])
+        ->and($parameters['seed'])->toBeInt()->toBeGreaterThanOrEqual(0)->toBeLessThanOrEqual(4294967295);
 
     $resultRef = $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/outfit-renders/'.$created->json('data.task_id'))
@@ -407,17 +419,18 @@ test('a configured mannequin task stores its result when the outfit has not chan
         ->assertJsonPath('data.status', 'succeeded')
         ->json('data.result.image_ref');
 
+    expect($providerOptions)->toBe($task->input['inference_parameters']);
     Storage::disk($disk)->assertExists($resultRef);
     expect(Storage::disk($disk)->get($resultRef))->toBe($generatedImage);
     expect($outfit->fresh()->mannequin_image_ref)->toBe($resultRef);
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
-        'image_mode' => 'composite', 'template_version' => 'visual-generation-v2',
+        'image_mode' => 'composite', 'template_version' => 'visual-generation-v3',
     ]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部')
-        && $prompt->contains('类别: tops')
-        && $prompt->contains('主色: white')
+        && $prompt->contains('类别: 上衣')
+        && $prompt->contains('主色: 白色')
         && $prompt->attachments->count() === 1
         && $prompt->attachments->first() instanceof Base64Image);
 })->with(['public']);
@@ -609,8 +622,8 @@ test('a configured try-on task deletes its result but retains the shared uploade
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('衣物参考 1 位于右侧居中区域')
-        && $prompt->contains('子类别: hoodie')
-        && $prompt->contains('主色: white')
+        && $prompt->contains('子类别: 连帽衫')
+        && $prompt->contains('主色: 白色')
         && $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'
         && $prompt->attachments->count() === 1
@@ -669,11 +682,11 @@ test('a try-on from an outfit uses its saved garment images in outfit order', fu
         ->assertOk()->assertJsonPath('data.status', 'succeeded');
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('衣物参考 1 位于右上区域，衣物参考 2 位于右下区域')
         && $prompt->contains('衣物参考 1')
-        && $prompt->contains('子类别: flared jeans')
-        && $prompt->contains('主色: black')
+        && $prompt->contains('子类别: 喇叭牛仔裤')
+        && $prompt->contains('主色: 黑色')
         && $prompt->contains('衣物参考 2')
-        && $prompt->contains('类别: tops')
-        && $prompt->contains('主色: white'));
+        && $prompt->contains('类别: 上衣')
+        && $prompt->contains('主色: 白色'));
 });
 
 test('a try-on task fails when selected garment is removed before queue execution', function () {

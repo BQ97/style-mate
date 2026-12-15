@@ -79,7 +79,7 @@ class VisualTaskIssuer
             'subject_description' => $this->mannequinDescription(),
             'image_mode' => 'composite',
             'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
-            'inference_parameters' => VisualImageGenerator::INFERENCE_PARAMETERS,
+            'inference_parameters' => $this->inferenceParameters($actor),
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'fingerprint' => $fingerprint,
@@ -188,7 +188,7 @@ class VisualTaskIssuer
             'subject_analysis' => $subjectAnalysis,
             'image_mode' => 'composite',
             'template_version' => VisualImageGenerator::PROMPT_TEMPLATE_VERSION,
-            'inference_parameters' => VisualImageGenerator::INFERENCE_PARAMETERS,
+            'inference_parameters' => $this->inferenceParameters($actor),
             'image_refs' => $refs,
             'garment_attributes' => $attributes,
             'outfit_id' => $outfitId,
@@ -347,6 +347,25 @@ class VisualTaskIssuer
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function inferenceParameters(Employee|Customer $actor): array
+    {
+        return [
+            ...VisualImageGenerator::INFERENCE_PARAMETERS,
+            'seed' => random_int(0, VisualGenerationInput::MAX_SEED),
+            'user' => $this->endUserIdentifier($actor),
+        ];
+    }
+
+    private function endUserIdentifier(Employee|Customer $actor): string
+    {
+        $type = $actor instanceof Employee ? 'employee' : 'customer';
+
+        return 'sm_'.substr(hash('sha256', "style-mate:{$type}:{$actor->id}"), 0, 32);
+    }
+
+    /**
      * @param  array{pose: string|null, framing: string|null, background: string|null, current_clothing: array<int, string>}  $analysis
      */
     private function subjectDescription(array $analysis): string
@@ -453,12 +472,9 @@ class VisualTaskIssuer
             $query = $this->owned($actor, $storeId, $input['operation'])
                 ->where('taxonomy_version_id', $taxonomyVersionId)
                 ->whereIn('status', ['pending', 'processing']);
-            $existing = $query->latest('id')->limit(20)->get()->first(function (AiTask $task) use ($input): bool {
-                $existingInput = $task->input;
-                unset($existingInput['default_subject_id_at_submission'], $existingInput['binding_dismissed']);
-
-                return $existingInput === $input;
-            });
+            $existing = $query->latest('id')->limit(20)->get()->first(
+                fn (AiTask $task): bool => $this->deduplicationInput($task->input) === $this->deduplicationInput($input)
+            );
 
             if ($existing !== null) {
                 return [$existing, false, null];
@@ -527,5 +543,20 @@ class VisualTaskIssuer
         }
 
         return [200, ['task_id' => $task->id, 'status' => $task->status, 'is_simulated' => false]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function deduplicationInput(array $input): array
+    {
+        unset($input['default_subject_id_at_submission'], $input['binding_dismissed']);
+
+        if (is_array($input['inference_parameters'] ?? null)) {
+            unset($input['inference_parameters']['seed']);
+        }
+
+        return $input;
     }
 }

@@ -56,6 +56,7 @@ test('visual generation input accepts only public relative image refs and paired
 test('subject analysis agent is independent and prompt contract has a version', function () {
     expect((new SubjectAnalysisAgent)->instructions())
         ->toContain('只分析附件中的一张人物照片')
+        ->toContain('用中文描述可观察的姿态、构图、背景和当前服装')
         ->and(PromptContract::VERSION)->toBe('ai-core-v1');
 
     expect(PromptContract::outfitPlan(

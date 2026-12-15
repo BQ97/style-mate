@@ -8,10 +8,13 @@ class VisualGenerationInput
 {
     public const LEGACY_PROMPT_TEMPLATE_VERSION = 'visual-generation-v1';
 
-    public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v2';
+    public const PREVIOUS_PROMPT_TEMPLATE_VERSION = 'visual-generation-v2';
+
+    public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v3';
 
     public const SUPPORTED_PROMPT_TEMPLATE_VERSIONS = [
         self::LEGACY_PROMPT_TEMPLATE_VERSION,
+        self::PREVIOUS_PROMPT_TEMPLATE_VERSION,
         self::PROMPT_TEMPLATE_VERSION,
     ];
 
@@ -20,6 +23,16 @@ class VisualGenerationInput
         'num_inference_steps' => 4,
         'guidance_scale' => 1,
     ];
+
+    public const SUPPORTED_INFERENCE_PARAMETERS = [
+        'size',
+        'num_inference_steps',
+        'guidance_scale',
+        'seed',
+        'user',
+    ];
+
+    public const MAX_SEED = 4294967295;
 
     public readonly array $garmentRefs;
 
@@ -82,7 +95,7 @@ class VisualGenerationInput
 
         $this->garmentRefs = array_values($garmentRefs);
         $this->garmentAttributes = array_values($garmentAttributes);
-        $unknownParameters = array_diff(array_keys($inferenceParameters), array_keys(self::INFERENCE_PARAMETERS));
+        $unknownParameters = array_diff(array_keys($inferenceParameters), self::SUPPORTED_INFERENCE_PARAMETERS);
 
         if ($unknownParameters !== []) {
             throw new InvalidArgumentException('Inference parameters contain unsupported options.');
@@ -92,6 +105,8 @@ class VisualGenerationInput
             isset($inferenceParameters['size']) && (! is_string($inferenceParameters['size']) || trim($inferenceParameters['size']) === '')
             || isset($inferenceParameters['num_inference_steps']) && (! is_int($inferenceParameters['num_inference_steps']) || $inferenceParameters['num_inference_steps'] < 1)
             || isset($inferenceParameters['guidance_scale']) && (! is_int($inferenceParameters['guidance_scale']) && ! is_float($inferenceParameters['guidance_scale']))
+            || array_key_exists('seed', $inferenceParameters) && (! is_int($inferenceParameters['seed']) || $inferenceParameters['seed'] < 0 || $inferenceParameters['seed'] > self::MAX_SEED)
+            || array_key_exists('user', $inferenceParameters) && (! is_string($inferenceParameters['user']) || trim($inferenceParameters['user']) === '' || mb_strlen($inferenceParameters['user']) > 256 || str_contains($inferenceParameters['user'], "\0"))
         ) {
             throw new InvalidArgumentException('Inference parameters are invalid.');
         }

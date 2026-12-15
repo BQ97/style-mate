@@ -43,7 +43,8 @@ class VisualImageGenerator
     private static function promptForTemplate(VisualGenerationInput $input): string
     {
         return match ($input->templateVersion) {
-            self::PROMPT_TEMPLATE_VERSION => self::visualGenerationV2Prompt($input),
+            self::PROMPT_TEMPLATE_VERSION => self::visualGenerationV3Prompt($input),
+            VisualGenerationInput::PREVIOUS_PROMPT_TEMPLATE_VERSION => self::visualGenerationV2Prompt($input),
             VisualGenerationInput::LEGACY_PROMPT_TEMPLATE_VERSION => self::visualGenerationV1Prompt($input),
             default => throw new InvalidArgumentException('The prompt template version is not supported.'),
         };
@@ -63,6 +64,16 @@ class VisualImageGenerator
     {
         $prompt = self::replacementPrompt($input->scene, $input->subjectDescription);
         $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
+
+        return $input->mode === 'separate'
+            ? self::separateReplacementPrompt(count($input->garmentRefs), $prompt)
+            : self::compositeReplacementPrompt(count($input->garmentRefs), $prompt);
+    }
+
+    private static function visualGenerationV3Prompt(VisualGenerationInput $input): string
+    {
+        $prompt = self::replacementPrompt($input->scene, self::chineseSubjectDescription($input->subjectDescription));
+        $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes, true);
 
         return $input->mode === 'separate'
             ? self::separateReplacementPrompt(count($input->garmentRefs), $prompt)
@@ -198,7 +209,7 @@ class VisualImageGenerator
     /**
      * @param  list<array<string, mixed>>  $garmentAttributes
      */
-    private static function replacementGarmentPrompt(int $garmentCount, array $garmentAttributes): string
+    private static function replacementGarmentPrompt(int $garmentCount, array $garmentAttributes, bool $useChineseValues = false): string
     {
         $lines = [];
         $roles = [];
@@ -216,7 +227,9 @@ class VisualImageGenerator
                         'secondary_color' => '辅色（点缀色）',
                         'pattern' => '图案',
                     };
-                    $value = str_replace('_', ' ', $attributes[$field]);
+                    $value = $useChineseValues
+                        ? self::chineseAttributeValue($field, $attributes[$field])
+                        : str_replace('_', ' ', $attributes[$field]);
                     $confirmed[] = $fieldName.': '.self::promptDetail($value);
                 }
             }
@@ -242,6 +255,52 @@ class VisualImageGenerator
         }
 
         return implode("\n", $lines);
+    }
+
+    private static function chineseAttributeValue(string $field, string $value): string
+    {
+        $normalized = preg_replace('/\s+/u', ' ', str_replace(['_', '-'], ' ', strtolower(trim($value)))) ?? '';
+        $labels = match ($field) {
+            'category' => [
+                'tops' => '上衣', 'bottoms' => '下装', 'outerwear' => '外套',
+                'dresses' => '连衣裙', 'shoes' => '鞋', 'accessories' => '配饰', 'other' => '其他',
+            ],
+            'subcategory' => [
+                'hoodie' => '连帽衫', 'track jacket' => '运动外套', 'jeans' => '牛仔裤',
+                'flared jeans' => '喇叭牛仔裤', 'coat' => '外套',
+            ],
+            'color', 'secondary_color' => [
+                'black' => '黑色', 'white' => '白色', 'gray' => '灰色', 'grey' => '灰色',
+                'red' => '红色', 'orange' => '橙色', 'yellow' => '黄色', 'green' => '绿色',
+                'blue' => '蓝色', 'purple' => '紫色', 'pink' => '粉色', 'brown' => '棕色',
+                'beige' => '米色', 'navy' => '藏蓝色', 'other' => '其他',
+            ],
+            'pattern' => [
+                'solid' => '纯色', 'striped' => '条纹', 'plaid' => '格纹',
+                'polka dot' => '波点', 'floral' => '花卉', 'geometric' => '几何图案',
+                'animal' => '动物纹', 'logo' => '标识图案', 'other' => '其他',
+            ],
+            default => [],
+        };
+
+        return $labels[$normalized] ?? (preg_match('/[a-z]/i', $value) === 1 ? '以参考图为准' : $value);
+    }
+
+    private static function chineseSubjectDescription(string $description): string
+    {
+        return preg_replace_callback('/[^；。]+/u', function (array $matches): string {
+            $segment = $matches[0];
+
+            if (preg_match('/[a-z]/i', $segment) !== 1) {
+                return $segment;
+            }
+
+            if (preg_match('/^(\s*[\p{Han}]+[：:])/u', $segment, $label) === 1) {
+                return $label[1].'以主体照片为准';
+            }
+
+            return '以主体照片为准';
+        }, $description) ?? '以主体照片为准';
     }
 
     /**

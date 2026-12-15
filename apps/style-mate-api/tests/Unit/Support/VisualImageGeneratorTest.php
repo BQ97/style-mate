@@ -33,7 +33,7 @@ test('mannequin generation sends a single composite of the garment references', 
     $previewPaths = VisualImageGenerator::generateAndSaveMannequinPreview(new VisualGenerationInput(
         'mannequin',
         'man/dummy.png',
-        'A mannequin in the supplied reference image.',
+        '参考图中的假人。',
         ['garments/top.png', 'garments/pants.png'],
         [['category' => 'tops', 'color' => 'red'], ['category' => 'bottoms', 'color' => 'green']],
         'composite',
@@ -50,8 +50,8 @@ test('mannequin generation sends a single composite of the garment references', 
     expect($capturedPrompt->attachments)->toHaveCount(1)
         ->and($capturedPrompt->contains('且仅生成一张完整穿搭图'))->toBeTrue()
         ->and($capturedPrompt->contains('主体为假人时保持无面部'))->toBeTrue()
-        ->and($capturedPrompt->contains('主体描述：A mannequin in the supplied reference image.'))->toBeTrue()
-        ->and($capturedPrompt->contains('类别: tops'))->toBeTrue()
+        ->and($capturedPrompt->contains('主体描述：参考图中的假人。'))->toBeTrue()
+        ->and($capturedPrompt->contains('类别: 上衣'))->toBeTrue()
         ->and($capturedPrompt->contains('不得复现网格'))->toBeTrue();
 
     $composite = InterventionImage::decodeBinary($capturedPrompt->attachments->first()->content());
@@ -76,10 +76,10 @@ test('try-on generation analyzes the current image and lays out garment referenc
     Storage::disk('public')->put('garments/coat.png', (string) $coat->encodeUsingFormat(Format::PNG));
     Storage::disk('public')->put('garments/scarf.png', (string) $scarf->encodeUsingFormat(Format::PNG));
     $garmentColors = [
-        'garments/shirt.png' => 'green',
-        'garments/pants.png' => 'blue',
-        'garments/coat.png' => 'yellow',
-        'garments/scarf.png' => 'magenta',
+        'garments/shirt.png' => ['green', '绿色'],
+        'garments/pants.png' => ['blue', '蓝色'],
+        'garments/coat.png' => ['yellow', '黄色'],
+        'garments/scarf.png' => ['magenta', '以参考图为准'],
     ];
     $capturedPrompt = null;
     Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
@@ -93,7 +93,7 @@ test('try-on generation analyzes the current image and lays out garment referenc
         'person.png',
         'A person in the supplied reference image.',
         $garmentRefs,
-        array_map(fn (string $ref): array => ['color' => $garmentColors[$ref]], $garmentRefs),
+        array_map(fn (string $ref): array => ['color' => $garmentColors[$ref][0]], $garmentRefs),
         'composite',
     ));
 
@@ -112,7 +112,7 @@ test('try-on generation analyzes the current image and lays out garment referenc
 
     foreach ($garmentRefs as $index => $ref) {
         $number = $index + 1;
-        expect($capturedPrompt->prompt)->toContain("衣物参考 {$number}：已确认属性 [主色: {$garmentColors[$ref]}");
+        expect($capturedPrompt->prompt)->toContain("衣物参考 {$number}：已确认属性 [主色: {$garmentColors[$ref][1]}");
     }
 
     $attachment = $capturedPrompt->attachments->first();
@@ -237,11 +237,53 @@ test('generation input rejects an unsupported prompt template version', function
         ['garments/top.png'],
         [],
         'composite',
-        'visual-generation-v3',
+        'visual-generation-v4',
     ))->toThrow(InvalidArgumentException::class, 'The prompt template version is not supported.');
 });
 
-test('try-on replacement prompt states garment layering and does not rely on missing main color', function () {
+test('generation input accepts seed and user inference parameters', function () {
+    $input = new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人，正面站立。',
+        ['garments/top.png'],
+        [],
+        'composite',
+        VisualGenerationInput::PROMPT_TEMPLATE_VERSION,
+        ['seed' => 42, 'user' => 'sm_user'],
+    );
+
+    expect($input->inferenceParameters)->toBe([
+        'size' => '1024x1024',
+        'num_inference_steps' => 4,
+        'guidance_scale' => 1,
+        'seed' => 42,
+        'user' => 'sm_user',
+    ]);
+});
+
+test('generation input rejects invalid seed and user inference parameters', function (array $parameters, string $message) {
+    expect(fn () => new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人，正面站立。',
+        ['garments/top.png'],
+        [],
+        'composite',
+        VisualGenerationInput::PROMPT_TEMPLATE_VERSION,
+        $parameters,
+    ))->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    'negative seed' => [['seed' => -1], 'Inference parameters are invalid.'],
+    'non-integer seed' => [['seed' => '42'], 'Inference parameters are invalid.'],
+    'seed out of range' => [['seed' => 4294967296], 'Inference parameters are invalid.'],
+    'empty user' => [['user' => '  '], 'Inference parameters are invalid.'],
+    'user with null byte' => [['user' => "user\0"], 'Inference parameters are invalid.'],
+    'user over 256 characters' => [['user' => str_repeat('a', 257)], 'Inference parameters are invalid.'],
+    'unknown parameter' => [['prompt' => 'override'], 'Inference parameters contain unsupported options.'],
+]);
+
+test('try-on replacement prompt uses Chinese garment descriptions and does not rely on missing main color', function () {
     Storage::fake('public');
     $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
     Storage::disk('public')->put('person.png', $image);
@@ -269,16 +311,39 @@ test('try-on replacement prompt states garment layering and does not rely on mis
     ));
 
     expect($capturedPrompt->prompt)
-        ->toContain('衣物参考 1：已确认属性 [类别: outerwear；子类别: track jacket；辅色（点缀色）: brown；图案: striped]')
+        ->toContain('衣物参考 1：已确认属性 [类别: 外套；子类别: 运动外套；辅色（点缀色）: 棕色；图案: 条纹]')
         ->toContain('主色未提供，以对应参考图为准；辅色不能替代主色')
-        ->toContain('衣物参考 2：已确认属性 [类别: tops；子类别: hoodie；主色: white；辅色（点缀色）: blue]')
+        ->toContain('衣物参考 2：已确认属性 [类别: 上衣；子类别: 连帽衫；主色: 白色；辅色（点缀色）: 蓝色]')
+        ->toContain('衣物参考 3：已确认属性 [类别: 下装；子类别: 牛仔裤；主色: 黑色；图案: 纯色]')
         ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是下装，穿在下身，替换原有下装。')
         ->toContain('全部 3 件衣物同时穿上，不得遗漏')
         ->toContain('右侧每个单元格中的衣物都要实际穿到主体身上')
         ->toContain('参考图敞开时不得拉合')
         ->toContain('内搭的袖口被外套遮住时，不要为了展示图案把内搭图案移到外套上')
         ->toContain('衣物本身的印花和文字标识必须保留')
-        ->not->toContain('当前服装');
+        ->not->toContain('当前服装', 'track jacket', 'hoodie', 'brown', 'striped', 'standing', 'studio');
+});
+
+test('an existing v2 task retains its original prompt template', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/hoodie.png', $image);
+    Image::fake(fn (ImagePrompt $prompt): string => base64_encode('generated-image'));
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人，正面站立。',
+        ['garments/hoodie.png'],
+        [['category' => 'tops', 'subcategory' => 'hoodie', 'color' => 'white']],
+        'composite',
+        VisualGenerationInput::PREVIOUS_PROMPT_TEMPLATE_VERSION,
+    ));
+
+    Image::assertGenerated(fn (ImagePrompt $prompt): bool => $prompt->contains('类别: tops')
+        && $prompt->contains('子类别: hoodie')
+        && $prompt->contains('主色: white'));
 });
 
 test('generation changes the image prompt when subject and garment attributes change', function () {
@@ -296,7 +361,7 @@ test('generation changes the image prompt when subject and garment attributes ch
     VisualImageGenerator::generate(new VisualGenerationInput(
         'person',
         'person.png',
-        'standing by a window',
+        '站在窗边',
         ['garment.png'],
         [['color' => 'red', 'subcategory' => 'coat']],
         'composite',
@@ -304,15 +369,15 @@ test('generation changes the image prompt when subject and garment attributes ch
     VisualImageGenerator::generate(new VisualGenerationInput(
         'person',
         'person.png',
-        'sitting in a garden',
+        '坐在花园中',
         ['garment.png'],
         [['color' => 'blue', 'subcategory' => 'coat']],
         'composite',
     ));
 
     expect($prompts)->toHaveCount(2)
-        ->and($prompts[0])->toContain('standing by a window', '主色: red', '子类别: coat')
-        ->and($prompts[1])->toContain('sitting in a garden', '主色: blue', '子类别: coat')
+        ->and($prompts[0])->toContain('站在窗边', '主色: 红色', '子类别: 外套')
+        ->and($prompts[1])->toContain('坐在花园中', '主色: 蓝色', '子类别: 外套')
         ->and($prompts[0])->not->toBe($prompts[1]);
 });
 
@@ -343,10 +408,10 @@ test('generation keeps garment attributes attached to their reference order and 
 
     expect($capturedPrompt->prompt)
         ->toContain('衣物参考 1')
-        ->toContain('类别: outerwear')
-        ->toContain('主色: navy')
+        ->toContain('类别: 外套')
+        ->toContain('主色: 藏蓝色')
         ->toContain('衣物参考 2')
-        ->toContain('图案:');
+        ->toContain('图案: 以参考图为准');
 });
 
 test('generation rejects a missing public image reference', function () {
