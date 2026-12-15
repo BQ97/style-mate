@@ -170,6 +170,26 @@ describe('try-on page', () => {
     unload()
     wrapper.unmount()
   })
+  it('shows the photo appearance candidate after subject analysis', async () => {
+    mocks.uploadSubject.mockResolvedValue({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null })
+    const wrapper = mount(Page, options)
+    load({})
+    show()
+    await flushPromises()
+    vi.mocked(uni.chooseMedia).mockImplementation((options) => {
+      options.success?.({
+        tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 10, fileType: 'image', duration: 0, height: 1, width: 1, thumbTempFilePath: '' }],
+        type: 'image',
+        errMsg: 'chooseMedia:ok',
+      })
+    })
+    await button(wrapper, '选择本人照片').trigger('click')
+    await button(wrapper, '上传并分析').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('照片外观候选：女')
+    unload()
+    wrapper.unmount()
+  })
   it('restores a pending replacement prompt from task history without caching the new photo', async () => {
     const replacement = { ...task, subject_id: 44, binding_status: 'replacement_pending' }
     mocks.history.mockResolvedValue({ data: [replacement], lastPage: 1 })

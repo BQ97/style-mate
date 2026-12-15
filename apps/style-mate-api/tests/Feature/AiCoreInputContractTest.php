@@ -139,6 +139,7 @@ test('subject analysis agent can run independently from a public image path with
         'framing' => 'full body',
         'background' => 'plain wall',
         'current_clothing' => ['shirt', 'trousers'],
+        'appearance_gender' => 'unknown',
     ]]);
 
     $response = (new SubjectAnalysisAgent)->prompt(
@@ -151,6 +152,7 @@ test('subject analysis agent can run independently from a public image path with
         'framing' => 'full body',
         'background' => 'plain wall',
         'current_clothing' => ['shirt', 'trousers'],
+        'appearance_gender' => 'unknown',
     ]);
     SubjectAnalysisAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
         && $prompt->attachments->first()->path === 'standalone/person.png'

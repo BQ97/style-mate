@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'framing',
     'background',
     'current_clothing',
+    'appearance_gender',
     'subject_analysis_task_id',
 ])]
 class Subject extends Model

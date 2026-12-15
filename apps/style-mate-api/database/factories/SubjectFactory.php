@@ -28,6 +28,7 @@ class SubjectFactory extends Factory
             'framing' => null,
             'background' => null,
             'current_clothing' => null,
+            'appearance_gender' => null,
             'subject_analysis_task_id' => null,
         ];
     }

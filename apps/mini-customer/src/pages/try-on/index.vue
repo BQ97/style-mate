@@ -676,6 +676,7 @@ onHide(() => {
       <text v-if="personPhoto.error" class="block text-[#b54747]">{{ personPhoto.error }}</text>
       <text v-if="personPhoto.status === 'uploading'" class="block">主体分析中…</text>
       <text v-if="personPhoto.status === 'succeeded'" class="block">本人照片主体分析已完成，可创建试穿任务</text>
+      <text v-if="personPhoto.status === 'succeeded' && subject?.appearance_gender" class="block text-[24rpx]">照片外观候选：{{ subject.appearance_gender === 'male' ? '男' : subject.appearance_gender === 'female' ? '女' : '无法判断' }}</text>
       <view class="mt-2 flex flex-wrap gap-2">
         <button size="mini" :disabled="busy || personPhoto.status === 'uploading' || personPhoto.status === 'choosing'" @click="choosePersonPhoto">
           选择本人照片

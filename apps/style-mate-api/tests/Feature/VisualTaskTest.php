@@ -74,6 +74,7 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
         'framing' => 'full body',
         'background' => 'studio',
         'current_clothing' => ['blue shirt', 'black trousers'],
+        'appearance_gender' => 'female',
     ]);
     $registrationQueries = [];
     DB::listen(function ($query) use (&$registrationQueries): void {
@@ -118,6 +119,7 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
             'framing' => 'full body',
             'background' => 'studio',
             'current_clothing' => ['blue shirt', 'black trousers'],
+            'appearance_gender' => 'female',
         ])
         ->and($task->input['default_subject_id_at_submission'] ?? null)->toBe($defaultSubjectAtSubmission)
         ->and($task->input['image_refs'])->toBe([$garmentRef, $pantsRef])

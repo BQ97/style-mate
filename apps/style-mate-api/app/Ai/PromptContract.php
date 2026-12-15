@@ -17,7 +17,7 @@ class PromptContract
 
     public static function subjectAnalysis(string $extra = ''): string
     {
-        return '只分析附件中的一张真人照片，输出可观察姿态、取景、背景和当前穿着，不识别所选衣物、不生成穿搭建议。'.trim($extra);
+        return '只分析附件中的一张真人照片，输出可观察姿态、取景、背景、当前穿着及照片外观性别候选；无法可靠判断外观性别时使用 unknown。不识别所选衣物、不生成穿搭建议。'.trim($extra);
     }
 
     /**

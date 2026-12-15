@@ -21,7 +21,7 @@ class SubjectPhotoIssuer
     ) {}
 
     /**
-     * @return array{0: int, 1: string|array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, error_code: string|null, error_message: string|null}}
+     * @return array{0: int, 1: string|array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}}
      */
     public function upload(UploadedFile $file, Employee|Customer $actor, ?int $storeId, ?int $customerId = null): array
     {
@@ -95,7 +95,7 @@ class SubjectPhotoIssuer
     }
 
     /**
-     * @return array{0: int, 1: string|array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, error_code: string|null, error_message: string|null}}
+     * @return array{0: int, 1: string|array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}}
      */
     public function retry(Subject $subject): array
     {
@@ -200,7 +200,7 @@ class SubjectPhotoIssuer
     }
 
     /**
-     * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, error_code: string|null, error_message: string|null}|array{subject_id: int, status: string}
+     * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}|array{subject_id: int, status: string}
      */
     public function presentPublic(Subject $subject): array
     {
@@ -283,6 +283,7 @@ class SubjectPhotoIssuer
                 'framing' => $result['framing'],
                 'background' => $result['background'],
                 'current_clothing' => $result['current_clothing'],
+                'appearance_gender' => $result['appearance_gender'],
             ]);
 
             return $response;
@@ -290,7 +291,7 @@ class SubjectPhotoIssuer
     }
 
     /**
-     * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, error_code: string|null, error_message: string|null}
+     * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}
      */
     private function present(Subject $subject, AiTask $task): array
     {
@@ -299,6 +300,7 @@ class SubjectPhotoIssuer
             'subject_id' => $subject->id,
             'subject_analysis_task_id' => $task->id,
             'status' => $subject->status,
+            'appearance_gender' => $subject->status === 'succeeded' ? $subject->appearance_gender : null,
             'error_code' => $task->status === 'failed' ? $task->error_code : null,
             'error_message' => $task->status === 'failed' ? $task->error_message : null,
         ];
@@ -306,7 +308,7 @@ class SubjectPhotoIssuer
 
     /**
      * @param  array<string, mixed>  $data
-     * @return array{pose: string, framing: string, background: string, current_clothing: array<int, string>}|null
+     * @return array{pose: string, framing: string, background: string, current_clothing: array<int, string>, appearance_gender: string}|null
      */
     private function normalizeResult(array $data): ?array
     {
@@ -317,6 +319,10 @@ class SubjectPhotoIssuer
         }
 
         if (! array_key_exists('current_clothing', $data) || (! is_array($data['current_clothing']) && $data['current_clothing'] !== null)) {
+            return null;
+        }
+
+        if (! in_array($data['appearance_gender'] ?? null, ['male', 'female', 'unknown'], true)) {
             return null;
         }
 
@@ -339,6 +345,7 @@ class SubjectPhotoIssuer
             'framing' => mb_substr(trim((string) ($data['framing'] ?? '')), 0, 240),
             'background' => mb_substr(trim((string) ($data['background'] ?? '')), 0, 240),
             'current_clothing' => $clothing,
+            'appearance_gender' => $data['appearance_gender'],
         ];
     }
 }

@@ -21,6 +21,7 @@ export interface CustomerSubject {
   subject_analysis_task_id: number | null
   image_url: string
   status: 'pending' | 'processing' | 'succeeded' | 'failed'
+  appearance_gender: 'male' | 'female' | 'unknown' | null
   error_code: string | null
   error_message: string | null
 }
@@ -49,6 +50,7 @@ function parseSubject(v: unknown): CustomerSubject {
     || (v.subject_analysis_task_id !== null && !validId(v.subject_analysis_task_id))
     || !isPublicImagePath(v.image_url)
     || !status(v.status)
+    || (v.appearance_gender !== undefined && v.appearance_gender !== null && v.appearance_gender !== 'male' && v.appearance_gender !== 'female' && v.appearance_gender !== 'unknown')
     || !nullable(v.error_code) || !nullable(v.error_message)) {
     throw new Error('人物主体分析结果格式无效')
   }
@@ -57,6 +59,7 @@ function parseSubject(v: unknown): CustomerSubject {
     subject_analysis_task_id: v.subject_analysis_task_id as number | null,
     image_url: v.image_url,
     status: v.status,
+    appearance_gender: (v.appearance_gender ?? null) as CustomerSubject['appearance_gender'],
     error_code: v.error_code,
     error_message: v.error_message,
   }

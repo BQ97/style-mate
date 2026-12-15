@@ -26,6 +26,7 @@ test('a customer can synchronously upload and analyze one person subject', funct
         'framing' => 'full body',
         'background' => 'indoor',
         'current_clothing' => ['blue shirt', 'black trousers'],
+        'appearance_gender' => 'female',
     ]]);
 
     $response = $this->actingAs($customer, 'sanctum')
@@ -35,6 +36,7 @@ test('a customer can synchronously upload and analyze one person subject', funct
         ->assertOk()
         ->assertJsonPath('ret', 200)
         ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.appearance_gender', 'female')
         ->assertJsonStructure(['data' => ['image_url', 'subject_id', 'subject_analysis_task_id']]);
 
     $subjectId = $response->json('data.subject_id');
@@ -47,6 +49,7 @@ test('a customer can synchronously upload and analyze one person subject', funct
         'pose' => 'standing',
         'framing' => 'full body',
         'background' => 'indoor',
+        'appearance_gender' => 'female',
         'subject_analysis_task_id' => $taskId,
     ]);
     $this->assertDatabaseHas('ai_tasks', [
@@ -58,6 +61,9 @@ test('a customer can synchronously upload and analyze one person subject', funct
         'is_simulated' => false,
     ]);
     $this->assertDatabaseCount('ai_tasks', 1);
+    expect(AiTask::findOrFail($taskId)->result['appearance_gender'])->toBe('female');
+    $this->actingAs($customer, 'sanctum')->getJson("/api/customer/subjects/{$subjectId}")
+        ->assertOk()->assertJsonPath('data.appearance_gender', 'female');
     $this->assertDatabaseHas('customers', [
         'id' => $customer->id,
         'default_subject_id' => null,
@@ -79,6 +85,7 @@ test('an employee subject belongs to the active store without binding a consumer
         'framing' => 'waist up',
         'background' => 'studio',
         'current_clothing' => ['white shirt'],
+        'appearance_gender' => 'male',
     ]]);
 
     $this->actingAs($employee, 'sanctum')
@@ -86,7 +93,8 @@ test('an employee subject belongs to the active store without binding a consumer
             'file' => UploadedFile::fake()->image('employee-person.png'),
         ])
         ->assertOk()
-        ->assertJsonPath('data.status', 'succeeded');
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.appearance_gender', 'male');
 
     $this->assertDatabaseHas('subjects', [
         'customer_id' => null,
@@ -94,6 +102,51 @@ test('an employee subject belongs to the active store without binding a consumer
         'store_id' => $store->id,
         'status' => 'succeeded',
     ]);
+});
+
+test('an invalid appearance gender is rejected without storing a candidate', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    SubjectAnalysisAgent::fake([[
+        'pose' => 'standing',
+        'framing' => 'full body',
+        'background' => 'indoor',
+        'current_clothing' => [],
+        'appearance_gender' => 'other',
+    ]]);
+
+    $response = $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', ['file' => UploadedFile::fake()->image('person.png')])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.error_code', 'invalid_model_output')
+        ->assertJsonPath('data.appearance_gender', null);
+
+    $this->assertDatabaseHas('subjects', [
+        'id' => $response->json('data.subject_id'),
+        'status' => 'failed',
+        'appearance_gender' => null,
+    ]);
+});
+
+test('a historical subject without an appearance candidate remains readable', function () {
+    $customer = Customer::factory()->create();
+    $task = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'operation' => 'subject_recognition',
+    ]);
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'subject_analysis_task_id' => $task->id,
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/subjects/{$subject->id}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.appearance_gender', null);
 });
 
 test('subject model failure leaves one failed task and subject without try-on tasks', function () {
@@ -194,12 +247,14 @@ test('a failed subject can be retried without uploading another photo', function
         'framing' => 'portrait',
         'background' => 'outdoor',
         'current_clothing' => ['green sweater'],
+        'appearance_gender' => 'unknown',
     ]]);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/subjects/{$first->json('data.subject_id')}/retry")
         ->assertOk()
         ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.appearance_gender', 'unknown')
         ->assertJsonPath('data.subject_id', $first->json('data.subject_id'))
         ->assertJsonPath('data.subject_analysis_task_id', $first->json('data.subject_analysis_task_id'));
 
@@ -226,6 +281,7 @@ test('a subject is not visible across customer or store boundaries', function ()
         'framing' => 'full body',
         'background' => 'plain',
         'current_clothing' => [],
+        'appearance_gender' => 'unknown',
     ]]);
 
     $created = $this->actingAs($owner, 'sanctum')

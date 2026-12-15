@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPrivateImage, uploadPrivateImage } from './private-image'
+import { fetchPrivateImage, retrySubjectPhoto, uploadPrivateImage, uploadSubjectPhoto } from './private-image'
 
 const state = vi.hoisted(() => ({
   token: 'token',
@@ -38,6 +38,15 @@ beforeEach(() => {
 })
 
 describe('私有图片', () => {
+  it('解析主体照片外观候选并拒绝非法候选', async () => {
+    const subject = { image_url: 'subjects/person.png', subject_id: 12, subject_analysis_task_id: 13, status: 'succeeded', appearance_gender: 'male', error_code: null, error_message: null }
+    uniMock.uploadFile.mockImplementation(options => options.success({ statusCode: 200, data: JSON.stringify({ ret: 200, data: subject }) }))
+    await expect(uploadSubjectPhoto('/tmp/person.png')).resolves.toEqual(subject)
+    uniMock.request.mockImplementation(options => options.success({ statusCode: 200, data: { ret: 200, data: { ...subject, appearance_gender: 'unknown' } } }))
+    await expect(retrySubjectPhoto(12)).resolves.toMatchObject({ appearance_gender: 'unknown' })
+    uniMock.uploadFile.mockImplementation(options => options.success({ statusCode: 200, data: JSON.stringify({ ret: 200, data: { ...subject, appearance_gender: 'invalid' } }) }))
+    await expect(uploadSubjectPhoto('/tmp/person.png')).rejects.toThrow('响应格式无效')
+  })
   it('上传前校验图片大小，不发送超限文件', async () => {
     uniMock.getFileInfo.mockImplementation(options => options.success({ size: 10 * 1024 * 1024 + 1 }))
     await expect(uploadPrivateImage('/tmp/image.png')).rejects.toThrow('10 MB')

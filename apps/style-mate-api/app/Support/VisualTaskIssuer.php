@@ -182,6 +182,7 @@ class VisualTaskIssuer
             'framing' => $subject->framing,
             'background' => $subject->background,
             'current_clothing' => array_values($subject->current_clothing ?? []),
+            'appearance_gender' => $subject->appearance_gender,
         ];
 
         return $this->queue($actor, $storeId, 'try_on', [

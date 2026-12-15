@@ -518,6 +518,7 @@ class AiTaskDiagnostics
                     'framing' => $taskResult['framing'] ?? null,
                     'background' => $taskResult['background'] ?? null,
                     'current_clothing' => $taskResult['current_clothing'] ?? [],
+                    'appearance_gender' => $taskResult['appearance_gender'] ?? null,
                     'subject_image_status' => $inputRef !== null ? 'referenced' : null,
                 ]
                 : [

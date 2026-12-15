@@ -17,6 +17,7 @@ export interface SubjectPhotoUpload {
   subject_id: number
   subject_analysis_task_id: number
   status: 'pending' | 'processing' | 'succeeded' | 'failed'
+  appearance_gender: 'male' | 'female' | 'unknown' | null
   error_code: string | null
   error_message: string | null
 }
@@ -31,6 +32,10 @@ interface ApiEnvelope {
 
 const maxImageSize = 10 * 1024 * 1024
 const allowedTypes = ['jpeg', 'jpg', 'png', 'webp']
+
+function validAppearanceGender(value: unknown): value is SubjectPhotoUpload['appearance_gender'] {
+  return value === null || value === 'male' || value === 'female' || value === 'unknown'
+}
 
 function sessionSnapshot() {
   return {
@@ -176,6 +181,7 @@ export async function uploadSubjectPhoto(path: string): Promise<SubjectPhotoUplo
             || !('subject_id' in data) || !Number.isSafeInteger(data.subject_id) || Number(data.subject_id) <= 0
             || !('subject_analysis_task_id' in data) || !Number.isSafeInteger(data.subject_analysis_task_id) || Number(data.subject_analysis_task_id) <= 0
             || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))
+            || ('appearance_gender' in data && !validAppearanceGender(data.appearance_gender))
             || !('error_code' in data) || !(data.error_code === null || typeof data.error_code === 'string')
             || !('error_message' in data) || !(data.error_message === null || typeof data.error_message === 'string')) {
             throw new Error('主体照片上传响应格式无效')
@@ -185,6 +191,7 @@ export async function uploadSubjectPhoto(path: string): Promise<SubjectPhotoUplo
             subject_id: Number(data.subject_id),
             subject_analysis_task_id: Number(data.subject_analysis_task_id),
             status: data.status as SubjectPhotoUpload['status'],
+            appearance_gender: 'appearance_gender' in data ? data.appearance_gender as SubjectPhotoUpload['appearance_gender'] : null,
             error_code: typeof data.error_code === 'string' ? data.error_code : null,
             error_message: typeof data.error_message === 'string' ? data.error_message : null,
           })
@@ -219,7 +226,8 @@ export async function retrySubjectPhoto(subjectId: number): Promise<SubjectPhoto
           if (typeof data !== 'object' || data === null
             || !('subject_id' in data) || data.subject_id !== subjectId
             || !('subject_analysis_task_id' in data) || !Number.isSafeInteger(data.subject_analysis_task_id)
-            || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))) {
+            || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))
+            || ('appearance_gender' in data && !validAppearanceGender(data.appearance_gender))) {
             throw new Error('主体分析重试响应格式无效')
           }
           resolve({
@@ -227,6 +235,7 @@ export async function retrySubjectPhoto(subjectId: number): Promise<SubjectPhoto
             subject_id: subjectId,
             subject_analysis_task_id: Number(data.subject_analysis_task_id),
             status: data.status as SubjectPhotoUpload['status'],
+            appearance_gender: 'appearance_gender' in data ? data.appearance_gender as SubjectPhotoUpload['appearance_gender'] : null,
             error_code: 'error_code' in data && typeof data.error_code === 'string' ? data.error_code : null,
             error_message: 'error_message' in data && typeof data.error_message === 'string' ? data.error_message : null,
           })

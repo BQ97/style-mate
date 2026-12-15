@@ -80,6 +80,7 @@ describe('try-on creation and history', () => {
       subject_id: 21,
       subject_analysis_task_id: 22,
       status: 'succeeded',
+      appearance_gender: 'male',
       error_code: null,
       error_message: null,
     })
@@ -100,6 +101,7 @@ describe('try-on creation and history', () => {
     await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
     await flushPromises()
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledWith('/tmp/person.png')
+    expect(wrapper.text()).toContain('照片外观候选：男')
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
     expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
     wrapper.unmount()
@@ -124,6 +126,7 @@ describe('try-on creation and history', () => {
       subject_id: 21,
       subject_analysis_task_id: 23,
       status: 'succeeded',
+      appearance_gender: 'unknown',
       error_code: null,
       error_message: null,
     })
@@ -147,6 +150,7 @@ describe('try-on creation and history', () => {
 
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(1)
     expect(mocks.retrySubjectPhoto).toHaveBeenCalledWith(21)
+    expect(wrapper.text()).toContain('照片外观候选：无法判断')
     expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
     wrapper.unmount()

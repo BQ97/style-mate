@@ -25,6 +25,7 @@ const personPhoto = ref('')
 const subjectId = ref<number | null>(null)
 const subjectTaskId = ref<number | null>(null)
 const subjectStatus = ref<'pending' | 'processing' | 'succeeded' | 'failed' | null>(null)
+const subjectAppearanceGender = ref<'male' | 'female' | 'unknown' | null>(null)
 const subjectUsed = ref(false)
 const subjectError = ref('')
 const subjectUploading = ref(false)
@@ -87,6 +88,7 @@ function clearState() {
   subjectId.value = null
   subjectTaskId.value = null
   subjectStatus.value = null
+  subjectAppearanceGender.value = null
   subjectUsed.value = false
   subjectError.value = ''
   subjectUploading.value = false
@@ -260,6 +262,7 @@ function choosePersonPhoto() {
         subjectId.value = null
         subjectTaskId.value = null
         subjectStatus.value = null
+        subjectAppearanceGender.value = null
         subjectUsed.value = false
         subjectError.value = ''
         submitError.value = ''
@@ -287,6 +290,7 @@ async function retrySubjectAnalysis() {
       return
     subjectTaskId.value = result.subject_analysis_task_id
     subjectStatus.value = result.status
+    subjectAppearanceGender.value = result.appearance_gender
     subjectUsed.value = result.status !== 'succeeded'
     if (result.status !== 'succeeded')
       subjectError.value = result.error_message || '人物主体分析仍未完成，请稍后重试。'
@@ -329,6 +333,7 @@ async function submitTryOn() {
       subjectId.value = uploaded.subject_id
       subjectTaskId.value = uploaded.subject_analysis_task_id
       subjectStatus.value = uploaded.status
+      subjectAppearanceGender.value = uploaded.appearance_gender
       subjectUsed.value = false
       if (uploaded.status !== 'succeeded') {
         subjectError.value = uploaded.error_message || '人物主体分析失败，请重试。'
@@ -583,6 +588,7 @@ onUnload(() => {
       <image v-if="personPhoto" class="preview" :src="personPhoto" mode="aspectFit" />
       <text v-if="subjectUploading" class="card-note">正在上传并分析人物主体…</text>
       <text v-if="subjectStatus === 'processing' || subjectStatus === 'pending'" class="card-note">主体分析处理中，成功后才能创建试穿任务。</text>
+      <text v-if="subjectStatus === 'succeeded' && subjectAppearanceGender" class="card-note">照片外观候选：{{ subjectAppearanceGender === 'male' ? '男' : subjectAppearanceGender === 'female' ? '女' : '无法判断' }}</text>
       <text v-if="subjectStatus === 'failed' || subjectError" class="privacy-note">{{ subjectError || '人物主体分析失败，请重试。' }}</text>
       <wd-button v-if="subjectId && subjectStatus !== 'succeeded'" class="card-action" variant="plain" :disabled="subjectRetrying || submitting" @click="retrySubjectAnalysis">
         {{ subjectRetrying ? '正在重试主体分析…' : '重试主体分析' }}
