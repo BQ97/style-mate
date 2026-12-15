@@ -103,6 +103,7 @@ export interface SafeAiTaskBusinessDetail {
 	framing: unknown;
 	background: unknown;
 	currentClothing: unknown[];
+	appearanceGender: 'male' | 'female' | 'unknown' | null;
 	subjectImageStatus: string | null;
 	subjectImage: string | null;
 	items: unknown[];
@@ -719,6 +720,12 @@ export function projectSafeAiTaskDetail(value: unknown): SafeAiTaskDetail | null
 		currentClothing: Array.isArray(rawBusinessDetail.current_clothing)
 			? rawBusinessDetail.current_clothing
 			: [],
+		appearanceGender:
+			rawBusinessDetail.appearance_gender === 'male' ||
+			rawBusinessDetail.appearance_gender === 'female' ||
+			rawBusinessDetail.appearance_gender === 'unknown'
+				? rawBusinessDetail.appearance_gender
+				: null,
 		subjectImageStatus:
 			typeof rawBusinessDetail.subject_image_status === 'string'
 				? rawBusinessDetail.subject_image_status

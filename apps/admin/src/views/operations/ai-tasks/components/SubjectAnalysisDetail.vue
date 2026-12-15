@@ -13,6 +13,13 @@ function formatValue(value: unknown): string {
 	}
 	return '未提供';
 }
+
+function formatAppearanceGender(value: 'male' | 'female' | 'unknown' | null): string {
+	if (value === 'male') return '男';
+	if (value === 'female') return '女';
+	if (value === 'unknown') return '无法判断';
+	return '未提供';
+}
 </script>
 
 <template>
@@ -34,6 +41,12 @@ function formatValue(value: unknown): string {
 				class="size-[64px] rounded"
 			/>
 			<div class="flex flex-wrap gap-1.5">
+				<NTag size="small" type="default" :bordered="false" class="!px-2">
+					<span class="text-gray-500">性别</span>
+					<span class="ml-1 text-gray-800">
+						{{ formatAppearanceGender(detail.businessDetail.appearanceGender) }}
+					</span>
+				</NTag>
 				<NTag size="small" type="default" :bordered="false" class="!px-2">
 					<span class="text-gray-500">姿态</span>
 					<span class="ml-1 text-gray-800">

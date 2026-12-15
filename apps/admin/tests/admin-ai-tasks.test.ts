@@ -339,12 +339,38 @@ describe('admin AI task safe projections and filters', () => {
 					subject_image_url: '/storage/person.jpg',
 					image_ref: 'result.jpg',
 					output_image_url: '/storage/result.jpg',
+					appearance_gender: 'female',
 				},
 			},
 		});
 
 		expect(detail?.businessDetail.subjectImage).toBe('/storage/person.jpg');
 		expect(detail?.businessDetail.imageRef).toBe('/storage/result.jpg');
+		expect(detail?.businessDetail.appearanceGender).toBe('female');
+	});
+
+	it('projects only documented subject appearance gender values', () => {
+		expect(
+			projectSafeAiTaskDetail({
+				task: {
+					business_detail: { appearance_gender: 'male' },
+				},
+			})?.businessDetail.appearanceGender
+		).toBe('male');
+		expect(
+			projectSafeAiTaskDetail({
+				task: {
+					business_detail: { appearance_gender: 'unknown' },
+				},
+			})?.businessDetail.appearanceGender
+		).toBe('unknown');
+		expect(
+			projectSafeAiTaskDetail({
+				task: {
+					business_detail: { appearance_gender: 'other' },
+				},
+			})?.businessDetail.appearanceGender
+		).toBeNull();
 	});
 
 	it('uses recognition image_summary URL as a safe photo fallback', () => {
