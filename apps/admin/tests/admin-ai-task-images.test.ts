@@ -27,6 +27,38 @@ describe('AI task image URLs', () => {
 		expect(source).toContain('class="size-[64px] rounded"');
 	});
 
+	it('labels original source assets separately in visual task details', () => {
+		const tryOn = readFileSync(
+			join(
+				import.meta.dirname,
+				'../src/views/operations/ai-tasks/components/TryOnDetail.vue'
+			),
+			'utf8'
+		);
+		const outfit = readFileSync(
+			join(
+				import.meta.dirname,
+				'../src/views/operations/ai-tasks/components/OutfitDetail.vue'
+			),
+			'utf8'
+		);
+
+		expect(tryOn).toContain('来源素材（原始上传）');
+		expect(outfit).toContain('来源素材（原始上传）');
+		expect(outfit).toContain('纯文字方案');
+	});
+
+	it('renders outfit operation values as Chinese labels', () => {
+		const source = readFileSync(
+			join(import.meta.dirname, '../src/views/operations/ai-tasks/index.vue'),
+			'utf8'
+		);
+
+		expect(source).toContain("plan: '穿搭方案'");
+		expect(source).toContain("mannequin_render: '假人展示图'");
+		expect(source).toContain("operationLabels[row.operation]");
+	});
+
 	it('adds matching Tailwind size classes to fixed-size n-image components', () => {
 		const missingSizeClasses: string[] = [];
 

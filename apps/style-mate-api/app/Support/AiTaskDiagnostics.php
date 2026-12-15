@@ -826,6 +826,55 @@ class AiTaskDiagnostics
                 ? array_values(array_filter($task->input['image_refs'], fn (mixed $ref): bool => is_string($ref)))
                 : [];
             $outputRef = is_string($result['image_ref'] ?? null) ? $result['image_ref'] : null;
+            $visualCall = DB::table('ai_model_calls')
+                ->where('ai_task_id', $task->id)
+                ->whereIn('operation', ['mannequin_render', 'try_on'])
+                ->orderByDesc('sent_at')
+                ->orderByDesc('id')
+                ->first([
+                    'processed_attachment_references',
+                    'processed_attachment_status',
+                    'input_mode',
+                    'processed_image_count',
+                ]);
+            $processedRefs = null;
+            $processedStatus = null;
+            $inputMode = null;
+            $processedImageCount = null;
+            if ($visualCall !== null) {
+                $inputMode = is_string($visualCall->input_mode) ? $visualCall->input_mode : null;
+                $processedImageCount = is_int($visualCall->processed_image_count)
+                    ? $visualCall->processed_image_count
+                    : null;
+                $processedStatus = is_string($visualCall->processed_attachment_status)
+                    ? $visualCall->processed_attachment_status
+                    : null;
+                $decodedRefs = is_string($visualCall->processed_attachment_references)
+                    ? json_decode($visualCall->processed_attachment_references, true)
+                    : null;
+                $processedRefs = is_array($decodedRefs)
+                    ? array_values(array_filter($decodedRefs, fn (mixed $ref): bool => is_string($ref)))
+                    : [];
+                if ($processedStatus === 'available' && $processedRefs !== []) {
+                    $existingRefs = array_values(array_filter(
+                        $processedRefs,
+                        fn (string $ref): bool => Storage::disk('public')->exists($ref),
+                    ));
+                    if (count($existingRefs) !== count($processedRefs)) {
+                        $processedRefs = [];
+                        $processedStatus = 'file_missing';
+                    }
+                } elseif ($processedStatus === 'available') {
+                    $processedRefs = [];
+                    $processedStatus = 'file_missing';
+                }
+            }
+            $processedUrls = $processedRefs === null || $processedRefs === []
+                ? []
+                : array_values(array_filter(array_map(
+                    fn (string $ref): ?string => $this->imageUrl($ref),
+                    $processedRefs,
+                )));
 
             return [
                 'subject_image_ref' => $subjectRef,
@@ -835,6 +884,11 @@ class AiTaskDiagnostics
                 'output_image_ref' => $outputRef,
                 'output_image_url' => $outputRef === null ? null : $this->imageUrl($outputRef),
                 'generation_status' => $task->status,
+                'input_photo_refs' => $processedUrls,
+                'input_photo_references' => $processedRefs ?? [],
+                'processed_attachment_status' => $processedStatus,
+                'input_mode' => $inputMode,
+                'processed_image_count' => $processedImageCount,
             ];
         }
 

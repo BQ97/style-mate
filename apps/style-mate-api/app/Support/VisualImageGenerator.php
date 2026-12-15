@@ -43,7 +43,8 @@ class VisualImageGenerator
     private static function promptForTemplate(VisualGenerationInput $input): string
     {
         return match ($input->templateVersion) {
-            self::PROMPT_TEMPLATE_VERSION => self::visualGenerationV1Prompt($input),
+            self::PROMPT_TEMPLATE_VERSION => self::visualGenerationV2Prompt($input),
+            VisualGenerationInput::LEGACY_PROMPT_TEMPLATE_VERSION => self::visualGenerationV1Prompt($input),
             default => throw new InvalidArgumentException('The prompt template version is not supported.'),
         };
     }
@@ -56,6 +57,16 @@ class VisualImageGenerator
         return $input->mode === 'separate'
             ? self::multipleImagePrompt(count($input->garmentRefs), $prompt)
             : self::singleImagePrompt(count($input->garmentRefs), $prompt);
+    }
+
+    private static function visualGenerationV2Prompt(VisualGenerationInput $input): string
+    {
+        $prompt = self::replacementPrompt($input->scene, $input->subjectDescription);
+        $prompt .= "\n\n".self::replacementGarmentPrompt(count($input->garmentRefs), $input->garmentAttributes);
+
+        return $input->mode === 'separate'
+            ? self::separateReplacementPrompt(count($input->garmentRefs), $prompt)
+            : self::compositeReplacementPrompt(count($input->garmentRefs), $prompt);
     }
 
     /**
@@ -137,20 +148,117 @@ class VisualImageGenerator
 
     private static function singleImagePrompt(int $garmentCount, string $prompt): string
     {
-        $layout = match ($garmentCount) {
+        return $prompt."\n附图中左侧是主体，右侧是衣物参考。".self::compositeLayout($garmentCount).'右侧单元格只作为衣物参考，不得复现网格、分区、边框或单独的衣物照片。';
+    }
+
+    private static function compositeReplacementPrompt(int $garmentCount, string $prompt): string
+    {
+        return $prompt."\n附图中左侧是主体，右侧是衣物参考。".self::compositeLayout($garmentCount).'右侧每个单元格中的衣物都要实际穿到主体身上；输出中只出现穿在主体身上的衣物，不得复现网格、分区、边框、白色底或单独摆放的衣物照片。';
+    }
+
+    private static function compositeLayout(int $garmentCount): string
+    {
+        return match ($garmentCount) {
             1 => '衣物参考 1 位于右侧居中区域。',
             2 => '衣物参考 1 位于右上区域，衣物参考 2 位于右下区域。',
             3 => '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下。',
             4 => '衣物参考 1 位于右侧网格左上，衣物参考 2 位于右侧网格右上，衣物参考 3 位于右侧网格左下，衣物参考 4 位于右侧网格右下。',
             default => '从左到右、从上到下逐行读取右侧衣物参考网格，每件衣物只使用一次。',
         };
-
-        return $prompt."\n附图中左侧是主体，右侧是衣物参考。{$layout}右侧单元格只作为衣物参考，不得复现网格、分区、边框或单独的衣物照片。";
     }
 
     private static function multipleImagePrompt(int $garmentCount, string $prompt): string
     {
         return $prompt."\n第一张附件是主体，后续 {$garmentCount} 张附件按顺序分别是衣物参考。每件衣物只在主体对应部位使用一次，不得在输出中包含衣物参考照片。";
+    }
+
+    private static function separateReplacementPrompt(int $garmentCount, string $prompt): string
+    {
+        return $prompt."\n第一张附件是主体，后续 {$garmentCount} 张附件按顺序分别是衣物参考。每件衣物只在主体对应部位穿着一次；输出中只出现穿在主体身上的衣物，不得包含参考照片、白色底或网格。";
+    }
+
+    private static function replacementPrompt(string $scene, string $subjectDescription): string
+    {
+        $sceneName = match ($scene) {
+            'mannequin' => '假人',
+            'person' => '真人',
+            default => $scene,
+        };
+        $subject = '场景：'.$sceneName.'。主体描述：'.self::promptDetail($subjectDescription);
+
+        return $subject."\n\n".<<<'PROMPT'
+            任务：换装。把主体身上的原有服装替换为全部衣物参考中的衣物，生成且仅生成一张完整穿搭图，展示主体穿着这些衣物的效果。每一件参考衣物都必须实际穿在主体身上，不能只作为风格参考，也不能保留原有服装。
+
+            保留主体身份、真人面部或无面部假人头部、发型（如有）、体型、姿态、镜头视角和背景；主体为假人时保持无面部。原有服装必须被完全替换，参考衣物覆盖到的部位不得残留原有衣物；参考图未包含的部位保持主体原样。忽略衣物参考图中的人物、身体、背景、白色底、网格以及非衣物的标签文字；衣物本身的印花和文字标识必须保留。
+
+            每件衣物必须逐件对应：保留其结构、轮廓、覆盖范围、下摆长度、颜色、图案、材质、缝线、文字标识和可见细节，不同衣物之间的颜色、图案、文字和属性不得串用。同时穿着内搭和外套时，内搭必须从外套中露出并保持可辨认；内搭的印花、文字、袖口图案只能出现在内搭上，不得复制到外套上；内搭的袖口被外套遮住时，不要为了展示图案把内搭图案移到外套上。下装应从腰部连续延伸至原始下摆，并保留可见裤脚开口或开衩位置；照片裁切之外的下装面料自然延伸出画面。输出一张连续的穿搭主体图，不得使用拼图或多视角。
+            PROMPT;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $garmentAttributes
+     */
+    private static function replacementGarmentPrompt(int $garmentCount, array $garmentAttributes): string
+    {
+        $lines = [];
+        $roles = [];
+
+        for ($index = 0; $index < $garmentCount; $index++) {
+            $attributes = $garmentAttributes[$index] ?? [];
+            $confirmed = [];
+
+            foreach (['category', 'subcategory', 'color', 'secondary_color', 'pattern'] as $field) {
+                if (is_string($attributes[$field] ?? null) && trim($attributes[$field]) !== '') {
+                    $fieldName = match ($field) {
+                        'category' => '类别',
+                        'subcategory' => '子类别',
+                        'color' => '主色',
+                        'secondary_color' => '辅色（点缀色）',
+                        'pattern' => '图案',
+                    };
+                    $value = str_replace('_', ' ', $attributes[$field]);
+                    $confirmed[] = $fieldName.': '.self::promptDetail($value);
+                }
+            }
+
+            $number = $index + 1;
+            $line = "衣物参考 {$number}：已确认属性 [".implode('；', $confirmed).']。这些属性只应用于第 '.$number.' 件衣物。';
+
+            if (! is_string($attributes['color'] ?? null) || trim($attributes['color']) === '') {
+                $line .= '主色未提供，以对应参考图为准；辅色不能替代主色。';
+            }
+
+            $lines[] = $line;
+
+            if (($role = self::garmentRole($attributes, $number)) !== null) {
+                $roles[] = $role;
+            }
+        }
+
+        $lines[] = '未列出的属性以对应原始衣物照片为准，并依据参考图保留版型、结构、覆盖范围和可见细节。';
+
+        if ($roles !== []) {
+            $lines[] = '穿着层次：'.implode('；', $roles).'。全部 '.$garmentCount.' 件衣物同时穿上，不得遗漏，并确保每件衣物在结果中可辨认。';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function garmentRole(array $attributes, int $number): ?string
+    {
+        return match ($attributes['category'] ?? null) {
+            'outerwear' => "第 {$number} 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节",
+            'tops' => "第 {$number} 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆",
+            'bottoms' => "第 {$number} 件是下装，穿在下身，替换原有下装",
+            'dresses' => "第 {$number} 件是连衣裙，覆盖上身至下身，替换原有上下装",
+            'shoes' => "第 {$number} 件是鞋，穿在脚上，替换原有鞋子",
+            'accessories' => "第 {$number} 件是配饰，佩戴在对应部位",
+            'other' => "第 {$number} 件按参考图穿在对应部位",
+            default => null,
+        };
     }
 
     /**

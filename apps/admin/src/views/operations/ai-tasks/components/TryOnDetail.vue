@@ -15,7 +15,43 @@ defineProps<{ detail: SafeAiTaskDetail }>();
 			title="任务失败"
 			:content="detail.errorMessage ?? '任务执行失败'"
 		/>
-		<section v-else>
+		<section>
+			<h3 class="mb-2 font-medium">来源素材（原始上传）</h3>
+			<div class="flex flex-wrap gap-2">
+				<div v-if="detail.businessDetail.subjectImage" class="space-y-1">
+					<NImage
+						:src="getAiTaskImgUrl(detail.businessDetail.subjectImage)"
+						:width="96"
+						:height="96"
+						object-fit="cover"
+						class="size-[96px] rounded"
+					/>
+					<div class="text-xs text-gray-500">来源人像</div>
+				</div>
+				<div
+					v-for="(src, index) in detail.businessDetail.garmentImages"
+					:key="`${src}-${index}`"
+					class="space-y-1"
+				>
+					<NImage
+						:src="getAiTaskImgUrl(src)"
+						:width="96"
+						:height="96"
+						object-fit="cover"
+						class="size-[96px] rounded"
+					/>
+					<div class="text-xs text-gray-500">来源衣物 {{ index + 1 }}</div>
+				</div>
+				<NEmpty
+					v-if="
+						!detail.businessDetail.subjectImage &&
+						detail.businessDetail.garmentImages.length === 0
+					"
+					description="来源素材未留存"
+				/>
+			</div>
+		</section>
+		<section v-if="detail.status !== 'failed'">
 			<h3 class="mb-2 font-medium">生成结果</h3>
 			<NImage
 				v-if="detail.businessDetail.imageRef"

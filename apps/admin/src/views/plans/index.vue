@@ -15,6 +15,7 @@ import {
 	type AdminSubscriptionPlan,
 	type SaveSubscriptionPlanInput,
 } from '@/api/admin/plans';
+import { formatNullableDateTime } from '@/utils/dateUtil';
 import type { ITableActions } from '/#/utils';
 
 interface SubscriptionPlanFormValues extends Omit<SaveSubscriptionPlanInput, 'benefits'> {
@@ -159,7 +160,7 @@ const columns: BasicColumn<AdminSubscriptionPlan>[] = [
 		title: '首次上架时间',
 		key: 'published_at',
 		width: 190,
-		render: (row) => row.published_at || '—',
+		render: (row) => formatNullableDateTime(row.published_at),
 	},
 ];
 

@@ -1,4 +1,11 @@
-import { format, formatDuration as _formatDuration, intervalToDuration, Interval } from 'date-fns';
+import {
+	format,
+	formatDuration as _formatDuration,
+	intervalToDuration,
+	isValid,
+	parseISO,
+	type Interval,
+} from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 
 const DATE_TIME_FORMAT = 'yyyy-MM-dd HH:mm';
@@ -10,6 +17,15 @@ export function formatToDateTime(date: Date | number, formatStr = DATE_TIME_FORM
 
 export function formatToDate(date: Date | number, formatStr = DATE_FORMAT): string {
 	return format(date, formatStr);
+}
+
+export function formatNullableDateTime(
+	value: string | null | undefined,
+	formatStr = 'yyyy-MM-dd HH:mm:ss'
+): string {
+	if (!value) return '—';
+	const date = parseISO(value);
+	return isValid(date) ? formatToDateTime(date, formatStr) : '—';
 }
 
 export function formatDateFromTimeStamp(timestamp: number, F: string = 'yyyy-MM-dd HH:mm') {

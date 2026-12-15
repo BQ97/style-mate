@@ -430,6 +430,56 @@ test('admin task plan detail and image summary resolve garment images', function
         ->assertJsonPath('data.data.0.image_summary.garment_images.0.garment_image_url', 'garments/plan-top.png');
 });
 
+test('admin task list returns the actual processed visual input', function () {
+    Storage::fake('public');
+    $manager = Manager::factory()->create();
+    $task = AiTask::factory()->create([
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => [
+            'operation' => 'try_on',
+            'subject_image_ref' => 'subjects/person.png',
+            'image_refs' => ['garments/top.png'],
+        ],
+        'result' => ['image_ref' => 'generated/try-on/result.png'],
+    ]);
+    $attemptId = DB::table('ai_task_attempts')->insertGetId([
+        'ai_task_id' => $task->id,
+        'attempt_number' => 1,
+        'status' => 'succeeded',
+        'provider' => 'openai',
+        'model' => 'gpt-image',
+        'started_at' => now()->subSeconds(2),
+        'completed_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $processedRef = 'ai-diagnostics/'.$task->id.'/current/composite.png';
+    Storage::disk('public')->put($processedRef, 'png');
+    DB::table('ai_model_calls')->insert([
+        'ai_task_id' => $task->id,
+        'ai_task_attempt_id' => $attemptId,
+        'invocation_id' => 'processed-list-call',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'processed_image_count' => 1,
+        'processed_attachment_references' => json_encode([$processedRef]),
+        'processed_attachment_status' => 'available',
+        'input_mode' => 'composite',
+        'sent_at' => now()->subSeconds(1),
+        'completed_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($manager, 'sanctum')->getJson('/api/admin/ai-tasks?task_type=try_on')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.image_summary.input_photo_refs.0', $processedRef)
+        ->assertJsonPath('data.data.0.image_summary.processed_attachment_status', 'available')
+        ->assertJsonPath('data.data.0.image_summary.output_image_url', 'generated/try-on/result.png');
+});
+
 test('admin task visual detail restores subject first for an older generated image call', function () {
     $manager = Manager::factory()->create();
     $task = AiTask::factory()->create([

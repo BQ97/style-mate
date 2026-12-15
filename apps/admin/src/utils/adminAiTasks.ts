@@ -344,6 +344,13 @@ export function formatTokenCount(value: number | null): string {
 	return String(value);
 }
 
+export function formatTokenSummary(inputTokens: number | null, outputTokens: number | null) {
+	return {
+		input: `输入 ${formatTokenCount(inputTokens)}`,
+		output: `输出 ${formatTokenCount(outputTokens)}`,
+	};
+}
+
 export function formatSecondsMs(value: number | null): string {
 	return value === null ? '-' : (value / 1000).toFixed(2);
 }
@@ -444,11 +451,11 @@ export function getAiModelCallRequestImages(
 ): string[] {
 	const isVisualCall =
 		call.operation === 'mannequin_render' || call.operation === 'try_on';
-	const processedReferences = isVisualCall
-		? getProcessedAttachmentDisplay(call).references
-		: [];
+	if (isVisualCall) {
+		return [...new Set(getProcessedAttachmentDisplay(call).references)];
+	}
 
-	return [...new Set([...processedReferences, ...call.imageReferences])];
+	return [...new Set(call.imageReferences)];
 }
 
 export function sanitizeAiTaskFilters(values: Record<string, unknown>): AiTaskFilters {
@@ -837,18 +844,31 @@ export function projectSafeAiTaskRows(
 			safeString(imageSummary.output_image_ref) ??
 			safeString(record.image_ref) ??
 			safeString(businessDetail.image_ref);
+		const modelCallInputPhotoRefs = modelCalls.flatMap((call) => {
+			if (call.operation !== 'try_on' && call.operation !== 'mannequin_render') return [];
+			if (call.processed_attachment_status !== 'available') return [];
+			const urls = Array.isArray(call.processed_attachment_urls)
+				? call.processed_attachment_urls.filter(
+						(value): value is string =>
+							typeof value === 'string' && value.length > 0
+					)
+				: [];
+			const references = Array.isArray(call.processed_attachment_references)
+				? call.processed_attachment_references.filter(
+						(value): value is string =>
+							typeof value === 'string' && value.length > 0
+					)
+				: [];
+			return urls.length ? urls : references;
+		});
 		const inputPhotoRefs =
 			safeStringArray(record.input_photo_refs).length
-				? safeStringArray(record.input_photo_refs)
+				? [...new Set(safeStringArray(record.input_photo_refs))]
 				: safeStringArray(record.input_images).length
-					? safeStringArray(record.input_images)
-					: [
-							...(subjectImage ? [subjectImage] : []),
-							...preferredImages(
-								imageSummary.garment_image_urls,
-								imageSummary.garment_image_refs
-							),
-						];
+					? [...new Set(safeStringArray(record.input_images))]
+					: safeStringArray(imageSummary.input_photo_refs).length
+						? [...new Set(safeStringArray(imageSummary.input_photo_refs))]
+						: [...new Set(modelCallInputPhotoRefs)];
 		const outputPhotoRefs =
 			safeStringArray(record.output_photo_refs).length
 				? safeStringArray(record.output_photo_refs)

@@ -134,7 +134,11 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('姿态：standing')
         && $prompt->contains('构图：full body')
         && $prompt->contains('背景：studio')
-        && $prompt->contains('当前服装：blue shirt、black trousers'));
+        && ! $prompt->contains('当前服装')
+        && ! $prompt->contains('blue shirt')
+        && $prompt->contains('原有服装全部替换为衣物参考')
+        && $prompt->contains('第 1 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面')
+        && $prompt->contains('第 2 件是下装，穿在下身，替换原有下装'));
     expect($registrationQueries)->toBe([]);
 })->with(['customer', 'employee']);
 
@@ -169,9 +173,9 @@ test('a customer queues a mannequin render for their outfit and cannot read anot
     expect(AiTask::findOrFail($created->json('data.task_id'))->input)
         ->toMatchArray([
             'subject_image_ref' => 'man/dummy.png',
-            'subject_description' => '参考图中的假人。 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原始衣着：白色短袖圆领上衣、白色短裤。',
+            'subject_description' => '参考图中的假人。 正面直立，双臂自然下垂，双脚分开，头部朝向正前方。 全身取景，从头顶到脚部完整入镜，主体位于画面中央。 白色或浅灰色无缝摄影棚背景。 原有服装全部替换为衣物参考，不得保留原服装。',
             'image_mode' => 'composite',
-            'template_version' => 'visual-generation-v1',
+            'template_version' => 'visual-generation-v2',
         ]);
     $this->actingAs($customer, 'sanctum')
         ->postJson("/api/customer/outfits/{$outfit->id}/mannequin-renders", [])
@@ -207,6 +211,7 @@ test('visual task retries preserve the saved image mode template and inference o
     $task->update(['input' => [
         ...$task->input,
         'image_mode' => 'separate',
+        'template_version' => 'visual-generation-v1',
         'inference_parameters' => [
             'size' => '1024x1024',
             'num_inference_steps' => 6,
@@ -389,7 +394,7 @@ test('a configured mannequin task stores its result when the outfit has not chan
     expect($task->input['garment_attributes'])
         ->toBe([['category' => 'tops', 'color' => 'white']])
         ->and($task->input['image_mode'])->toBe('composite')
-        ->and($task->input['template_version'])->toBe('visual-generation-v1')
+        ->and($task->input['template_version'])->toBe('visual-generation-v2')
         ->and($task->input['inference_parameters'])->toBe([
             'size' => '1024x1024',
             'num_inference_steps' => 4,
@@ -408,7 +413,7 @@ test('a configured mannequin task stores its result when the outfit has not chan
     $this->assertDatabaseHas('ai_task_attempts', [
         'ai_task_id' => $created->json('data.task_id'), 'attempt_number' => 1,
         'status' => 'succeeded', 'error_code' => null,
-        'image_mode' => 'composite', 'template_version' => 'visual-generation-v1',
+        'image_mode' => 'composite', 'template_version' => 'visual-generation-v2',
     ]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('主体为假人时保持无面部')
         && $prompt->contains('类别: tops')

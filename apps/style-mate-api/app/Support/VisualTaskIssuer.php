@@ -26,8 +26,6 @@ class VisualTaskIssuer
 
     private const MANNEQUIN_BACKGROUND_DESCRIPTION = '白色或浅灰色无缝摄影棚背景。';
 
-    private const MANNEQUIN_CURRENT_CLOTHING = ['白色短袖圆领上衣', '白色短裤'];
-
     public function __construct(
         public OutfitStore $outfits,
         public AiQueueGuard $queueGuard,
@@ -362,10 +360,8 @@ class VisualTaskIssuer
         $background = is_string($analysis['background']) && trim($analysis['background']) !== ''
             ? mb_substr(trim($analysis['background']), 0, 36)
             : '未提供';
-        $clothing = implode('、', array_filter($analysis['current_clothing'], is_string(...)));
-        $clothing = $clothing === '' ? '未提供' : mb_substr($clothing, 0, 56);
 
-        return "真人；姿态：{$pose}；构图：{$framing}；背景：{$background}；当前服装：{$clothing}";
+        return "真人；姿态：{$pose}；构图：{$framing}；背景：{$background}；原有服装全部替换为衣物参考，不得保留原服装。";
     }
 
     private function mannequinDescription(): string
@@ -374,7 +370,7 @@ class VisualTaskIssuer
             self::MANNEQUIN_POSE_DESCRIPTION,
             self::MANNEQUIN_FRAMING_DESCRIPTION,
             self::MANNEQUIN_BACKGROUND_DESCRIPTION,
-            '原始衣着：'.implode('、', self::MANNEQUIN_CURRENT_CLOTHING).'。',
+            '原有服装全部替换为衣物参考，不得保留原服装。',
         ];
 
         return implode(' ', ['参考图中的假人。', ...$details]);

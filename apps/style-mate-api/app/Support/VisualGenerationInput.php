@@ -6,9 +6,12 @@ use InvalidArgumentException;
 
 class VisualGenerationInput
 {
-    public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v1';
+    public const LEGACY_PROMPT_TEMPLATE_VERSION = 'visual-generation-v1';
+
+    public const PROMPT_TEMPLATE_VERSION = 'visual-generation-v2';
 
     public const SUPPORTED_PROMPT_TEMPLATE_VERSIONS = [
+        self::LEGACY_PROMPT_TEMPLATE_VERSION,
         self::PROMPT_TEMPLATE_VERSION,
     ];
 

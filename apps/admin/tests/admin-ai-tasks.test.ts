@@ -7,6 +7,7 @@ import {
 	formatOutputTps,
 	formatSecondsMs,
 	formatTokenCount,
+	formatTokenSummary,
 	getAiModelCallRequestImages,
 	getGarmentAttributeEntries,
 	getProcessedAttachmentDisplay,
@@ -23,6 +24,10 @@ describe('admin AI task safe projections and filters', () => {
 		expect(formatAiTaskCreatedAt('2026-12-14T10:56:45Z')).toBe('2026-12-14 18:56:45');
 		expect(formatTokenCount(115100)).toBe('115.1K');
 		expect(formatTokenCount(null)).toBe('-');
+		expect(formatTokenSummary(115100, 50)).toEqual({
+			input: '输入 115.1K',
+			output: '输出 50',
+		});
 		expect(formatSecondsMs(1234)).toBe('1.23');
 		expect(formatOutputTps(500, 2000)).toBe('250.0');
 		expect(formatOutputTps(null, 2000)).toBe('-');
@@ -319,11 +324,7 @@ describe('admin AI task safe projections and filters', () => {
 		expect(rows[0].photoRefs).toEqual(['/storage/garments/top.jpg']);
 		expect(rows[1].photoRefs).toEqual(['/storage/people/person.jpg']);
 		expect(rows[2].photoRefs).toEqual(['/storage/a.jpg', '/storage/b.jpg']);
-		expect(rows[3].inputPhotoRefs).toEqual([
-			'/storage/person.jpg',
-			'/storage/a.jpg',
-			'/storage/b.jpg',
-		]);
+		expect(rows[3].inputPhotoRefs).toEqual([]);
 		expect(rows[3].outputPhotoRefs).toEqual(['/storage/result.jpg']);
 	});
 
@@ -377,12 +378,34 @@ describe('admin AI task safe projections and filters', () => {
 			},
 		], 1, 10);
 
-		expect(row.inputPhotoRefs).toEqual([
-			'/storage/person.jpg',
-			'/storage/top.jpg',
-			'/storage/pants.jpg',
-		]);
+		expect(row.inputPhotoRefs).toEqual([]);
 		expect(row.outputPhotoRefs).toEqual(['/storage/result.jpg']);
+	});
+
+	it('uses processed model-call attachments instead of source images for visual task inputs', () => {
+		const [row] = projectSafeAiTaskRows([
+			{
+				id: 55,
+				status: 'processing',
+				task_type: 'try_on',
+				operation: 'try_on',
+				image_summary: {
+					subject_image_url: '/storage/source-person.jpg',
+					garment_image_urls: ['/storage/source-garment.jpg'],
+					input_photo_refs: ['/storage/processed-composite.jpg'],
+				},
+				model_calls: [
+					{
+						operation: 'try_on',
+						processed_attachment_status: 'available',
+						processed_attachment_urls: ['/storage/processed-composite.jpg'],
+						processed_attachment_references: ['ai-diagnostics/composite.jpg'],
+					},
+				],
+			},
+		], 1, 10);
+
+		expect(row.inputPhotoRefs).toEqual(['/storage/processed-composite.jpg']);
 	});
 
 	it('distinguishes processed visual attachments from source images', () => {

@@ -25,6 +25,14 @@ function formatValue(value: unknown): string {
 		/>
 		<section v-else>
 			<h3 class="mb-1 font-medium">主体分析</h3>
+			<NImage
+				v-if="detail.businessDetail.subjectImage"
+				:src="getAiTaskImgUrl(detail.businessDetail.subjectImage)"
+				:width="64"
+				:height="64"
+				object-fit="cover"
+				class="size-[64px] rounded"
+			/>
 			<div class="flex flex-wrap gap-1.5">
 				<NTag size="small" type="default" :bordered="false" class="!px-2">
 					<span class="text-gray-500">姿态</span>

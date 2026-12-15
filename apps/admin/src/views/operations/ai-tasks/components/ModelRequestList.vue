@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { NEmpty, NImage, NImageGroup } from 'naive-ui';
 import type { SafeAiModelCall } from '@/utils/adminAiTasks';
-import { getAiModelCallRequestImages } from '@/utils/adminAiTasks';
+import {
+	getAiModelCallRequestImages,
+	getProcessedAttachmentDisplay,
+} from '@/utils/adminAiTasks';
 import { getAiTaskImgUrl } from '@/utils/adminAiTaskImages';
 
 withDefaults(
@@ -60,6 +63,12 @@ function formatTps(outputTokens: number | null, totalMs: number | null): string 
 							class="size-[40px] rounded"
 						/>
 					</NImageGroup>
+				</div>
+				<div
+					v-else-if="call.operation === 'try_on' || call.operation === 'mannequin_render'"
+					class="mt-1.5 text-xs text-gray-500"
+				>
+					{{ getProcessedAttachmentDisplay(call).label }}
 				</div>
 				<div class="mt-1.5">
 					<div class="mb-1 text-xs text-gray-500">完整提示词</div>

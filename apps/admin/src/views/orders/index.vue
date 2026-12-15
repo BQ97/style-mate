@@ -10,6 +10,7 @@ import {
 } from '@/components/Table';
 import { getPaymentOrderPage, type AdminPaymentOrder } from '@/api/admin/orders';
 import { getStorePage } from '@/api/admin/stores';
+import { formatNullableDateTime } from '@/utils/dateUtil';
 import type { ITableActions } from '/#/utils';
 
 const tableRef = shallowRef<TableActionType | null>(null);
@@ -99,8 +100,18 @@ const columns: BasicColumn<AdminPaymentOrder>[] = [
 				: '未尝试',
 	},
 	{ title: '支付次数', key: 'attempts_count', width: 100 },
-	{ title: '下单时间', key: 'created_at', width: 190 },
-	{ title: '支付时间', key: 'paid_at', width: 190, render: (row) => row.paid_at || '—' },
+	{
+		title: '下单时间',
+		key: 'created_at',
+		width: 190,
+		render: (row) => formatNullableDateTime(row.created_at),
+	},
+	{
+		title: '支付时间',
+		key: 'paid_at',
+		width: 190,
+		render: (row) => formatNullableDateTime(row.paid_at),
+	},
 ];
 
 const actionColumn: BasicColumn<AdminPaymentOrder> = {

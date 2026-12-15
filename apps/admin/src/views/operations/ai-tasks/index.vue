@@ -16,7 +16,7 @@ import {
 	getAiTaskDurationTone,
 	formatOutputTps,
 	formatSecondsMs,
-	formatTokenCount,
+	formatTokenSummary,
 	projectSafeAiTaskDetail,
 	projectSafeAiTaskRows,
 	sanitizeAiTaskFilters,
@@ -161,6 +161,10 @@ const statusLabels: Record<string, string> = {
 	failed: '失败',
 	interrupted: '中断',
 };
+const operationLabels: Record<string, string> = {
+	plan: '穿搭方案',
+	mannequin_render: '假人展示图',
+};
 function formatDate(value: string | null): string {
 	return formatAiTaskCreatedAt(value);
 }
@@ -171,6 +175,20 @@ function formatCreator(row: SafeAiTaskRow): string {
 
 function renderPhotos(refs: string[], emptyText = '无照片') {
 	return h(TaskPhotoThumbnails, { sources: refs, emptyText });
+}
+
+function visualInputEmptyText(row: SafeAiTaskRow) {
+	if (row.status === 'pending') return '任务等待中';
+	if (row.status === 'processing') return '任务处理中';
+	if (row.status === 'failed') return '任务失败，无输入图';
+	return '拼接输入未留存';
+}
+
+function visualOutputEmptyText(row: SafeAiTaskRow) {
+	if (row.status === 'pending') return '任务等待中';
+	if (row.status === 'processing') return '任务处理中';
+	if (row.status === 'failed') return '任务失败，无输出图';
+	return '生成输出未留存';
 }
 
 const columns: BasicColumn<SafeAiTaskRow>[] = [
@@ -196,6 +214,13 @@ const columns: BasicColumn<SafeAiTaskRow>[] = [
 		render: (row) => formatCreator(row),
 	},
 	{
+		title: '操作',
+		key: 'operation',
+		width: 120,
+		ifShow: () => category.value === 'outfit',
+		render: (row) => (row.operation ? (operationLabels[row.operation] ?? '未提供') : '未提供'),
+	},
+	{
 		title: '状态',
 		key: 'status',
 		width: 90,
@@ -211,11 +236,13 @@ const columns: BasicColumn<SafeAiTaskRow>[] = [
 		key: 'tokens',
 		width: 110,
 		ifShow: () => category.value !== 'try_on',
-		render: (row: SafeAiTaskRow) =>
-			h('div', [
-				h('div', `↓ ${formatTokenCount(row.inputTokens)}`),
-				h('div', `↑ ${formatTokenCount(row.outputTokens)}`),
-			]),
+		render: (row: SafeAiTaskRow) => {
+			const summary = formatTokenSummary(row.inputTokens, row.outputTokens);
+			return h('div', [
+				h('div', { class: 'text-green-600' }, summary.input),
+				h('div', { class: 'text-red-600' }, summary.output),
+			]);
+		},
 	} as BasicColumn<SafeAiTaskRow>,
 	{
 		title: '耗时',
@@ -243,23 +270,37 @@ const columns: BasicColumn<SafeAiTaskRow>[] = [
 	{
 		title: '输入',
 		key: 'inputPhotos',
-		width: 300,
+		width: 200,
 		ifShow: () => category.value === 'try_on',
-		render: (row: SafeAiTaskRow) => renderPhotos(row.inputPhotoRefs, '无输入照片'),
+		render: (row: SafeAiTaskRow) => renderPhotos(row.inputPhotoRefs, visualInputEmptyText(row)),
 	} as BasicColumn<SafeAiTaskRow>,
 	{
 		title: '输出',
 		key: 'outputPhotos',
 		width: 100,
 		ifShow: () => category.value === 'try_on',
-		render: (row: SafeAiTaskRow) => renderPhotos(row.outputPhotoRefs, '无输出照片'),
+		render: (row: SafeAiTaskRow) =>
+			renderPhotos(row.outputPhotoRefs, visualOutputEmptyText(row)),
 	} as BasicColumn<SafeAiTaskRow>,
 	{
-		title: '照片',
-		key: 'photos',
-		width: 300,
+		title: '输入',
+		key: 'mannequinInputPhotos',
+		width: 200,
 		ifShow: () => category.value === 'outfit',
-		render: (row: SafeAiTaskRow) => renderPhotos(row.photoRefs, '无照片'),
+		render: (row: SafeAiTaskRow) =>
+			row.operation === 'mannequin_render'
+				? renderPhotos(row.inputPhotoRefs, visualInputEmptyText(row))
+				: h('span', { class: 'text-gray-400' }, '图生图输入'),
+	} as BasicColumn<SafeAiTaskRow>,
+	{
+		title: '输出',
+		key: 'mannequinOutputPhotos',
+		width: 100,
+		ifShow: () => category.value === 'outfit',
+		render: (row: SafeAiTaskRow) =>
+			row.operation === 'mannequin_render'
+				? renderPhotos(row.outputPhotoRefs, visualOutputEmptyText(row))
+				: h('span', { class: 'text-gray-400' }, '无图生图输出'),
 	} as BasicColumn<SafeAiTaskRow>,
 	{
 		title: '照片',

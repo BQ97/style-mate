@@ -237,8 +237,48 @@ test('generation input rejects an unsupported prompt template version', function
         ['garments/top.png'],
         [],
         'composite',
-        'visual-generation-v2',
+        'visual-generation-v3',
     ))->toThrow(InvalidArgumentException::class, 'The prompt template version is not supported.');
+});
+
+test('try-on replacement prompt states garment layering and does not rely on missing main color', function () {
+    Storage::fake('public');
+    $image = (string) InterventionImage::createImage(64, 96)->fill('ffffff')->encodeUsingFormat(Format::PNG);
+    Storage::disk('public')->put('person.png', $image);
+    Storage::disk('public')->put('garments/coat.png', $image);
+    Storage::disk('public')->put('garments/hoodie.png', $image);
+    Storage::disk('public')->put('garments/jeans.png', $image);
+    $capturedPrompt = null;
+    Image::fake(function (ImagePrompt $prompt) use (&$capturedPrompt): string {
+        $capturedPrompt = $prompt;
+
+        return base64_encode('generated-image');
+    });
+
+    VisualImageGenerator::generate(new VisualGenerationInput(
+        'person',
+        'person.png',
+        '真人；姿态：standing；构图：full body；背景：studio；原有服装全部替换为衣物参考，不得保留原服装。',
+        ['garments/coat.png', 'garments/hoodie.png', 'garments/jeans.png'],
+        [
+            ['category' => 'outerwear', 'subcategory' => 'track jacket', 'color' => null, 'secondary_color' => 'brown', 'pattern' => 'striped'],
+            ['category' => 'tops', 'subcategory' => 'hoodie', 'color' => 'white', 'secondary_color' => 'blue'],
+            ['category' => 'bottoms', 'subcategory' => 'jeans', 'color' => 'black', 'pattern' => 'solid'],
+        ],
+        'composite',
+    ));
+
+    expect($capturedPrompt->prompt)
+        ->toContain('衣物参考 1：已确认属性 [类别: outerwear；子类别: track jacket；辅色（点缀色）: brown；图案: striped]')
+        ->toContain('主色未提供，以对应参考图为准；辅色不能替代主色')
+        ->toContain('衣物参考 2：已确认属性 [类别: tops；子类别: hoodie；主色: white；辅色（点缀色）: blue]')
+        ->toContain('穿着层次：第 1 件是外套，穿在最外层上身，替换原有上身服装；若有上衣则覆盖在上衣外面，并保持参考图的开合状态：参考图敞开时不得拉合，要露出内搭的帽子、领口和胸前细节；第 2 件是上衣，穿在上身，替换原有上身服装；若有外套则穿在外套里面，露出帽子、领口、胸前图案或下摆；第 3 件是下装，穿在下身，替换原有下装。')
+        ->toContain('全部 3 件衣物同时穿上，不得遗漏')
+        ->toContain('右侧每个单元格中的衣物都要实际穿到主体身上')
+        ->toContain('参考图敞开时不得拉合')
+        ->toContain('内搭的袖口被外套遮住时，不要为了展示图案把内搭图案移到外套上')
+        ->toContain('衣物本身的印花和文字标识必须保留')
+        ->not->toContain('当前服装');
 });
 
 test('generation changes the image prompt when subject and garment attributes change', function () {
