@@ -174,7 +174,7 @@ const visibleGarments = computed(() => {
     return garments.value
 
   return garments.value.filter(garment =>
-    [garment.id, garment.category, garment.subcategory, garment.color, garment.source]
+    [garment.id, garment.category, garment.category_label, garment.subcategory, garment.subcategory_label, garment.color, garment.color_label, garment.source]
       .some(value => String(value ?? '').toLocaleLowerCase().includes(search)),
   )
 })
@@ -244,8 +244,8 @@ function cancelSelection() {
     <view v-else class="garment-list">
       <view v-for="garment in visibleGarments" :key="garment.id" class="garment-row" @click="toggleGarment(garment)">
         <view class="garment-copy">
-          <text class="garment-name">{{ garment.subcategory || garment.category || '门店衣物' }} · #{{ garment.id }}</text>
-          <text class="garment-note">{{ [garment.color, garment.source === 'store_product' ? '门店商品' : '门店衣橱'].filter(Boolean).join(' · ') }}</text>
+          <text class="garment-name">{{ garment.subcategory_label || garment.subcategory || garment.category_label || garment.category || '门店衣物' }} · #{{ garment.id }}</text>
+          <text class="garment-note">{{ [garment.color_label || garment.color, garment.source === 'store_product' ? '门店商品' : '门店衣橱'].filter(Boolean).join(' · ') }}</text>
         </view>
         <text class="garment-select" :class="{ selected: pendingIds.includes(garment.id) }">{{ pendingIds.includes(garment.id) ? '已选' : '选择' }}</text>
       </view>

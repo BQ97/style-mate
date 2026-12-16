@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { GarmentTaxonomy, TaxonomyOption } from '@/api/taxonomy'
 import type { RecognitionRecoveryRecord, RecognitionSessionScope, RecognitionTask, WardrobeItemInput } from '@/api/wardrobe'
 import {
   clearRecognitionImagesExcept,
@@ -12,6 +13,7 @@ import {
   matchesRecognitionRecoveryScope,
   rememberRecognitionImage,
 } from '@/api/wardrobe'
+import { getGarmentTaxonomy } from '@/api/taxonomy'
 import { garmentGenderLabels, topRoleLabels } from './garment-labels'
 import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
@@ -52,20 +54,190 @@ const confidenceEntries = computed(() => Object.entries(confidence.value)
   .filter(([key, value]) => confidenceLabels[key] && Number.isFinite(value))
   .map(([key, value]) => ({ label: confidenceLabels[key], value: Math.round(value * 100) })))
 let pollTimer: ReturnType<typeof setTimeout> | null = null
+const taxonomy = ref<GarmentTaxonomy | null>(null)
+const taxonomyState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
 const reviewFields = reactive({
-  category: '',
-  subcategory: '',
-  color: '',
-  secondaryColor: '',
-  pattern: '',
+  categoryId: null as number | null,
+  categoryCode: '',
+  subcategoryId: null as number | null,
+  colorId: null as number | null,
+  secondaryColorId: null as number | null,
+  patternId: null as number | null,
   gender: '' as '' | keyof typeof garmentGenderLabels,
   topRole: '' as '' | keyof typeof topRoleLabels,
-  seasons: '',
-  occasions: '',
+  seasonIds: [] as number[],
+  occasionIds: [] as number[],
   brand: '',
   size: '',
 })
+type ReviewPickerField = 'category' | 'subcategory' | 'color' | 'secondaryColor' | 'pattern'
+const pickerField = ref<ReviewPickerField | null>(null)
+const pickerVisible = computed({
+  get: () => pickerField.value !== null,
+  set: (visible: boolean) => {
+    if (!visible)
+      pickerField.value = null
+  },
+})
+const reviewTopRoleApplicable = computed(() => reviewFields.categoryCode === 'tops' || reviewFields.categoryCode === 'outerwear')
+
+function taxonomyOptions(options: TaxonomyOption[] | undefined) {
+  return (options ?? []).map(option => ({ label: option.label, value: String(option.id) }))
+}
+
+function optionalTaxonomyOptions(options: TaxonomyOption[] | undefined) {
+  return [{ label: '不设置', value: '' }, ...taxonomyOptions(options)]
+}
+
+const pickerColumns = computed(() => {
+  const category = taxonomy.value?.categories.find(item => item.id === reviewFields.categoryId)
+  switch (pickerField.value) {
+    case 'category':
+      return [{ label: '请选择', value: '' }, ...taxonomyOptions(taxonomy.value?.categories)]
+    case 'subcategory':
+      return optionalTaxonomyOptions(category?.subcategories)
+    case 'color':
+    case 'secondaryColor':
+      return optionalTaxonomyOptions(taxonomy.value?.colors)
+    case 'pattern':
+      return optionalTaxonomyOptions(taxonomy.value?.patterns)
+    default:
+      return []
+  }
+})
+
+const pickerTitle = computed(() => ({
+  category: '选择一级分类',
+  subcategory: '选择二级分类',
+  color: '选择主色',
+  secondaryColor: '选择辅色',
+  pattern: '选择图案',
+} as Record<ReviewPickerField, string>)[pickerField.value ?? 'category'])
+
+function pickerIdValue(field: ReviewPickerField) {
+  switch (field) {
+    case 'category':
+      return reviewFields.categoryId
+    case 'subcategory':
+      return reviewFields.subcategoryId
+    case 'color':
+      return reviewFields.colorId
+    case 'secondaryColor':
+      return reviewFields.secondaryColorId
+    case 'pattern':
+      return reviewFields.patternId
+  }
+}
+
+function setPickerId(field: ReviewPickerField, id: number | null) {
+  switch (field) {
+    case 'category': {
+      if (reviewFields.categoryId === id)
+        return
+      reviewFields.categoryId = id
+      reviewFields.categoryCode = taxonomy.value?.categories.find(category => category.id === id)?.code ?? ''
+      reviewFields.subcategoryId = null
+      if (reviewFields.topRole && !reviewTopRoleApplicable.value)
+        reviewFields.topRole = ''
+      break
+    }
+    case 'subcategory':
+      reviewFields.subcategoryId = id
+      break
+    case 'color':
+      reviewFields.colorId = id
+      break
+    case 'secondaryColor':
+      reviewFields.secondaryColorId = id
+      break
+    case 'pattern':
+      reviewFields.patternId = id
+      break
+  }
+}
+
+const pickerValue = computed({
+  get: () => {
+    const field = pickerField.value
+    if (!field)
+      return []
+    const id = pickerIdValue(field)
+    return [id === null ? '' : String(id)]
+  },
+  set: (values: string[]) => {
+    const field = pickerField.value
+    if (!field)
+      return
+    const value = values[0] || ''
+    setPickerId(field, value ? Number(value) : null)
+  },
+})
+
+function optionLabel(options: TaxonomyOption[] | undefined, id: number | null, emptyLabel: string) {
+  if (id === null)
+    return emptyLabel
+  return options?.find(option => option.id === id)?.label ?? '已选'
+}
+
+const categoryDisplay = computed(() => optionLabel(taxonomy.value?.categories, reviewFields.categoryId, '请选择'))
+const subcategoryDisplay = computed(() => {
+  if (reviewFields.categoryId === null)
+    return '请先选择一级分类'
+  const category = taxonomy.value?.categories.find(item => item.id === reviewFields.categoryId)
+  return optionLabel(category?.subcategories, reviewFields.subcategoryId, '未设置')
+})
+const colorDisplay = computed(() => optionLabel(taxonomy.value?.colors, reviewFields.colorId, '未设置'))
+const secondaryColorDisplay = computed(() => optionLabel(taxonomy.value?.colors, reviewFields.secondaryColorId, '未设置'))
+const patternDisplay = computed(() => optionLabel(taxonomy.value?.patterns, reviewFields.patternId, '未设置'))
+
+function openPicker(field: ReviewPickerField) {
+  if (submitting.value)
+    return
+  if (!taxonomy.value) {
+    uni.showToast({ title: '分类规则尚未加载，请稍后重试', icon: 'none' })
+    return
+  }
+  if (field === 'subcategory' && reviewFields.categoryId === null) {
+    uni.showToast({ title: '请先选择一级分类', icon: 'none' })
+    return
+  }
+  pickerField.value = field
+}
+
+function toggleId(list: number[], id: number) {
+  const index = list.indexOf(id)
+  if (index >= 0)
+    list.splice(index, 1)
+  else
+    list.push(id)
+}
+
+function toggleSeason(id: number) {
+  toggleId(reviewFields.seasonIds, id)
+}
+
+function toggleOccasion(id: number) {
+  toggleId(reviewFields.occasionIds, id)
+}
+
+async function loadTaxonomy() {
+  if (taxonomyState.value === 'loading')
+    return
+  taxonomyState.value = 'loading'
+  try {
+    taxonomy.value = await getGarmentTaxonomy()
+    taxonomyState.value = 'ready'
+    const category = taxonomy.value.categories.find(item => item.id === reviewFields.categoryId)
+    if (category)
+      reviewFields.categoryCode = category.code
+    if (reviewFields.topRole && !reviewTopRoleApplicable.value)
+      reviewFields.topRole = ''
+  }
+  catch {
+    taxonomyState.value = 'error'
+  }
+}
 
 const canConfirm = computed(() => status.value === 'succeeded' && Boolean(taskId.value && imageRef.value) && !submitting.value)
 const statusText = computed(() => ({
@@ -102,6 +274,18 @@ function resetPageRecognitionState() {
   taskError.value = ''
   status.value = 'idle'
   pollCount.value = 0
+  reviewFields.categoryId = null
+  reviewFields.categoryCode = ''
+  reviewFields.subcategoryId = null
+  reviewFields.colorId = null
+  reviewFields.secondaryColorId = null
+  reviewFields.patternId = null
+  reviewFields.gender = ''
+  reviewFields.topRole = ''
+  reviewFields.seasonIds = []
+  reviewFields.occasionIds = []
+  reviewFields.brand = ''
+  reviewFields.size = ''
 }
 
 function synchronizeSessionScope() {
@@ -166,15 +350,16 @@ function applyTask(task: RecognitionTask) {
   if (task.status === 'succeeded' && task.result) {
     candidate.value = task.result
     const attributes = task.result.attributes
-    reviewFields.category = attributes.category || ''
-    reviewFields.subcategory = attributes.subcategory || ''
-    reviewFields.color = attributes.color || ''
-    reviewFields.secondaryColor = attributes.secondary_color || ''
-    reviewFields.pattern = attributes.pattern || ''
+    reviewFields.categoryId = attributes.category_id
+    reviewFields.categoryCode = attributes.category || ''
+    reviewFields.subcategoryId = attributes.subcategory_id
+    reviewFields.colorId = attributes.color_id
+    reviewFields.secondaryColorId = attributes.secondary_color_id
+    reviewFields.patternId = attributes.pattern_id
     reviewFields.gender = attributes.gender || ''
     reviewFields.topRole = attributes.top_role || ''
-    reviewFields.seasons = attributes.seasons.join(', ')
-    reviewFields.occasions = attributes.occasions.join(', ')
+    reviewFields.seasonIds = [...attributes.season_ids]
+    reviewFields.occasionIds = [...attributes.occasion_ids]
     reviewFields.brand = attributes.brand || ''
     reviewFields.size = attributes.size || ''
     confidence.value = task.result.confidence
@@ -388,10 +573,6 @@ async function queryOrRetryRecognition() {
   await beginRecognition()
 }
 
-function splitValues(value: string) {
-  return value.split(',').map(part => part.trim()).filter(Boolean)
-}
-
 async function confirmCandidate() {
   if (submitting.value || !requireBusinessAccess())
     return
@@ -404,11 +585,11 @@ async function confirmCandidate() {
     uni.showToast({ title: '缺少原图或识别任务，不能确认入橱', icon: 'none' })
     return
   }
-  if (!reviewFields.category.trim()) {
+  if (reviewFields.categoryId === null) {
     uni.showToast({ title: '请填写衣物类别', icon: 'none' })
     return
   }
-  if (reviewFields.topRole && reviewFields.category.trim() !== 'tops' && reviewFields.category.trim() !== 'outerwear') {
+  if (reviewFields.topRole && !reviewTopRoleApplicable.value) {
     uni.showToast({ title: '上身穿着角色仅适用于上衣和外套', icon: 'none' })
     return
   }
@@ -416,15 +597,15 @@ async function confirmCandidate() {
   submitting.value = true
   try {
     const payload: WardrobeItemInput = {
-      category: reviewFields.category.trim(),
-      subcategory: reviewFields.subcategory.trim() || null,
-      color: reviewFields.color.trim() || null,
-      secondary_color: reviewFields.secondaryColor.trim() || null,
-      pattern: reviewFields.pattern.trim() || null,
+      category_id: reviewFields.categoryId,
+      subcategory_id: reviewFields.subcategoryId,
+      color_id: reviewFields.colorId,
+      secondary_color_id: reviewFields.secondaryColorId,
+      pattern_id: reviewFields.patternId,
       gender: reviewFields.gender || null,
       top_role: reviewFields.topRole || null,
-      seasons: splitValues(reviewFields.seasons),
-      occasions: splitValues(reviewFields.occasions),
+      season_ids: reviewFields.seasonIds,
+      occasion_ids: reviewFields.occasionIds,
       brand: reviewFields.brand.trim() || null,
       size: reviewFields.size.trim() || null,
       notes: null,
@@ -465,6 +646,7 @@ function openManualEntry() {
 onLoad((options) => {
   if (!requireBusinessAccess())
     return
+  void loadTaxonomy()
   const scope = synchronizeSessionScope()
   if (!scope) {
     status.value = 'error'
@@ -569,24 +751,35 @@ onUnload(() => {
       <view v-if="confidenceEntries.length" class="confidence-list">
         <text v-for="entry in confidenceEntries" :key="entry.label" class="confidence-pill">{{ entry.label }} {{ entry.value }}%</text>
       </view>
+      <view v-if="taxonomyState === 'error'" class="taxonomy-error">
+        分类规则加载失败，无法选择分类与标签。{{ ' ' }}<text class="retry-link" @click="loadTaxonomy">点击重试</text>
+      </view>
       <view class="candidate-fields">
-        <wd-input v-model="reviewFields.category" label="一级分类" placeholder="请确认类别" />
-        <wd-input v-model="reviewFields.subcategory" label="二级分类" placeholder="可选" />
-        <wd-input v-model="reviewFields.color" label="主色" placeholder="可选" />
-        <wd-input v-model="reviewFields.secondaryColor" label="辅色" placeholder="可选" />
-        <wd-input v-model="reviewFields.pattern" label="图案" placeholder="可选" />
+        <wd-cell title="一级分类" :value="categoryDisplay" is-link clickable @click="openPicker('category')" />
+        <wd-cell title="二级分类" :value="subcategoryDisplay" is-link clickable @click="openPicker('subcategory')" />
+        <wd-cell title="主色" :value="colorDisplay" is-link clickable @click="openPicker('color')" />
+        <wd-cell title="辅色" :value="secondaryColorDisplay" is-link clickable @click="openPicker('secondaryColor')" />
+        <wd-cell title="图案" :value="patternDisplay" is-link clickable @click="openPicker('pattern')" />
         <view class="choice-row">
           <text class="choice-label">适用性别</text>
           <text :class="{ selected: reviewFields.gender === '' }" @click="reviewFields.gender = ''">未设置</text>
           <text v-for="(label, value) in garmentGenderLabels" :key="value" :class="{ selected: reviewFields.gender === value }" @click="reviewFields.gender = value">{{ label }}</text>
         </view>
-        <view v-if="['tops', 'outerwear'].includes(reviewFields.category.trim())" class="choice-row">
+        <view v-if="reviewTopRoleApplicable" class="choice-row">
           <text class="choice-label">上身角色</text>
           <text :class="{ selected: reviewFields.topRole === '' }" @click="reviewFields.topRole = ''">未设置</text>
           <text v-for="(label, value) in topRoleLabels" :key="value" :class="{ selected: reviewFields.topRole === value }" @click="reviewFields.topRole = value">{{ label }}</text>
         </view>
-        <wd-input v-model="reviewFields.seasons" label="建议季节" placeholder="多个用逗号分隔" />
-        <wd-input v-model="reviewFields.occasions" label="建议场合" placeholder="多个用逗号分隔" />
+        <view class="choice-row">
+          <text class="choice-label">建议季节</text>
+          <text :class="{ selected: !reviewFields.seasonIds.length }" @click="reviewFields.seasonIds = []">不限</text>
+          <text v-for="season in taxonomy?.seasons || []" :key="season.id" :class="{ selected: reviewFields.seasonIds.includes(season.id) }" @click="toggleSeason(season.id)">{{ season.label }}</text>
+        </view>
+        <view class="choice-row">
+          <text class="choice-label">建议场合</text>
+          <text :class="{ selected: !reviewFields.occasionIds.length }" @click="reviewFields.occasionIds = []">不限</text>
+          <text v-for="occasion in taxonomy?.occasions || []" :key="occasion.id" :class="{ selected: reviewFields.occasionIds.includes(occasion.id) }" @click="toggleOccasion(occasion.id)">{{ occasion.label }}</text>
+        </view>
         <wd-input v-model="reviewFields.brand" label="品牌" placeholder="未知时保持空白" />
         <wd-input v-model="reviewFields.size" label="尺码" placeholder="未知时保持空白" />
       </view>
@@ -602,6 +795,7 @@ onUnload(() => {
         </wd-button>
       </view>
     </view>
+    <wd-picker v-model="pickerValue" v-model:visible="pickerVisible" :columns="pickerColumns" :title="pickerTitle" />
   </view>
 </template>
 
@@ -749,6 +943,16 @@ onUnload(() => {
   color: #a64b42;
   font-size: 23rpx;
   line-height: 1.5;
+}
+.taxonomy-error {
+  margin-bottom: 14rpx;
+  color: #8e493f;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+.retry-link {
+  color: #46624d;
+  text-decoration: underline;
 }
 .candidate-actions {
   display: flex;

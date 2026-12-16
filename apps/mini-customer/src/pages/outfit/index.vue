@@ -141,7 +141,7 @@ onReachBottom(load)
         <view class="h-[80rpx] w-[80rpx]">
           <GarmentImage :path="item.item_snapshot.image_ref" />
         </view>
-        <view><text class="block">{{ item.position }} · {{ item.item_snapshot.category }} · {{ item.item_snapshot.color || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ reason(item.item_snapshot.id) }}</text></view>
+        <view><text class="block">{{ item.position }} · {{ item.item_snapshot.category_label }} · {{ item.item_snapshot.color_label || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ reason(item.item_snapshot.id) }}</text></view>
       </view>
       <text class="mt-2 block text-[23rpx] text-[#68756a]">展示保存时的衣物快照，文字方案不依赖假人图。</text>
       <wd-button v-if="detail.outfit.status === 'draft'" class="mt-3" :disabled="loading" @click="saveDraft">

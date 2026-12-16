@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import type { StylePreferences } from '@/api/styling'
+import type { PreferencesInput, StylePreferences } from '@/api/styling'
 import { getPreferences, updatePreferences } from '@/api/styling'
+import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
+import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
 import { outfitError } from './errors'
 
 definePage({ style: { navigationBarTitleText: '穿搭偏好' } })
 
 const token = useTokenStore()
-const fields = [
-  { key: 'occasions', label: '常用场合', placeholder: '场合代码，逗号分隔' },
-  { key: 'styles', label: '风格', placeholder: '风格，逗号分隔' },
-  { key: 'preferred_colors', label: '偏好颜色', placeholder: '颜色代码，逗号分隔' },
-  { key: 'avoided_colors', label: '避开颜色', placeholder: '颜色代码，逗号分隔' },
-  { key: 'seasons', label: '季节', placeholder: '季节代码，逗号分隔' },
-  { key: 'size_preferences', label: '尺码', placeholder: '尺码，逗号分隔' },
-] as const
-type Field = typeof fields[number]['key']
-const form = reactive<Record<Field | 'budget_max', string>>({ occasions: '', styles: '', preferred_colors: '', avoided_colors: '', seasons: '', size_preferences: '', budget_max: '' })
+const session = () => token.hasLogin ? token.validToken : ''
+const taxonomy = useTaxonomy(session)
+const taxonomyState = taxonomy.state
+const form = reactive({
+  occasion_ids: [] as number[],
+  styles: '',
+  preferred_color_ids: [] as number[],
+  avoided_color_ids: [] as number[],
+  season_ids: [] as number[],
+  size_preferences: '',
+  budget_max: '',
+})
 const loading = ref(false)
 const saving = ref(false)
 const loaded = ref(false)
@@ -24,18 +28,27 @@ const error = ref('')
 let revision = 0
 
 function fill(p: StylePreferences) {
-  for (const { key } of fields)
-    form[key] = p[key].join(', ')
+  form.occasion_ids = [...p.occasion_ids]
+  form.styles = p.styles.join(', ')
+  form.preferred_color_ids = [...p.preferred_color_ids]
+  form.avoided_color_ids = [...p.avoided_color_ids]
+  form.season_ids = [...p.season_ids]
+  form.size_preferences = p.size_preferences.join(', ')
   form.budget_max = p.budget_max === null ? '' : String(p.budget_max)
 }
 function clearForm() {
-  for (const { key } of fields)
-    form[key] = ''
+  form.occasion_ids = []
+  form.styles = ''
+  form.preferred_color_ids = []
+  form.avoided_color_ids = []
+  form.season_ids = []
+  form.size_preferences = ''
   form.budget_max = ''
 }
 watch(() => token.hasLogin ? token.validToken : '', () => {
   revision++
   clearForm()
+  taxonomy.reset()
   loaded.value = false
   loading.value = false
   saving.value = false
@@ -44,13 +57,13 @@ watch(() => token.hasLogin ? token.validToken : '', () => {
 async function load() {
   if (!token.ensureValidSession() || loading.value)
     return
-  const session = token.validToken
+  const start = token.validToken
   const request = ++revision
   loading.value = true
   error.value = ''
   try {
     const p = await getPreferences()
-    if (request === revision && token.hasLogin && token.validToken === session) {
+    if (request === revision && token.hasLogin && token.validToken === start) {
       fill(p)
       loaded.value = true
     }
@@ -73,22 +86,22 @@ async function save() {
     error.value = '请输入有效的预算上限'
     return
   }
-  const p: StylePreferences = {
-    occasions: list(form.occasions),
+  const p: PreferencesInput = {
+    occasion_ids: [...form.occasion_ids],
     styles: list(form.styles),
-    preferred_colors: list(form.preferred_colors),
-    avoided_colors: list(form.avoided_colors),
-    seasons: list(form.seasons),
+    preferred_color_ids: [...form.preferred_color_ids],
+    avoided_color_ids: [...form.avoided_color_ids],
+    season_ids: [...form.season_ids],
     size_preferences: list(form.size_preferences),
     budget_max: budget ? Number(budget) : null,
   }
-  const session = token.validToken
+  const start = token.validToken
   const request = ++revision
   saving.value = true
   error.value = ''
   try {
     const result = await updatePreferences(p)
-    if (request === revision && token.hasLogin && session === token.validToken) {
+    if (request === revision && token.hasLogin && start === token.validToken) {
       fill(result)
       uni.showToast({ title: '偏好已保存', icon: 'success' })
     }
@@ -103,6 +116,7 @@ async function save() {
   }
 }
 onLoad(() => {
+  void taxonomy.load(true)
   void load()
 })
 </script>
@@ -110,10 +124,34 @@ onLoad(() => {
 <template>
   <view class="min-h-screen bg-[#f1f1f1] p-4">
     <view class="rounded-[18rpx] bg-white p-4">
-      <text class="block text-[24rpx] text-[#68756a]">均为选填；本次搭配条件不会修改长期偏好。场合、颜色和季节请填写服务端分类代码。</text>
+      <text class="block text-[24rpx] text-[#68756a]">均为选填；本次搭配条件不会修改长期偏好。场合、颜色和季节请从当前发布规则选择。</text>
+      <text v-if="taxonomyState.loading" class="mt-2 block text-[22rpx] text-[#899189]">分类规则加载中…</text>
+      <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
+        <text class="text-[22rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
+        <wd-button size="small" plain @click="taxonomy.load(true)">
+          重试
+        </wd-button>
+      </view>
       <text v-if="loading" class="block py-4">读取中…</text>
       <template v-if="loaded">
-        <wd-input v-for="field in fields" :key="field.key" v-model="form[field.key]" :label="field.label" :placeholder="field.placeholder" clearable />
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">常用场合</text>
+          <TaxonomyMultiSelect v-model="form.occasion_ids" :options="taxonomyState.data?.occasions ?? []" :disabled="saving" show-empty empty-label="不限" />
+        </view>
+        <wd-input v-model="form.styles" label="风格" placeholder="风格，逗号分隔" clearable />
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">偏好颜色</text>
+          <TaxonomyMultiSelect v-model="form.preferred_color_ids" :options="taxonomyState.data?.colors ?? []" :disabled="saving" show-empty empty-label="不限" />
+        </view>
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">避开颜色</text>
+          <TaxonomyMultiSelect v-model="form.avoided_color_ids" :options="taxonomyState.data?.colors ?? []" :disabled="saving" show-empty empty-label="不限" />
+        </view>
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">季节</text>
+          <TaxonomyMultiSelect v-model="form.season_ids" :options="taxonomyState.data?.seasons ?? []" :disabled="saving" show-empty empty-label="不限" />
+        </view>
+        <wd-input v-model="form.size_preferences" label="尺码" placeholder="尺码，逗号分隔" clearable />
         <wd-input v-model="form.budget_max" label="预算上限" placeholder="选填，金额" clearable />
         <wd-button class="mt-4 w-full" type="primary" :disabled="saving" :loading="saving" @click="save">
           保存偏好

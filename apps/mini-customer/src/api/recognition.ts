@@ -1,11 +1,16 @@
-import type { GarmentAttributes } from './wardrobe'
+import type { TaxonomySnapshot } from './taxonomy'
 import { httpGet, httpPost } from '@/http/http'
 import { isPublicImagePath } from './customer-image'
+import { parseTaxonomySnapshot } from './taxonomy'
 
 export type RecognitionStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
 export type CandidateField = 'category' | 'subcategory' | 'color' | 'secondary_color' | 'pattern' | 'gender' | 'top_role' | 'seasons' | 'occasions'
+export interface RecognitionAttributes extends TaxonomySnapshot {
+  gender: 'male' | 'female' | 'unisex' | null
+  top_role: 'base' | 'inner' | 'outer' | 'both' | null
+}
 export interface RecognitionResult {
-  attributes: Omit<GarmentAttributes, 'image_ref' | 'notes' | 'category'> & { category: string | null }
+  attributes: RecognitionAttributes
   confidence: Record<CandidateField, number>
   needs_review: boolean
 }
@@ -32,33 +37,26 @@ function result(value: unknown): RecognitionResult {
     throw new Error('识别结果格式无效，请重试或手动录入')
   const attributes = value.attributes
   const confidence = value.confidence
-  for (const field of ['category', 'subcategory', 'color', 'secondary_color', 'pattern'] as const) {
-    if (attributes[field] !== null && typeof attributes[field] !== 'string')
-      throw new Error('识别结果格式无效，请重试或手动录入')
-  }
   if (!(attributes.gender === null || (typeof attributes.gender === 'string' && genderValues.includes(attributes.gender as typeof genderValues[number]))))
     throw new Error('识别结果格式无效，请重试或手动录入')
   if (!(attributes.top_role === null || (typeof attributes.top_role === 'string' && topRoleValues.includes(attributes.top_role as typeof topRoleValues[number]))))
     throw new Error('识别结果格式无效，请重试或手动录入')
-  for (const field of ['seasons', 'occasions']) {
-    if (!Array.isArray(attributes[field]) || !attributes[field].every((item: unknown) => typeof item === 'string'))
-      throw new Error('识别结果格式无效，请重试或手动录入')
-  }
   for (const field of fields) {
     if (typeof confidence[field] !== 'number' || !Number.isFinite(confidence[field]) || confidence[field] < 0 || confidence[field] > 1)
       throw new Error('识别结果格式无效，请重试或手动录入')
   }
+  let snapshot: TaxonomySnapshot
+  try {
+    snapshot = parseTaxonomySnapshot(attributes)
+  }
+  catch {
+    throw new Error('识别结果格式无效，请重试或手动录入')
+  }
   return {
     attributes: {
-      category: attributes.category as string | null,
-      subcategory: attributes.subcategory as string | null,
-      color: attributes.color as string | null,
-      secondary_color: attributes.secondary_color as string | null,
-      pattern: attributes.pattern as string | null,
+      ...snapshot,
       gender: attributes.gender as 'male' | 'female' | 'unisex' | null,
       top_role: attributes.top_role as 'base' | 'inner' | 'outer' | 'both' | null,
-      seasons: attributes.seasons as string[],
-      occasions: attributes.occasions as string[],
     },
     confidence: Object.fromEntries(fields.map(field => [field, confidence[field]])) as Record<CandidateField, number>,
     needs_review: value.needs_review,

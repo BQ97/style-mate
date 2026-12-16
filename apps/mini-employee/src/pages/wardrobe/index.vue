@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { RecognitionSessionScope, WardrobeItem, WardrobeListFilters } from '@/api/wardrobe'
+import type { GarmentTaxonomy, TaxonomyOption } from '@/api/taxonomy'
+import type { RecognitionSessionScope, WardrobeItem, WardrobeListFilters, WardrobeSource } from '@/api/wardrobe'
+import { getGarmentTaxonomy } from '@/api/taxonomy'
 import { clearRecognitionImagesExcept, getWardrobeItems, isValidRecognitionScope } from '@/api/wardrobe'
 import { fetchPrivateImage } from '@/api/images'
 import { requireBusinessAccess } from '@/router/access'
@@ -15,60 +17,41 @@ const branchStore = useBranchStore()
 const tokenStore = useTokenStore()
 const userStore = useUserStore()
 const isGuest = computed(() => !tokenStore.updateNowTime().hasLogin)
-const categories = [
-  { label: '全部', value: '' },
-  { label: '上装', value: 'tops' },
-  { label: '下装', value: 'bottoms' },
-  { label: '连衣裙', value: 'dresses' },
-  { label: '外套', value: 'outerwear' },
-  { label: '鞋履', value: 'shoes' },
+const sourceOptions = [
+  { label: '全部来源', value: '' },
+  { label: '手动录入', value: 'manual' },
+  { label: '识别录入', value: 'recognition' },
+  { label: '商品候选', value: 'store_product' },
 ]
-const filterOptions = {
-  color: [
-    { label: '不限颜色', value: '' },
-    { label: '黑色', value: 'black' },
-    { label: '白色', value: 'white' },
-    { label: '蓝色', value: 'blue' },
-    { label: '红色', value: 'red' },
-    { label: '米色', value: 'beige' },
-  ],
-  season: [
-    { label: '不限季节', value: '' },
-    { label: '春', value: 'spring' },
-    { label: '夏', value: 'summer' },
-    { label: '秋', value: 'autumn' },
-    { label: '冬', value: 'winter' },
-  ],
-  occasion: [
-    { label: '不限场合', value: '' },
-    { label: '日常', value: 'daily' },
-    { label: '通勤', value: 'work' },
-    { label: '正式', value: 'formal' },
-    { label: '户外', value: 'outdoor' },
-  ],
-  source: [
-    { label: '全部来源', value: '' },
-    { label: '手动录入', value: 'manual' },
-    { label: '识别录入', value: 'recognition' },
-    { label: '商品候选', value: 'store_product' },
-  ],
-}
+const taxonomy = ref<GarmentTaxonomy | null>(null)
+const taxonomyState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const categories = computed(() => [
+  { label: '全部', value: '' },
+  ...(taxonomy.value?.categories ?? []).map(category => ({ label: category.label, value: String(category.id) })),
+])
+type FilterKey = 'category_id' | 'color_id' | 'season_id' | 'occasion_id' | 'source'
 const filters = reactive({
-  category: '',
-  color: '',
-  season: '',
-  occasion: '',
-  source: '' as '' | 'manual' | 'recognition' | 'store_product',
+  category_id: null as number | null,
+  color_id: null as number | null,
+  season_id: null as number | null,
+  occasion_id: null as number | null,
+  source: '' as '' | WardrobeSource,
 })
-const filterRows = [
-  { key: 'color', options: filterOptions.color },
-  { key: 'season', options: filterOptions.season },
-  { key: 'occasion', options: filterOptions.occasion },
-  { key: 'source', options: filterOptions.source },
-] as const
+function filterOptions(emptyLabel: string, options: TaxonomyOption[] | undefined) {
+  return [
+    { label: emptyLabel, value: '' },
+    ...(options ?? []).map(option => ({ label: option.label, value: String(option.id) })),
+  ]
+}
+const filterRows = computed(() => [
+  { key: 'color_id' as const, options: filterOptions('不限颜色', taxonomy.value?.colors) },
+  { key: 'season_id' as const, options: filterOptions('不限季节', taxonomy.value?.seasons) },
+  { key: 'occasion_id' as const, options: filterOptions('不限场合', taxonomy.value?.occasions) },
+  { key: 'source' as const, options: sourceOptions },
+])
 const activeCategory = computed({
-  get: () => filters.category,
-  set: (value: string) => setFilter('category', value),
+  get: () => filters.category_id === null ? '' : String(filters.category_id),
+  set: (value: string) => setFilter('category_id', value),
 })
 const searchQuery = ref('')
 const items = ref<WardrobeItem[]>([])
@@ -80,13 +63,31 @@ const requestState = ref<'idle' | 'loading' | 'ready' | 'error' | 'forbidden'>('
 const loadingMore = ref(false)
 const requestSequence = ref(0)
 const perPage = 20
-const hasFilters = computed(() => Object.values(filters).some(Boolean))
+const hasFilters = computed(() => Object.values(filters).some(value => value !== null && value !== ''))
+const activeCategoryLabel = computed(() => {
+  if (filters.category_id === null)
+    return '全部单品'
+  return taxonomy.value?.categories.find(category => category.id === filters.category_id)?.label ?? '已选分类'
+})
 const visibleItems = computed(() => {
   const keyword = searchQuery.value.trim().toLocaleLowerCase()
   if (!keyword)
     return items.value
   return items.value.filter((item) => {
-    const text = [item.category, item.subcategory, item.color, item.secondary_color, item.pattern, item.brand, item.notes]
+    const text = [
+      item.category,
+      item.category_label,
+      item.subcategory,
+      item.subcategory_label,
+      item.color,
+      item.color_label,
+      item.secondary_color,
+      item.secondary_color_label,
+      item.pattern,
+      item.pattern_label,
+      item.brand,
+      item.notes,
+    ]
       .filter(Boolean)
       .join(' ')
       .toLocaleLowerCase()
@@ -104,15 +105,17 @@ function errorCode(error: unknown) {
   return 0
 }
 
-function getDisplayCategory(value: string) {
-  return ({
-    tops: '上装',
-    bottoms: '下装',
-    dresses: '连衣裙',
-    outerwear: '外套',
-    shoes: '鞋履',
-    accessories: '配饰',
-  } as Record<string, string>)[value] || value
+async function loadTaxonomy() {
+  if (taxonomyState.value === 'loading')
+    return
+  taxonomyState.value = 'loading'
+  try {
+    taxonomy.value = await getGarmentTaxonomy()
+    taxonomyState.value = 'ready'
+  }
+  catch {
+    taxonomyState.value = 'error'
+  }
 }
 
 function getDisplaySource(value: WardrobeItem['source']) {
@@ -170,10 +173,10 @@ async function loadWardrobe(reset = true) {
   const query: WardrobeListFilters = {
     current_page: page.value,
     per_page: perPage,
-    ...(filters.category ? { category: filters.category } : {}),
-    ...(filters.color ? { color: filters.color } : {}),
-    ...(filters.season ? { season: filters.season } : {}),
-    ...(filters.occasion ? { occasion: filters.occasion } : {}),
+    ...(filters.category_id ? { category_id: filters.category_id } : {}),
+    ...(filters.color_id ? { color_id: filters.color_id } : {}),
+    ...(filters.season_id ? { season_id: filters.season_id } : {}),
+    ...(filters.occasion_id ? { occasion_id: filters.occasion_id } : {}),
     ...(filters.source ? { source: filters.source } : {}),
   }
 
@@ -200,14 +203,25 @@ async function loadWardrobe(reset = true) {
   }
 }
 
-function setFilter(key: keyof typeof filters, value: string) {
-  if (filters[key] === value)
-    return
-  if (key === 'source')
+function setFilter(key: FilterKey, value: string) {
+  if (key === 'source') {
+    if (filters.source === value)
+      return
     filters.source = value as typeof filters.source
-  else
-    filters[key] = value
+  }
+  else {
+    const id = value ? Number(value) : null
+    if (filters[key] === id)
+      return
+    filters[key] = id
+  }
   void loadWardrobe()
+}
+
+function isSelected(key: FilterKey, value: string) {
+  if (key === 'source')
+    return filters.source === value
+  return filters[key] === (value ? Number(value) : null)
 }
 
 function loadNextPage() {
@@ -218,12 +232,14 @@ function loadNextPage() {
 }
 
 onShow(() => {
+  void loadTaxonomy()
   void loadWardrobe()
 })
 
 onReachBottom(loadNextPage)
 
 onPullDownRefresh(() => {
+  void loadTaxonomy()
   void loadWardrobe()
 })
 
@@ -263,15 +279,18 @@ function openRecognition() {
           v-for="option in optionGroup.options"
           :key="option.value || 'all'"
           class="filter-chip"
-          :class="{ selected: filters[optionGroup.key] === option.value }"
+          :class="{ selected: isSelected(optionGroup.key, option.value) }"
           @click="setFilter(optionGroup.key, option.value)"
         >
           {{ option.label }}
         </text>
       </view>
     </view>
+    <view v-if="taxonomyState === 'error' && !taxonomy" class="search-hint" @click="loadTaxonomy">
+      分类规则加载失败，点击重试；当前仅可按来源筛选。
+    </view>
     <view class="count-row">
-      <text>{{ filters.category ? getDisplayCategory(filters.category) : '全部单品' }}</text>
+      <text>{{ activeCategoryLabel }}</text>
       <text>{{ requestState === 'ready' ? `共 ${total} 件` : isGuest ? '登录后查看' : '门店衣橱' }}</text>
     </view>
     <view v-if="searchQuery.trim()" class="search-hint">
@@ -302,8 +321,8 @@ function openRecognition() {
           <text v-else class="no-image">暂无图片</text>
           <text class="source-badge">{{ getDisplaySource(item.source) }}</text>
         </view>
-        <text class="piece-name">{{ item.subcategory || getDisplayCategory(item.category) }}</text>
-        <text class="piece-info">{{ [item.color, item.seasons.join('、')].filter(Boolean).join(' · ') || '未填写颜色与季节' }}</text>
+        <text class="piece-name">{{ item.subcategory_label || item.category_label || item.subcategory || item.category || '未分类' }}</text>
+        <text class="piece-info">{{ [item.color_label || item.color, (item.season_labels.length ? item.season_labels : item.seasons).join('、')].filter(Boolean).join(' · ') || '未填写颜色与季节' }}</text>
         <template v-if="item.source === 'store_product'">
           <text class="price">{{ item.price == null ? '未设价格' : `¥${item.price}` }} · {{ getSaleStatus(item.sale_status) }}</text>
         </template>

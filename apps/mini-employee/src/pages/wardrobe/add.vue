@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { RecognitionSessionScope, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
+import type { GarmentTaxonomy, TaxonomyOption, TaxonomySnapshot } from '@/api/taxonomy'
+import type { RecognitionSessionScope, WardrobeItem, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
+import { getGarmentTaxonomy } from '@/api/taxonomy'
 import { clearRecognitionImagesExcept, createWardrobeItem, getRecognitionTask, getRememberedRecognitionImage, getWardrobeItem, hasRequiredGarmentImage, isSameRecognitionScope, updateWardrobeItem } from '@/api/wardrobe'
 import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
@@ -12,25 +14,8 @@ definePage({ style: { navigationBarTitleText: '门店衣物' } })
 const branchStore = useBranchStore()
 const tokenStore = useTokenStore()
 const userStore = useUserStore()
-const categories = [
-  { label: '上装', value: 'tops' },
-  { label: '下装', value: 'bottoms' },
-  { label: '连衣裙', value: 'dresses' },
-  { label: '外套', value: 'outerwear' },
-  { label: '鞋履', value: 'shoes' },
-  { label: '配饰', value: 'accessories' },
-]
-const seasons = [
-  { label: '春', value: 'spring' },
-  { label: '夏', value: 'summer' },
-  { label: '秋', value: 'autumn' },
-  { label: '冬', value: 'winter' },
-  { label: '四季', value: 'all_season' },
-]
-const categoryOptions = categories.map(category => ({ label: category.label, value: category.value }))
-const seasonOptions = seasons.map(season => ({ label: season.label, value: season.value }))
-const categoryPickerVisible = ref(false)
-const seasonPickerVisible = ref(false)
+const taxonomy = ref<GarmentTaxonomy | null>(null)
+const taxonomyState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const garmentId = ref<number | null>(null)
 const recognitionTaskId = ref<number | null>(null)
 const imageRef = ref<string | null>(null)
@@ -40,15 +25,16 @@ const saveError = ref('')
 const firstShow = ref(true)
 let pageScope: RecognitionSessionScope | null = null
 const form = reactive({
-  category: '',
-  subcategory: '',
-  color: '',
-  secondaryColor: '',
-  pattern: '',
+  categoryId: null as number | null,
+  categoryCode: '',
+  subcategoryId: null as number | null,
+  colorId: null as number | null,
+  secondaryColorId: null as number | null,
+  patternId: null as number | null,
   gender: '' as '' | keyof typeof garmentGenderLabels,
   topRole: '' as '' | keyof typeof topRoleLabels,
-  seasons: [] as string[],
-  occasions: '',
+  seasonIds: [] as number[],
+  occasionIds: [] as number[],
   source: 'manual' as WardrobeSource,
   brand: '',
   size: '',
@@ -57,23 +43,174 @@ const form = reactive({
   notes: '',
   localImage: '',
 })
-const categoryPickerValue = computed({
-  get: () => [form.category],
-  set: (values: string[]) => {
-    form.category = values[0] || ''
-  },
-})
-const seasonPickerValue = computed({
-  get: () => [form.seasons[0] || ''],
-  set: (values: string[]) => {
-    form.seasons = values[0] ? [values[0]] : []
+type PickerField = 'category' | 'subcategory' | 'color' | 'secondaryColor' | 'pattern'
+const pickerField = ref<PickerField | null>(null)
+const pickerVisible = computed({
+  get: () => pickerField.value !== null,
+  set: (visible: boolean) => {
+    if (!visible)
+      pickerField.value = null
   },
 })
 const canSubmitImage = computed(() => hasRequiredGarmentImage(imageRef.value, form.localImage))
-watch(() => form.category, (category) => {
-  if (category.trim() !== 'tops' && category.trim() !== 'outerwear' && form.topRole)
-    form.topRole = ''
+const topRoleApplicable = computed(() => form.categoryCode === 'tops' || form.categoryCode === 'outerwear')
+
+function taxonomyOptions(options: TaxonomyOption[] | undefined) {
+  return (options ?? []).map(option => ({ label: option.label, value: String(option.id) }))
+}
+
+function optionalTaxonomyOptions(options: TaxonomyOption[] | undefined) {
+  return [{ label: '不设置', value: '' }, ...taxonomyOptions(options)]
+}
+
+const pickerColumns = computed(() => {
+  const category = taxonomy.value?.categories.find(item => item.id === form.categoryId)
+  switch (pickerField.value) {
+    case 'category':
+      return [{ label: '请选择', value: '' }, ...taxonomyOptions(taxonomy.value?.categories)]
+    case 'subcategory':
+      return optionalTaxonomyOptions(category?.subcategories)
+    case 'color':
+    case 'secondaryColor':
+      return optionalTaxonomyOptions(taxonomy.value?.colors)
+    case 'pattern':
+      return optionalTaxonomyOptions(taxonomy.value?.patterns)
+    default:
+      return []
+  }
 })
+
+const pickerTitle = computed(() => ({
+  category: '选择类别',
+  subcategory: '选择子类别',
+  color: '选择主色',
+  secondaryColor: '选择辅色',
+  pattern: '选择图案',
+} as Record<PickerField, string>)[pickerField.value ?? 'category'])
+
+function pickerIdValue(field: PickerField) {
+  switch (field) {
+    case 'category':
+      return form.categoryId
+    case 'subcategory':
+      return form.subcategoryId
+    case 'color':
+      return form.colorId
+    case 'secondaryColor':
+      return form.secondaryColorId
+    case 'pattern':
+      return form.patternId
+  }
+}
+
+function setPickerId(field: PickerField, id: number | null) {
+  switch (field) {
+    case 'category': {
+      if (form.categoryId === id)
+        return
+      form.categoryId = id
+      form.categoryCode = taxonomy.value?.categories.find(category => category.id === id)?.code ?? ''
+      form.subcategoryId = null
+      if (form.topRole && !topRoleApplicable.value)
+        form.topRole = ''
+      break
+    }
+    case 'subcategory':
+      form.subcategoryId = id
+      break
+    case 'color':
+      form.colorId = id
+      break
+    case 'secondaryColor':
+      form.secondaryColorId = id
+      break
+    case 'pattern':
+      form.patternId = id
+      break
+  }
+}
+
+const pickerValue = computed({
+  get: () => {
+    const field = pickerField.value
+    if (!field)
+      return []
+    const id = pickerIdValue(field)
+    return [id === null ? '' : String(id)]
+  },
+  set: (values: string[]) => {
+    const field = pickerField.value
+    if (!field)
+      return
+    const value = values[0] || ''
+    setPickerId(field, value ? Number(value) : null)
+  },
+})
+
+function optionLabel(options: TaxonomyOption[] | undefined, id: number | null, emptyLabel: string) {
+  if (id === null)
+    return emptyLabel
+  return options?.find(option => option.id === id)?.label ?? '已选'
+}
+
+const categoryDisplay = computed(() => optionLabel(taxonomy.value?.categories, form.categoryId, '请选择'))
+const subcategoryDisplay = computed(() => {
+  if (form.categoryId === null)
+    return '请先选择类别'
+  const category = taxonomy.value?.categories.find(item => item.id === form.categoryId)
+  return optionLabel(category?.subcategories, form.subcategoryId, '未设置')
+})
+const colorDisplay = computed(() => optionLabel(taxonomy.value?.colors, form.colorId, '未设置'))
+const secondaryColorDisplay = computed(() => optionLabel(taxonomy.value?.colors, form.secondaryColorId, '未设置'))
+const patternDisplay = computed(() => optionLabel(taxonomy.value?.patterns, form.patternId, '未设置'))
+
+function openPicker(field: PickerField) {
+  if (saving.value)
+    return
+  if (!taxonomy.value) {
+    uni.showToast({ title: '分类规则尚未加载，请稍后重试', icon: 'none' })
+    return
+  }
+  if (field === 'subcategory' && form.categoryId === null) {
+    uni.showToast({ title: '请先选择衣物类别', icon: 'none' })
+    return
+  }
+  pickerField.value = field
+}
+
+function toggleId(list: number[], id: number) {
+  const index = list.indexOf(id)
+  if (index >= 0)
+    list.splice(index, 1)
+  else
+    list.push(id)
+}
+
+function toggleSeason(id: number) {
+  toggleId(form.seasonIds, id)
+}
+
+function toggleOccasion(id: number) {
+  toggleId(form.occasionIds, id)
+}
+
+async function loadTaxonomy() {
+  if (taxonomyState.value === 'loading')
+    return
+  taxonomyState.value = 'loading'
+  try {
+    taxonomy.value = await getGarmentTaxonomy()
+    taxonomyState.value = 'ready'
+    const category = taxonomy.value.categories.find(item => item.id === form.categoryId)
+    if (category)
+      form.categoryCode = category.code
+    if (form.topRole && !topRoleApplicable.value)
+      form.topRole = ''
+  }
+  catch {
+    taxonomyState.value = 'error'
+  }
+}
 
 function currentPageScope(): RecognitionSessionScope | null {
   const employeeId = userStore.userInfo.userId
@@ -88,15 +225,16 @@ function resetFormForSessionChange() {
   garmentId.value = null
   recognitionTaskId.value = null
   imageRef.value = null
-  form.category = ''
-  form.subcategory = ''
-  form.color = ''
-  form.secondaryColor = ''
-  form.pattern = ''
+  form.categoryId = null
+  form.categoryCode = ''
+  form.subcategoryId = null
+  form.colorId = null
+  form.secondaryColorId = null
+  form.patternId = null
   form.gender = ''
   form.topRole = ''
-  form.seasons = []
-  form.occasions = ''
+  form.seasonIds = []
+  form.occasionIds = []
   form.source = 'manual'
   form.brand = ''
   form.size = ''
@@ -116,18 +254,6 @@ function guardPageScope() {
     return false
   }
   return true
-}
-
-function openCategoryPicker() {
-  if (saving.value)
-    return
-  categoryPickerVisible.value = true
-}
-
-function openSeasonPicker() {
-  if (saving.value)
-    return
-  seasonPickerVisible.value = true
 }
 
 function chooseImage() {
@@ -153,32 +279,21 @@ function openManualEntry() {
   uni.redirectTo({ url: '/pages/wardrobe/add' })
 }
 
-function applyItem(item: {
-  category: string
-  subcategory: string | null
-  color: string | null
-  secondary_color: string | null
-  pattern: string | null
-  gender: 'male' | 'female' | 'unisex' | null
-  top_role: 'base' | 'inner' | 'outer' | 'both' | null
-  seasons: string[]
-  occasions: string[]
-  source: WardrobeSource
-  brand: string | null
-  size: string | null
-  price: number | string | null
-  sale_status: 'available' | 'unavailable' | 'unknown' | null
-  notes: string | null
-}) {
-  form.category = item.category
-  form.subcategory = item.subcategory || ''
-  form.color = item.color || ''
-  form.secondaryColor = item.secondary_color || ''
-  form.pattern = item.pattern || ''
+function applyTaxonomyFields(item: TaxonomySnapshot) {
+  form.categoryId = item.category_id
+  form.categoryCode = item.category || ''
+  form.subcategoryId = item.subcategory_id
+  form.colorId = item.color_id
+  form.secondaryColorId = item.secondary_color_id
+  form.patternId = item.pattern_id
+  form.seasonIds = [...item.season_ids]
+  form.occasionIds = [...item.occasion_ids]
+}
+
+function applyItem(item: WardrobeItem) {
+  applyTaxonomyFields(item)
   form.gender = item.gender || ''
   form.topRole = item.top_role || ''
-  form.seasons = [...item.seasons]
-  form.occasions = item.occasions.join(', ')
   form.source = item.source
   form.brand = item.brand || ''
   form.size = item.size || ''
@@ -262,23 +377,15 @@ async function loadRecognitionCandidate(taskId: number) {
       return
     }
     const attributes = task.result.attributes
-    applyItem({
-      category: attributes.category,
-      subcategory: attributes.subcategory,
-      color: attributes.color,
-      secondary_color: attributes.secondary_color,
-      pattern: attributes.pattern,
-      gender: attributes.gender,
-      top_role: attributes.top_role,
-      seasons: attributes.seasons,
-      occasions: attributes.occasions,
-      source: 'recognition',
-      brand: attributes.brand,
-      size: attributes.size,
-      price: attributes.price,
-      sale_status: null,
-      notes: null,
-    })
+    applyTaxonomyFields(attributes)
+    form.gender = attributes.gender || ''
+    form.topRole = attributes.top_role || ''
+    form.source = 'recognition'
+    form.brand = attributes.brand || ''
+    form.size = attributes.size || ''
+    form.price = attributes.price == null ? '' : String(attributes.price)
+    form.saleStatus = 'unknown'
+    form.notes = ''
     imageRef.value = getRememberedRecognitionImage(taskId, scope) || null
     if (imageRef.value) {
       try {
@@ -313,6 +420,7 @@ async function loadRecognitionCandidate(taskId: number) {
 onLoad((options) => {
   if (!requireBusinessAccess())
     return
+  void loadTaxonomy()
   pageScope = currentPageScope()
   if (!pageScope) {
     pageState.value = 'error'
@@ -372,11 +480,11 @@ async function savePiece() {
     uni.showToast({ title: '请先确认当前门店身份', icon: 'none' })
     return
   }
-  if (!form.category) {
+  if (form.categoryId === null) {
     uni.showToast({ title: '请选择衣物类别', icon: 'none' })
     return
   }
-  if (form.topRole && form.category !== 'tops' && form.category !== 'outerwear') {
+  if (form.topRole && !topRoleApplicable.value) {
     saveError.value = '上身穿着角色仅适用于上衣和外套'
     return
   }
@@ -413,15 +521,15 @@ async function savePiece() {
     }
 
     const payload: WardrobeItemInput = {
-      category: form.category,
-      subcategory: form.subcategory.trim() || null,
-      color: form.color.trim() || null,
-      secondary_color: form.secondaryColor.trim() || null,
-      pattern: form.pattern.trim() || null,
+      category_id: form.categoryId,
+      subcategory_id: form.subcategoryId,
+      color_id: form.colorId,
+      secondary_color_id: form.secondaryColorId,
+      pattern_id: form.patternId,
       gender: form.gender || null,
       top_role: form.topRole || null,
-      seasons: form.seasons,
-      occasions: form.occasions.split(',').map(value => value.trim()).filter(Boolean),
+      season_ids: form.seasonIds,
+      occasion_ids: form.occasionIds,
       source: form.source,
       brand: form.brand.trim() || null,
       size: form.size.trim() || null,
@@ -441,15 +549,15 @@ async function savePiece() {
     if (garmentId.value) {
       const editableFields = {
         ...(imageRef.value ? { image_ref: imageRef.value } : {}),
-        category: payload.category,
-        subcategory: payload.subcategory,
-        color: payload.color,
-        secondary_color: payload.secondary_color,
-        pattern: payload.pattern,
+        category_id: payload.category_id,
+        subcategory_id: payload.subcategory_id,
+        color_id: payload.color_id,
+        secondary_color_id: payload.secondary_color_id,
+        pattern_id: payload.pattern_id,
         gender: payload.gender,
         top_role: payload.top_role,
-        seasons: payload.seasons,
-        occasions: payload.occasions,
+        season_ids: payload.season_ids,
+        occasion_ids: payload.occasion_ids,
         brand: payload.brand,
         size: payload.size,
         notes: payload.notes,
@@ -513,28 +621,39 @@ async function savePiece() {
     </view>
 
     <template v-else>
+      <view v-if="taxonomyState === 'error'" class="taxonomy-error">
+        分类规则加载失败，无法选择类别与标签。{{ ' ' }}<text class="retry-link" @click="loadTaxonomy">点击重试</text>
+      </view>
       <view class="form-card">
-        <wd-cell title="类别" :value="categories.find(item => item.value === form.category)?.label || form.category || '请选择'" is-link clickable @click="openCategoryPicker" />
-        <wd-input v-model="form.color" :disabled="saving" label="主色" placeholder="例如：米白、炭灰" />
+        <wd-cell title="类别" :value="categoryDisplay" is-link clickable @click="openPicker('category')" />
+        <wd-cell title="子类别" :value="subcategoryDisplay" is-link clickable @click="openPicker('subcategory')" />
+        <wd-cell title="主色" :value="colorDisplay" is-link clickable @click="openPicker('color')" />
         <view class="source-row">
           <text class="source-label">适用性别</text>
           <text :class="{ selected: form.gender === '' }" @click="form.gender = ''">未设置</text>
           <text v-for="(label, value) in garmentGenderLabels" :key="value" :class="{ selected: form.gender === value }" @click="form.gender = value">{{ label }}</text>
         </view>
-        <view v-if="['tops', 'outerwear'].includes(form.category)" class="source-row">
+        <view v-if="topRoleApplicable" class="source-row">
           <text class="source-label">上身角色</text>
           <text :class="{ selected: form.topRole === '' }" @click="form.topRole = ''">未设置</text>
           <text v-for="(label, value) in topRoleLabels" :key="value" :class="{ selected: form.topRole === value }" @click="form.topRole = value">{{ label }}</text>
         </view>
-        <wd-cell title="适用季节" :value="form.seasons.map(value => seasons.find(item => item.value === value)?.label || value).join('、') || '请选择'" is-link clickable @click="openSeasonPicker" />
+        <view class="source-row">
+          <text class="source-label">适用季节</text>
+          <text :class="{ selected: !form.seasonIds.length }" @click="form.seasonIds = []">不限</text>
+          <text v-for="season in taxonomy?.seasons || []" :key="season.id" :class="{ selected: form.seasonIds.includes(season.id) }" @click="toggleSeason(season.id)">{{ season.label }}</text>
+        </view>
       </view>
 
       <view class="extra-card">
         <text class="extra-title">更多属性（选填）</text>
-        <wd-input v-model="form.subcategory" :disabled="saving" label="子类别" placeholder="选填" />
-        <wd-input v-model="form.secondaryColor" :disabled="saving" label="辅色" placeholder="选填" />
-        <wd-input v-model="form.pattern" :disabled="saving" label="图案" placeholder="选填" />
-        <wd-input v-model="form.occasions" :disabled="saving" label="场合" placeholder="多个用逗号分隔" />
+        <wd-cell title="辅色" :value="secondaryColorDisplay" is-link clickable @click="openPicker('secondaryColor')" />
+        <wd-cell title="图案" :value="patternDisplay" is-link clickable @click="openPicker('pattern')" />
+        <view class="source-row">
+          <text class="source-label">适用场合</text>
+          <text :class="{ selected: !form.occasionIds.length }" @click="form.occasionIds = []">不限</text>
+          <text v-for="occasion in taxonomy?.occasions || []" :key="occasion.id" :class="{ selected: form.occasionIds.includes(occasion.id) }" @click="toggleOccasion(occasion.id)">{{ occasion.label }}</text>
+        </view>
         <wd-input v-model="form.brand" :disabled="saving" label="品牌" placeholder="选填" />
         <wd-input v-model="form.size" :disabled="saving" label="尺码" placeholder="选填" />
         <wd-input v-model="form.notes" :disabled="saving" label="备注" placeholder="选填" />
@@ -558,8 +677,7 @@ async function savePiece() {
       </view>
     </template>
 
-    <wd-picker v-model="categoryPickerValue" v-model:visible="categoryPickerVisible" :columns="categoryOptions" title="选择类别" />
-    <wd-picker v-model="seasonPickerValue" v-model:visible="seasonPickerVisible" :columns="seasonOptions" title="选择季节" />
+    <wd-picker v-model="pickerValue" v-model:visible="pickerVisible" :columns="pickerColumns" :title="pickerTitle" />
     <wd-button
       v-if="pageState === 'ready'"
       class="save-button"

@@ -19,7 +19,7 @@
 - [客户管理](#customercontroller)：4 个接口
 - [仪表盘](#dashboardcontroller)：1 个接口
 - [员工管理](#employeecontroller)：6 个接口
-- [衣物分类](#garmenttaxonomycontroller)：2 个接口
+- [衣物分类](#garmenttaxonomycontroller)：16 个接口
 - [系统健康](#healthcontroller)：1 个接口
 - [服务领取](#serviceclaimcontroller)：2 个接口
 - [门店管理](#storecontroller)：5 个接口
@@ -433,7 +433,7 @@
 #### `GET /api/admin/garment-taxonomy`
 
 - **路由名**：`admin.garment-taxonomy.show`
-- **用途**：读取当前已发布衣物分类规则。
+- **用途**：读取全部分类与标签选项，包含停用项和当前发布版本号。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
 - **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `show()`
 
@@ -441,22 +441,292 @@
 - Request 校验：`BasicRequest`
 
 **响应结果**
-- 控制器声明：`array{taxonomy: array<string, mixed>}`
+- 控制器声明：`array<string, mixed>`
+- `data` 同时包含 `taxonomy` 及展开后的 `version`、`categories`、`colors`、`patterns`、`seasons`、`occasions`、`tags`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
-#### `PUT /api/admin/garment-taxonomy`
+#### `GET /api/admin/garment-taxonomy/categories`
 
-- **路由名**：`admin.garment-taxonomy.publish`
-- **用途**：发布新的衣物分类规则并记录变更。
+- **路由名**：`admin.garment-taxonomy.categories.index`
+- **用途**：读取分类树，包含一级分类、二级分类和停用项。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
-- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `publish()`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `categories()`
 
 **请求参数**
-- Request 校验：`SaveGarmentTaxonomyRequest`
+- Request 校验：`BasicRequest`
 
 **响应结果**
-- 控制器声明：`array{taxonomy: array<string, mixed>}`
+- 控制器声明：`array<string, mixed>`
+- `data.taxonomy` 为 `{categories, version}`，同时顶层展开 `categories`、`version`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/tags`
+
+- **路由名**：`admin.garment-taxonomy.tags.index`
+- **用途**：读取颜色、图案、季节和场合标签，包含停用项。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `tags()`
+
+**请求参数**
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.taxonomy` 为 `{tags, colors, patterns, seasons, occasions, version}`，同时顶层展开这些字段。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/categories/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.categories.show`
+- **用途**：读取单个一级或二级分类选项。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `showCategory()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为 `{id, type, code, label, parent_id, status, sort_order}`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/tags/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.tags.show`
+- **用途**：读取单个颜色、图案、季节或场合标签。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `showTag()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为 `{id, type, code, label, parent_id, status, sort_order}`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `POST /api/admin/garment-taxonomy/categories`
+
+- **路由名**：`admin.garment-taxonomy.categories.store`
+- **用途**：创建一级或二级分类选项。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `createCategory()`
+
+**请求参数**
+- Request 校验：`CreateGarmentTaxonomyOptionRequest`
+- 分类接口仅允许 `type` 为 `category` 或 `subcategory`；未传 `type` 时，有 `parent_id` 按 `subcategory` 处理，否则按 `category` 处理。
+- 字段：
+  - `type`：`'sometimes' 'string' 'in:category subcategory color pattern season occasion'`
+  - `parent_id`：`'sometimes' 'nullable' 'integer' 'min:1'`
+  - `code`：`'required' 'string' 'max:100' 'regex:/^[a-z][a-z0-9_]*$/'`
+  - `label`：`'required' 'string' 'max:120'`
+  - `status`：`'sometimes' 'string' 'in:active inactive'`
+  - `sort_order`：`'sometimes' 'integer' 'min:0'`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为新建选项。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `POST /api/admin/garment-taxonomy/tags`
+
+- **路由名**：`admin.garment-taxonomy.tags.store`
+- **用途**：创建颜色、图案、季节或场合标签。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `createTag()`
+
+**请求参数**
+- Request 校验：`CreateGarmentTaxonomyOptionRequest`
+- 标签接口必须指定 `type` 为 `color`、`pattern`、`season` 或 `occasion`，且 `parent_id` 必须为空。
+- 字段规则同分类创建接口。
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为新建选项。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `PUT /api/admin/garment-taxonomy/categories/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.categories.update`
+- **用途**：修改分类选项；同时注册 `PATCH` 方法。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `updateCategory()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`UpdateGarmentTaxonomyOptionRequest`
+- 字段：
+  - `type`：`'prohibited'`
+  - `code`：`'prohibited'`
+  - `label`：`'sometimes' 'string' 'max:120'`
+  - `parent_id`：`'sometimes' 'nullable' 'integer' 'min:1'`
+  - `status`：`'sometimes' 'string' 'in:active inactive'`
+  - `sort_order`：`'sometimes' 'integer' 'min:0'`
+- `label`、`parent_id`、`status`、`sort_order` 至少提供一个；只有二级分类可以设置 `parent_id`。
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为更新后的选项。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `PUT /api/admin/garment-taxonomy/tags/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.tags.update`
+- **用途**：修改标签选项；同时注册 `PATCH` 方法。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `updateTag()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`UpdateGarmentTaxonomyOptionRequest`
+- 字段规则同分类修改接口；标签不可设置 `parent_id`。
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.option` 为更新后的选项。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `DELETE /api/admin/garment-taxonomy/categories/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.categories.destroy`
+- **用途**：删除未被业务引用的分类选项。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `deleteCategory()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array|JsonResponse`
+- 删除成功时 `data.option` 为被删除选项；仍被引用时返回 `ret=409`，`msg` 说明原因，`data` 包含 `message`、`option`、`references`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `DELETE /api/admin/garment-taxonomy/tags/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.tags.destroy`
+- **用途**：删除未被业务引用的标签选项。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `deleteTag()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array|JsonResponse`
+- 与删除分类相同：成功返回被删除选项，被引用时返回 `ret=409`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `PATCH /api/admin/garment-taxonomy/categories/reorder`
+
+- **路由名**：`admin.garment-taxonomy.categories.reorder`
+- **用途**：调整一级或指定父级下的二级分类排序；同时注册 `PUT` 方法。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `reorderCategories()`
+
+**请求参数**
+- Request 校验：`ReorderGarmentTaxonomyOptionsRequest`
+- 字段：
+  - `type`：`'sometimes' 'string' 'in:category subcategory color pattern season occasion'`
+  - `parent_id`：`'sometimes' 'nullable' 'integer' 'min:1'`
+  - `ids`：`'required' 'array' 'min:1'`
+  - `ids.*`：`'required' 'integer' 'min:1' 'distinct'`
+- 分类排序仅允许 `category` 或 `subcategory`；`subcategory` 排序需提供对应 `parent_id`。
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.categories` 为排序后的分类树。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `PATCH /api/admin/garment-taxonomy/tags/reorder`
+
+- **路由名**：`admin.garment-taxonomy.tags.reorder`
+- **用途**：调整标签排序；同时注册 `PUT` 方法。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `reorderTags()`
+
+**请求参数**
+- Request 校验：`ReorderGarmentTaxonomyOptionsRequest`
+- 字段规则同分类排序接口；必须指定 `type` 为 `color`、`pattern`、`season` 或 `occasion`。
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data.tags` 为排序后的标签分组。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/categories/{taxonomyId}/references`
+
+- **路由名**：`admin.garment-taxonomy.categories.references`
+- **用途**：统计分类选项被衣物、搭配快照、AI 任务和顾客偏好引用的数量。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `categoryReferences()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data` 为 `{option, references, count}`；`references` 每项为 `{resource, count, sample_ids}`，可能包含 `subcategories`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/tags/{taxonomyId}/references`
+
+- **路由名**：`admin.garment-taxonomy.tags.references`
+- **用途**：统计标签选项被引用的数量。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `tagReferences()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data` 为 `{option, references, count}`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
+
+#### `GET /api/admin/garment-taxonomy/references/{taxonomyId}`
+
+- **路由名**：`admin.garment-taxonomy.references`
+- **用途**：按选项编号查询任意分类或标签的引用情况。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureAdministrator`
+- **实现**：`app/Modules/Admin/Http/Controllers/GarmentTaxonomyController.php` 的 `references()`
+
+**请求参数**
+- 路径参数：
+  - `taxonomyId`：integer，必填。
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array<string, mixed>`
+- `data` 为 `{option, references, count}`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 

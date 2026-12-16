@@ -178,7 +178,7 @@ function openStoreStatus() {
       </wd-button>
     </view>
     <view v-else class="recent-empty">
-      <wd-cell v-for="item in recentItems" :key="item.id" :title="item.category" :label="[item.subcategory, item.color].filter(Boolean).join(' · ')" is-link @click="openAction(`/pages/wardrobe/detail?id=${item.id}`)">
+      <wd-cell v-for="item in recentItems" :key="item.id" :title="item.category_label || item.category" :label="[item.subcategory_label || item.subcategory, item.color_label || item.color].filter(Boolean).join(' · ')" is-link @click="openAction(`/pages/wardrobe/detail?id=${item.id}`)">
         <template #prefix>
           <image v-if="recentImages[item.id]" :src="recentImages[item.id]" mode="aspectFill" class="mr-3 h-14 w-14 rounded" />
           <view v-else class="mr-3 h-14 w-14 flex items-center justify-center rounded bg-#f1f1f1 text-2xs text-#818a81">

@@ -1,31 +1,42 @@
 <script setup lang="ts">
 import type { WardrobeFilters } from '@/api/wardrobe'
 import { getWardrobePage } from '@/api/wardrobe'
+import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
+import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import GarmentImage from './components/GarmentImage.vue'
 import { createWardrobeState, garmentDetailUrl } from './wardrobe-state'
 
 definePage({ style: { navigationBarTitleText: '我的衣橱', navigationBarBackgroundColor: '#f1f1f1', enablePullDownRefresh: true } })
 
 const tokenStore = useTokenStore()
+const session = computed(() => tokenStore.hasLogin ? tokenStore.validToken : '')
 const wardrobe = createWardrobeState(() => tokenStore.hasLogin ? tokenStore.validToken : '', getWardrobePage)
 const state = wardrobe.state
-const draft = reactive({ category: '', color: '', season: '', occasion: '', source: '' })
-const sources = [{ value: '', label: '全部来源' }, { value: 'manual', label: '手动录入' }, { value: 'recognition', label: '识别录入' }]
+const taxonomy = useTaxonomy(() => session.value)
+const taxonomyState = taxonomy.state
+const draft = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null, source: '' | 'manual' | 'recognition' }>({ category_id: null, color_id: null, season_id: null, occasion_id: null, source: '' })
+const sources: { value: '' | 'manual' | 'recognition', label: string }[] = [{ value: '', label: '全部来源' }, { value: 'manual', label: '手动录入' }, { value: 'recognition', label: '识别录入' }]
+watch(session, () => {
+  taxonomy.reset()
+}, { flush: 'sync' })
 
 function applyFilters() {
   const filters: WardrobeFilters = {}
-  for (const key of ['category', 'color', 'season', 'occasion'] as const) {
-    const value = draft[key].trim()
-    if (value)
-      filters[key] = value
-  }
+  if (draft.category_id !== null)
+    filters.category_id = draft.category_id
+  if (draft.color_id !== null)
+    filters.color_id = draft.color_id
+  if (draft.season_id !== null)
+    filters.season_id = draft.season_id
+  if (draft.occasion_id !== null)
+    filters.occasion_id = draft.occasion_id
   if (draft.source === 'manual' || draft.source === 'recognition')
     filters.source = draft.source
   void wardrobe.refresh(filters)
 }
 function resetFilters() {
-  Object.assign(draft, { category: '', color: '', season: '', occasion: '', source: '' })
+  Object.assign(draft, { category_id: null, color_id: null, season_id: null, occasion_id: null, source: '' })
   applyFilters()
 }
 function openDetail(id: number) {
@@ -35,6 +46,7 @@ function openAddPage() {
   uni.navigateTo({ url: '/pages/wardrobe/add' })
 }
 onShow(() => {
+  void taxonomy.load()
   void wardrobe.refresh()
 })
 onReachBottom(() => {
@@ -58,12 +70,29 @@ onUnmounted(wardrobe.dispose)
     </view>
     <view class="mt-5 rounded-[18rpx] bg-white p-4">
       <text class="block text-[26rpx] font-semibold">筛选衣物</text>
-      <text class="mt-1 block text-[22rpx] text-[#899189]">按分类和标签编码精确筛选，留空表示全部</text>
-      <view class="grid grid-cols-2 mt-3 gap-3">
-        <input v-model="draft.category" class="filter-input" placeholder="分类编码，如 tops" :maxlength="50">
-        <input v-model="draft.color" class="filter-input" placeholder="颜色编码，如 black" :maxlength="50">
-        <input v-model="draft.season" class="filter-input" placeholder="季节编码，如 spring" :maxlength="50">
-        <input v-model="draft.occasion" class="filter-input" placeholder="场合编码，如 daily" :maxlength="100">
+      <text class="mt-1 block text-[22rpx] text-[#899189]">按分类和标签精确筛选，留空表示全部</text>
+      <view class="mt-3">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">分类</text>
+        <TaxonomySingleSelect v-model="draft.category_id" :options="taxonomyState.data?.categories ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部分类" />
+      </view>
+      <view class="mt-3">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">颜色</text>
+        <TaxonomySingleSelect v-model="draft.color_id" :options="taxonomyState.data?.colors ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部颜色" />
+      </view>
+      <view class="mt-3">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">季节</text>
+        <TaxonomySingleSelect v-model="draft.season_id" :options="taxonomyState.data?.seasons ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部季节" />
+      </view>
+      <view class="mt-3">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">场合</text>
+        <TaxonomySingleSelect v-model="draft.occasion_id" :options="taxonomyState.data?.occasions ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部场合" />
+      </view>
+      <text v-if="taxonomyState.loading" class="mt-2 block text-[22rpx] text-[#899189]">分类规则加载中…</text>
+      <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
+        <text class="text-[22rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
+        <wd-button size="small" plain @click="taxonomy.load(true)">
+          重试
+        </wd-button>
       </view>
       <view class="mt-3 flex flex-wrap gap-2">
         <text v-for="source in sources" :key="source.label" class="source-chip" :class="{ active: draft.source === source.value }" @click="draft.source = source.value">{{ source.label }}</text>
@@ -85,8 +114,8 @@ onUnmounted(wardrobe.dispose)
         <view class="h-[320rpx]">
           <GarmentImage :path="piece.image_ref" />
         </view>
-        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory ? `${piece.category} · ${piece.subcategory}` : piece.category }}</text>
-        <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color || '未填写颜色' }} · {{ piece.seasons.join(' / ') || '未填写季节' }}</text>
+        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
+        <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>
       </view>
     </view>
     <view v-if="state.loading" class="py-5 text-center text-[24rpx] text-[#899189]">
@@ -112,12 +141,6 @@ onUnmounted(wardrobe.dispose)
 .wardrobe-page {
   background: var(--style-mate-page-background, #f1f1f1);
   color: var(--style-mate-text-primary, #252b25);
-}
-.filter-input {
-  padding: 14rpx;
-  border-radius: 12rpx;
-  background: #f2f3ee;
-  font-size: 23rpx;
 }
 .source-chip {
   padding: 12rpx 20rpx;

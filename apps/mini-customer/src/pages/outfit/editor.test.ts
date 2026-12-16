@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref, watch } from 'vue'
+import { taxonomyFixture } from '@/test-fixtures'
+import { clearOutfitDraft } from './draft'
 import Editor from './editor.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   validate: vi.fn(),
   resolve: vi.fn(),
+  taxonomy: vi.fn(),
   token: { hasLogin: true, validToken: 'token', ensureValidSession: () => true },
   user: { userInfo: { id: 8 }, fetchUserInfo: vi.fn() },
   local: { ownerId: 8, taskId: 0, outfitId: 0, createUncertain: false, bind: vi.fn() },
@@ -19,6 +22,7 @@ vi.mock('@/api/outfit', () => ({ createPlan: mocks.createPlan, getPlan: mocks.ge
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 vi.mock('@/store/user', () => ({ useUserStore: () => mocks.user }))
 vi.mock('@/store/outfit-task', () => ({ useOutfitTaskStore: () => mocks.local }))
+vi.mock('@/api/taxonomy', () => ({ getGarmentTaxonomy: mocks.taxonomy }))
 vi.mock('./plan', async importOriginal => ({ ...await importOriginal<typeof import('./plan')>(), resolvePlanItems: mocks.resolve }))
 vi.mock('./draft', async importOriginal => ({ ...await importOriginal<typeof import('./draft')>(), validateSelection: mocks.validate }))
 let show: () => void
@@ -33,12 +37,14 @@ const options = { global: { stubs: {
 } } }
 beforeEach(() => {
   vi.clearAllMocks()
+  clearOutfitDraft()
   Object.assign(mocks.local, { ownerId: 8, taskId: 0, outfitId: 0, createUncertain: false })
   Object.assign(mocks.token, { hasLogin: true, validToken: 'token' })
   Object.assign(mocks.user, { userInfo: { id: 8, gender: 'male' } })
   mocks.local.bind.mockReturnValue(true)
   mocks.validate.mockResolvedValue(0)
   mocks.resolve.mockResolvedValue([{ id: 1, kind: 'personal', category: 'tops', color: null, image_ref: null }])
+  mocks.taxonomy.mockReset().mockResolvedValue(taxonomyFixture)
   mocks.usage.mockResolvedValue({ limit: 10, used: 1, remaining: 9, resets_at: '2026-12-13T16:00:00Z' })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('reactive', reactive)
@@ -60,6 +66,9 @@ afterEach(() => {
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find(b => b.text().includes(text))!
 }
+async function chooseOccasion(wrapper: ReturnType<typeof mount>) {
+  await button(wrapper, '日常').trigger('click')
+}
 describe('outfit editor task workflow', () => {
   it('revalidates before submitting, blocks duplicate clicks and saves only one draft', async () => {
     let release!: (value: number) => void
@@ -73,6 +82,7 @@ describe('outfit editor task workflow', () => {
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
+    await chooseOccasion(wrapper)
     await wrapper.find('input').setValue('work')
     await button(wrapper, '生成文字方案').trigger('click')
     await button(wrapper, '生成文字方案').trigger('click')
@@ -80,7 +90,7 @@ describe('outfit editor task workflow', () => {
     expect(mocks.createPlan).not.toHaveBeenCalled()
     release(0)
     await flushPromises()
-    expect(mocks.createPlan).toHaveBeenCalledWith({ source: 'personal_wardrobe', occasion: 'work', plan_gender: 'male' })
+    expect(mocks.createPlan).toHaveBeenCalledWith({ source: 'personal_wardrobe', occasion_id: 5, style: 'work', plan_gender: 'male' })
     expect(wrapper.text()).toContain('简洁')
     await button(wrapper, '确认并保存方案').trigger('click')
     await flushPromises()
@@ -111,6 +121,7 @@ describe('outfit editor task workflow', () => {
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
+    await chooseOccasion(wrapper)
     await wrapper.find('input').setValue('work')
     await button(wrapper, '生成文字方案').trigger('click')
     await flushPromises()
@@ -123,6 +134,7 @@ describe('outfit editor task workflow', () => {
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
+    await chooseOccasion(wrapper)
     await wrapper.find('input').setValue('work')
     await button(wrapper, '生成文字方案').trigger('click')
     await flushPromises()
@@ -138,6 +150,7 @@ describe('outfit editor task workflow', () => {
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
+    await chooseOccasion(wrapper)
     await wrapper.find('input').setValue('work')
     await button(wrapper, '生成文字方案').trigger('click')
     await flushPromises()

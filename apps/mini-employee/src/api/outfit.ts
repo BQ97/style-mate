@@ -1,3 +1,4 @@
+import type { TaxonomySnapshot } from '@/api/taxonomy'
 import { httpDelete, httpGet, httpPost } from '@/http/http'
 
 export type OutfitStatus = 'draft' | 'saved'
@@ -9,12 +10,13 @@ export type TopRole = 'base' | 'inner' | 'outer' | 'both'
 
 export interface OutfitGenerationInput {
   source: OutfitSource
-  occasion: string
+  occasion_id: number
   plan_gender: PlanGender
   style?: string
   budget_max?: number
-  seasons?: string[]
-  excluded_colors?: string[]
+  season_ids?: number[]
+  preferred_color_ids?: number[]
+  excluded_color_ids?: number[]
   garment_ids?: number[]
 }
 
@@ -60,18 +62,11 @@ export interface OutfitRecord {
   updated_at: string
 }
 
-export interface OutfitItemSnapshot {
+export interface OutfitItemSnapshot extends TaxonomySnapshot {
   id: number
   image_ref: string | null
-  category: string | null
-  subcategory: string | null
-  color: string | null
-  secondary_color: string | null
-  pattern: string | null
   gender: GarmentGender | null
   top_role: TopRole | null
-  seasons: string[] | null
-  occasions: string[] | null
   source: string
   size: string | null
   brand: string | null
@@ -98,15 +93,11 @@ export interface OutfitPage {
   total: number
 }
 
-export interface Garment {
+export interface Garment extends TaxonomySnapshot {
   id: number
   store_id: number
   customer_id: number | null
   image_ref: string | null
-  category: string | null
-  subcategory: string | null
-  color: string | null
-  secondary_color: string | null
   gender: GarmentGender | null
   top_role: TopRole | null
   source: 'manual' | 'recognition' | 'store_product' | string

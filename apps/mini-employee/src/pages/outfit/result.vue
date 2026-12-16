@@ -51,7 +51,7 @@ function generationInput(session: ReturnType<typeof getOutfitSessionSnapshot>): 
   if (!value || typeof value !== 'object')
     return null
   const input = value as Partial<OutfitGenerationInput>
-  if (!input.source || !input.occasion || (input.plan_gender !== 'male' && input.plan_gender !== 'female'))
+  if (!input.source || typeof input.occasion_id !== 'number' || !Number.isSafeInteger(input.occasion_id) || input.occasion_id < 1 || (input.plan_gender !== 'male' && input.plan_gender !== 'female'))
     return null
   return input as OutfitGenerationInput
 }
@@ -193,7 +193,7 @@ async function saveOutfit() {
     if (savedDraftId.value === null) {
       const input = generationInput(session)
       const draft = await createOutfitDraft({
-        title: `AI 搭配 · ${input?.occasion || '门店方案'}`,
+        title: 'AI 搭配 · 门店方案',
         description: plan.value.description,
         plan_gender: plan.value.plan_gender,
         conditions: input ? { ...input } : {},
@@ -247,9 +247,9 @@ async function saveOutfit() {
           <GarmentImage :path="item.garment.image_ref" />
         </view>
         <view class="item-copy">
-          <text class="item-title">{{ item.position + 1 }}. {{ item.garment.subcategory || item.garment.category || `门店衣物 #${item.garment_id}` }}</text>
+          <text class="item-title">{{ item.position + 1 }}. {{ item.garment.subcategory_label || item.garment.subcategory || item.garment.category_label || item.garment.category || `门店衣物 #${item.garment_id}` }}</text>
           <text v-if="actualRoleLabels[index]" class="item-note">本次穿着角色：{{ actualRoleLabels[index] }}</text>
-          <text class="item-note">{{ [item.garment.color, item.reason].filter(Boolean).join(' · ') }}</text>
+          <text class="item-note">{{ [item.garment.color_label || item.garment.color, item.reason].filter(Boolean).join(' · ') }}</text>
         </view>
       </view>
     </view>

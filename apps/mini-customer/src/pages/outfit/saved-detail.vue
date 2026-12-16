@@ -250,7 +250,7 @@ onUnmounted(() => {
           <GarmentImage :path="item.item_snapshot.image_ref" />
         </view>
         <view>
-          <text class="block">{{ item.position }} · {{ item.item_snapshot.category }} · {{ item.item_snapshot.color || '未填写颜色' }}</text>
+          <text class="block">{{ item.position }} · {{ item.item_snapshot.category_label }} · {{ item.item_snapshot.color_label || '未填写颜色' }}</text>
           <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="block text-[23rpx]">{{ item.item_snapshot.gender ? `适用性别：${garmentGenderLabels[item.item_snapshot.gender]}` : '' }} {{ item.item_snapshot.top_role ? `角色：${topRoleLabels[item.item_snapshot.top_role]}` : '' }}</text>
           <text class="block">{{ snapshotReason(detail, item.item_snapshot.id) }}</text>
         </view>

@@ -558,7 +558,7 @@ onUnload(() => {
         <text v-if="!selectionLoading && !outfits.length" class="card-note">本页没有已保存方案。</text>
       </template>
       <template v-else>
-        <text v-for="item in garments" :key="item.id" class="item" @click="toggleGarment(item)">{{ selectedGarments.some(entry => entry.id === item.id) ? '✓ ' : '' }}{{ item.category || '衣物' }} · {{ item.color || '颜色未填写' }} (#{{ item.id }}){{ item.image_ref ? '' : ' · 缺少原图' }}</text>
+        <text v-for="item in garments" :key="item.id" class="item" @click="toggleGarment(item)">{{ selectedGarments.some(entry => entry.id === item.id) ? '✓ ' : '' }}{{ item.category_label || item.category || '衣物' }} · {{ item.color_label || item.color || '颜色未填写' }} (#{{ item.id }}){{ item.image_ref ? '' : ' · 缺少原图' }}</text>
         <text v-if="!selectionLoading && !garments.length" class="card-note">本页没有衣物。</text>
         <text class="card-note">已选 {{ selectedGarments.length }} / 4 件</text>
         <image v-if="imagePreview" class="preview" :src="imagePreview" mode="aspectFit" />

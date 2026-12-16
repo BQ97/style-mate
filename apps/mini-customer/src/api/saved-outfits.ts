@@ -1,5 +1,7 @@
+import type { TaxonomySnapshot } from './taxonomy'
 import { httpDelete, httpGet, httpPost } from '@/http/http'
 import { isPublicImagePath } from './customer-image'
+import { parseTaxonomySnapshot } from './taxonomy'
 
 export type RenderStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
 export interface SavedOutfit {
@@ -16,7 +18,14 @@ export interface SavedOutfit {
 }
 export interface SavedDetail {
   outfit: SavedOutfit
-  items: { garment_id: number | null, position: number, item_snapshot: { id: number, category: string, color: string | null, image_ref: string | null, source: string | null, gender: 'male' | 'female' | 'unisex' | null, top_role: 'base' | 'inner' | 'outer' | 'both' | null } }[]
+  items: { garment_id: number | null, position: number, item_snapshot: SavedSnapshot }[]
+}
+export interface SavedSnapshot extends TaxonomySnapshot {
+  id: number
+  image_ref: string | null
+  source: string | null
+  gender: 'male' | 'female' | 'unisex' | null
+  top_role: 'base' | 'inner' | 'outer' | 'both' | null
 }
 export interface RenderTask {
   task_id: number
@@ -68,13 +77,20 @@ export async function savedOutfit(outfitId: number): Promise<SavedDetail> {
     throw new Error('方案编号不匹配')
   const items = v.items.map((item: unknown) => {
     if (!record(item) || !(item.garment_id === null || id(item.garment_id)) || !Number.isSafeInteger(item.position) || item.position < 0
-      || !record(item.item_snapshot) || !id(item.item_snapshot.id) || typeof item.item_snapshot.category !== 'string'
-      || !nullableString(item.item_snapshot.color) || !(item.item_snapshot.image_ref === null || isPublicImagePath(item.item_snapshot.image_ref))
+      || !record(item.item_snapshot) || !id(item.item_snapshot.id)
+      || !(item.item_snapshot.image_ref === null || isPublicImagePath(item.item_snapshot.image_ref))
       || !(item.item_snapshot.gender === null || item.item_snapshot.gender === undefined || ['male', 'female', 'unisex'].includes(item.item_snapshot.gender as string))
       || !(item.item_snapshot.top_role === null || item.item_snapshot.top_role === undefined || ['base', 'inner', 'outer', 'both'].includes(item.item_snapshot.top_role as string))) {
       throw new Error('方案快照格式无效')
     }
-    return { garment_id: item.garment_id as number | null, position: item.position as number, item_snapshot: { id: item.item_snapshot.id, category: item.item_snapshot.category, color: item.item_snapshot.color, image_ref: item.item_snapshot.image_ref, source: typeof item.item_snapshot.source === 'string' ? item.item_snapshot.source : null, gender: (item.item_snapshot.gender ?? null) as 'male' | 'female' | 'unisex' | null, top_role: (item.item_snapshot.top_role ?? null) as 'base' | 'inner' | 'outer' | 'both' | null } }
+    let snapshot: TaxonomySnapshot
+    try {
+      snapshot = parseTaxonomySnapshot(item.item_snapshot, { requireCategory: true })
+    }
+    catch {
+      throw new Error('方案快照格式无效')
+    }
+    return { garment_id: item.garment_id as number | null, position: item.position as number, item_snapshot: { ...snapshot, id: item.item_snapshot.id, image_ref: item.item_snapshot.image_ref, source: typeof item.item_snapshot.source === 'string' ? item.item_snapshot.source : null, gender: (item.item_snapshot.gender ?? null) as 'male' | 'female' | 'unisex' | null, top_role: (item.item_snapshot.top_role ?? null) as 'base' | 'inner' | 'outer' | 'both' | null } }
   })
   return { outfit, items: items.sort((a, b) => a.position - b.position) }
 }

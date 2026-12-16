@@ -8,24 +8,38 @@ export interface Garment {
   customer_id: number
   store_id: null
   image_ref: string | null
+  category_id: number
   category: string
+  category_label: string
+  subcategory_id: number | null
   subcategory: string | null
+  subcategory_label: string | null
+  color_id: number | null
   color: string | null
+  color_label: string | null
+  secondary_color_id: number | null
   secondary_color: string | null
+  secondary_color_label: string | null
+  pattern_id: number | null
   pattern: string | null
+  pattern_label: string | null
   gender: GarmentGender | null
   top_role: TopRole | null
+  season_ids: number[]
   seasons: string[]
+  season_labels: string[]
+  occasion_ids: number[]
   occasions: string[]
+  occasion_labels: string[]
   source: 'manual' | 'recognition'
   notes: string | null
 }
 
 export interface WardrobeFilters {
-  category?: string
-  color?: string
-  season?: string
-  occasion?: string
+  category_id?: number
+  color_id?: number
+  season_id?: number
+  occasion_id?: number
   source?: 'manual' | 'recognition'
 }
 
@@ -39,15 +53,15 @@ export interface WardrobePage {
 
 export interface GarmentAttributes {
   image_ref: string | null
-  category: string
-  subcategory: string | null
-  color: string | null
-  secondary_color: string | null
-  pattern: string | null
+  category_id: number
+  subcategory_id: number | null
+  color_id: number | null
+  secondary_color_id: number | null
+  pattern_id: number | null
   gender: GarmentGender | null
   top_role: TopRole | null
-  seasons: string[]
-  occasions: string[]
+  season_ids: number[]
+  occasion_ids: number[]
   notes: string | null
 }
 
@@ -57,23 +71,41 @@ function record(value: unknown): value is Record<string, unknown> {
 function positiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
 function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
 }
-function strings(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === 'string')
+function taxonomyRef(id: unknown, code: unknown, label: unknown, required = false) {
+  if (id === null) {
+    if (required)
+      return false
+    return code === null && label === null
+  }
+  return positiveInteger(id) && nonEmptyString(code) && nonEmptyString(label)
+}
+function taxonomyList(ids: unknown, codes: unknown, labels: unknown): ids is number[] {
+  return Array.isArray(ids) && Array.isArray(codes) && Array.isArray(labels)
+    && ids.every(positiveInteger) && codes.every(nonEmptyString) && labels.every(nonEmptyString)
+    && ids.length === codes.length && codes.length === labels.length
+    && new Set(ids).size === ids.length
 }
 function nullableEnum<T extends string>(value: unknown, values: readonly T[]): value is T | null {
   return value === null || (typeof value === 'string' && values.includes(value as T))
 }
-function parseGarment(value: unknown): Garment {
+export function parseGarment(value: unknown): Garment {
   if (!record(value) || !positiveInteger(value.id) || !positiveInteger(value.customer_id) || value.store_id !== null
-    || !nullableString(value.image_ref) || typeof value.category !== 'string' || !value.category
-    || !nullableString(value.subcategory) || !nullableString(value.color) || !nullableString(value.secondary_color)
-    || !nullableString(value.pattern)
+    || !nullableString(value.image_ref)
+    || !taxonomyRef(value.category_id, value.category, value.category_label, true)
+    || !taxonomyRef(value.subcategory_id, value.subcategory, value.subcategory_label)
+    || !taxonomyRef(value.color_id, value.color, value.color_label)
+    || !taxonomyRef(value.secondary_color_id, value.secondary_color, value.secondary_color_label)
+    || !taxonomyRef(value.pattern_id, value.pattern, value.pattern_label)
     || !nullableEnum(value.gender, ['male', 'female', 'unisex'] as const)
     || !nullableEnum(value.top_role, ['base', 'inner', 'outer', 'both'] as const)
-    || !strings(value.seasons) || !strings(value.occasions)
+    || !taxonomyList(value.season_ids, value.seasons, value.season_labels)
+    || !taxonomyList(value.occasion_ids, value.occasions, value.occasion_labels)
     || (value.source !== 'manual' && value.source !== 'recognition') || !nullableString(value.notes)) {
     throw new Error('衣物数据格式无效')
   }
@@ -82,15 +114,29 @@ function parseGarment(value: unknown): Garment {
     customer_id: value.customer_id,
     store_id: null,
     image_ref: value.image_ref,
-    category: value.category,
-    subcategory: value.subcategory,
-    color: value.color,
-    secondary_color: value.secondary_color,
-    pattern: value.pattern,
+    category_id: value.category_id as number,
+    category: value.category as string,
+    category_label: value.category_label as string,
+    subcategory_id: value.subcategory_id as number | null,
+    subcategory: value.subcategory as string | null,
+    subcategory_label: value.subcategory_label as string | null,
+    color_id: value.color_id as number | null,
+    color: value.color as string | null,
+    color_label: value.color_label as string | null,
+    secondary_color_id: value.secondary_color_id as number | null,
+    secondary_color: value.secondary_color as string | null,
+    secondary_color_label: value.secondary_color_label as string | null,
+    pattern_id: value.pattern_id as number | null,
+    pattern: value.pattern as string | null,
+    pattern_label: value.pattern_label as string | null,
     gender: value.gender,
     top_role: value.top_role,
-    seasons: value.seasons,
-    occasions: value.occasions,
+    season_ids: value.season_ids as number[],
+    seasons: value.seasons as string[],
+    season_labels: value.season_labels as string[],
+    occasion_ids: value.occasion_ids as number[],
+    occasions: value.occasions as string[],
+    occasion_labels: value.occasion_labels as string[],
     source: value.source,
     notes: value.notes,
   }

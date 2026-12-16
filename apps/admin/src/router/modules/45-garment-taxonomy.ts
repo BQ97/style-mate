@@ -14,7 +14,7 @@ const routes: RouteRecordRaw[] = [
 			{
 				path: 'index',
 				name: 'garment-taxonomy_index',
-				component: () => import('@/views/placeholder/index.vue'),
+				component: () => import('@/views/garment-taxonomy/index.vue'),
 				meta: {
 					title: '分类标签',
 					description: '维护衣物识别和衣橱使用的分类与标签规则。',

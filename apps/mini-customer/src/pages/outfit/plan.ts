@@ -4,24 +4,21 @@ import { getProducts } from '@/api/styling'
 import { getWardrobeGarment } from '@/api/wardrobe'
 
 export function planInput(draft: OutfitDraft): PlanInput {
-  const occasion = draft.occasion.trim()
-  if (!occasion)
-    throw new Error('请填写本次场合代码')
+  if (draft.occasionId === null)
+    throw new Error('请选择本次场合')
   if (!draft.planGender)
     throw new Error('请选择男装或女装方案')
   const budget = draft.budget.trim()
   if (budget && (!Number.isFinite(Number(budget)) || Number(budget) < 0))
     throw new Error('请输入有效的预算上限')
-  const seasons = draft.seasons.split(/[,，]/).map(s => s.trim()).filter(Boolean)
-  const excluded = draft.excludedColors.split(/[,，]/).map(s => s.trim()).filter(Boolean)
   return {
     source: draft.source,
-    occasion,
+    occasion_id: draft.occasionId,
     plan_gender: draft.planGender,
     ...(draft.style.trim() ? { style: draft.style.trim() } : {}),
     ...(budget ? { budget_max: Number(budget) } : {}),
-    ...(seasons.length ? { seasons } : {}),
-    ...(excluded.length ? { excluded_colors: excluded } : {}),
+    ...(draft.seasonIds.length ? { season_ids: [...draft.seasonIds] } : {}),
+    ...(draft.excludedColorIds.length ? { excluded_color_ids: [...draft.excludedColorIds] } : {}),
     ...(draft.selected.length ? { garment_ids: draft.selected.map(item => item.id) } : {}),
   }
 }
@@ -32,7 +29,7 @@ export async function resolvePlanItems(items: PlanItem[]): Promise<SelectedPiece
   for (const id of Array.from(remaining)) {
     try {
       const garment = await getWardrobeGarment(id)
-      found.set(id, { id, kind: 'personal', category: garment.category, color: garment.color, image_ref: garment.image_ref, gender: garment.gender })
+      found.set(id, { id, kind: 'personal', category_id: garment.category_id, category_label: garment.category_label, color_id: garment.color_id, color_label: garment.color_label, image_ref: garment.image_ref, gender: garment.gender })
     }
     catch (error) {
       const e = error as { code?: number, statusCode?: number }
@@ -49,7 +46,7 @@ export async function resolvePlanItems(items: PlanItem[]): Promise<SelectedPiece
       lastPage = result.lastPage
       for (const product of result.data) {
         if (remaining.delete(product.id))
-          found.set(product.id, { id: product.id, kind: 'product', category: product.category, color: product.color, image_ref: product.image_ref, gender: product.gender })
+          found.set(product.id, { id: product.id, kind: 'product', category_id: product.category_id, category_label: product.category_label, color_id: product.color_id, color_label: product.color_label, image_ref: product.image_ref, gender: product.gender })
       }
     } while (remaining.size && page <= lastPage)
   }

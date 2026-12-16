@@ -119,15 +119,15 @@ function confirmDelete() {
         <GarmentImage :path="garment.image_ref" />
       </view>
       <view class="mt-5 overflow-hidden rounded-[18rpx] bg-white px-4">
-        <wd-cell title="分类" :value="garment.category" border />
-        <wd-cell title="二级分类" :value="garment.subcategory || '未填写'" border />
-        <wd-cell title="主色" :value="garment.color || '未填写'" border />
-        <wd-cell title="辅色" :value="garment.secondary_color || '未填写'" border />
-        <wd-cell title="图案" :value="garment.pattern || '未填写'" border />
+        <wd-cell title="分类" :value="garment.category_label" border />
+        <wd-cell title="二级分类" :value="garment.subcategory_label || '未填写'" border />
+        <wd-cell title="主色" :value="garment.color_label || '未填写'" border />
+        <wd-cell title="辅色" :value="garment.secondary_color_label || '未填写'" border />
+        <wd-cell title="图案" :value="garment.pattern_label || '未填写'" border />
         <wd-cell title="适用性别" :value="garment.gender ? garmentGenderLabels[garment.gender] : '未设置'" border />
         <wd-cell title="上身角色" :value="garment.top_role ? topRoleLabels[garment.top_role] : '未设置'" border />
-        <wd-cell title="季节" :value="garment.seasons.join('、') || '未填写'" border />
-        <wd-cell title="场合" :value="garment.occasions.join('、') || '未填写'" border />
+        <wd-cell title="季节" :value="garment.season_labels.join('、') || '未填写'" border />
+        <wd-cell title="场合" :value="garment.occasion_labels.join('、') || '未填写'" border />
         <wd-cell title="来源" :value="garment.source === 'manual' ? '手动录入' : '识别录入'" border />
         <wd-cell title="备注" :value="garment.notes || '未填写'" />
       </view>

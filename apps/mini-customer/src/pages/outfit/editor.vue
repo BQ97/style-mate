@@ -2,10 +2,13 @@
 import type { OutfitSource, PlanGender, SelectedPiece } from './draft'
 import type { PlanTask } from '@/api/outfit'
 import { createOutfit, createPlan, getDailyUsage, getPlan, saveOutfit } from '@/api/outfit'
+import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
 import { useOutfitTaskStore } from '@/store/outfit-task'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
+import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
+import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import { clearOutfitDraft, outfitDraft, planGenderLabels, setPlanGender, setSource, toggleSelection, validateSelection } from './draft'
 import { outfitError } from './errors'
 import { planInput, resolvePlanItems } from './plan'
@@ -17,6 +20,8 @@ const user = useUserStore()
 const local = useOutfitTaskStore()
 const session = () => token.hasLogin ? token.validToken : ''
 const draft = outfitDraft(session(), session)
+const taxonomy = useTaxonomy(session)
+const taxonomyState = taxonomy.state
 const busy = ref(false)
 const error = ref('')
 const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
@@ -40,6 +45,7 @@ function invalidate() {
 }
 watch(session, (value) => {
   invalidate()
+  taxonomy.reset()
   outfitDraft(value)
   task.value = null
   pieces.value = []
@@ -113,6 +119,7 @@ onLoad((query) => {
 })
 onShow(async () => {
   visible.value = true
+  void taxonomy.load()
   if (isTryOn.value)
     return
   try {
@@ -274,8 +281,18 @@ function retryCreate() {
       <view class="rounded-[18rpx] bg-white p-4">
         <text class="block text-[34rpx] font-semibold">本次搭配条件</text>
         <text class="mt-2 block text-[23rpx] text-[#68756a]">搭配与试穿共享每日免费次数，失败不计。{{ usage ? `今日剩余 ${usage.remaining}/${usage.limit} 次，按北京时间自然日重置。` : '额度暂不可用，以提交结果为准。' }}</text>
-        <text class="mt-2 block text-[23rpx] text-[#68756a]">草稿仅本次应用运行期间保留，不修改长期偏好。场合必填；季节和排除颜色填写代码，多个用逗号分隔。</text>
-        <wd-input v-model="draft.occasion" label="场合" placeholder="必填，如 work" clearable />
+        <text class="mt-2 block text-[23rpx] text-[#68756a]">草稿仅本次应用运行期间保留，不修改长期偏好。场合必填；季节和排除颜色请从当前发布规则选择。</text>
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">场合 *</text>
+          <TaxonomySingleSelect v-model="draft.occasionId" :options="taxonomyState.data?.occasions ?? []" :disabled="busy" />
+        </view>
+        <text v-if="taxonomyState.loading" class="mt-2 block text-[22rpx] text-[#899189]">分类规则加载中…</text>
+        <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
+          <text class="text-[22rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
+          <wd-button size="small" plain @click="taxonomy.load(true)">
+            重试
+          </wd-button>
+        </view>
         <text class="mt-4 block text-[26rpx]">本次方案类型（默认账号性别，可随时改选）</text>
         <view class="mt-3 flex flex-wrap gap-2">
           <wd-button v-for="(label, value) in planGenderLabels" :key="value" size="small" :disabled="busy" :type="draft.planGender === value ? 'primary' : 'default'" :variant="draft.planGender === value ? 'base' : 'plain'" @click="choosePlanGender(value)">
@@ -284,9 +301,15 @@ function retryCreate() {
         </view>
         <text v-if="!draft.planGender" class="mt-2 block text-[23rpx] text-[#b54747]">请选择男装或女装方案。</text>
         <wd-input v-model="draft.style" label="风格" placeholder="选填" clearable />
-        <wd-input v-model="draft.seasons" label="季节" placeholder="选填" clearable />
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">季节</text>
+          <TaxonomyMultiSelect v-model="draft.seasonIds" :options="taxonomyState.data?.seasons ?? []" :disabled="busy" show-empty empty-label="不限" />
+        </view>
         <wd-input v-model="draft.budget" label="预算上限" placeholder="选填" clearable />
-        <wd-input v-model="draft.excludedColors" label="排除颜色" placeholder="选填" clearable />
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">排除颜色</text>
+          <TaxonomyMultiSelect v-model="draft.excludedColorIds" :options="taxonomyState.data?.colors ?? []" :disabled="busy" show-empty empty-label="不排除" />
+        </view>
         <text class="mt-4 block text-[26rpx]">衣物来源（切换会移除不适用选品）</text>
         <view class="mt-3 flex flex-wrap gap-2">
           <wd-button v-for="source in sources" :key="source.value" size="small" :disabled="busy" :type="draft.source === source.value ? 'primary' : 'default'" :variant="draft.source === source.value ? 'base' : 'plain'" @click="setSource(source.value)">
@@ -298,7 +321,7 @@ function retryCreate() {
         <text class="block text-[27rpx] font-semibold">已选 {{ draft.selected.length }} 件</text>
         <text class="mt-2 block text-[23rpx] text-[#68756a]">不指定衣物时由服务端从所选来源挑选。无图衣物可用于文字方案，但后续展示图需补图。</text>
         <view v-for="item in draft.selected" :key="item.id" class="flex items-center justify-between border-b border-[#f0f1ec] py-3">
-          <text>{{ item.kind === 'personal' ? '个人' : '门店商品' }} · {{ item.category }} · {{ item.color || '未填写颜色' }}</text><text @click="toggleSelection(item)">移除</text>
+          <text>{{ item.kind === 'personal' ? '个人' : '门店商品' }} · {{ item.category_label }} · {{ item.color_label || '未填写颜色' }}</text><text @click="toggleSelection(item)">移除</text>
         </view>
         <wd-button class="mt-3" variant="plain" :disabled="busy" @click="openSelection">
           选择衣物
@@ -323,7 +346,7 @@ function retryCreate() {
               <GarmentImage :path="pieces[index].image_ref" />
             </view>
             <view class="flex-1">
-              <text class="block">{{ item.position }} · {{ pieces[index].category }} · {{ pieces[index].color || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ item.reason }}</text>
+              <text class="block">{{ item.position }} · {{ pieces[index].category_label }} · {{ pieces[index].color_label || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ item.reason }}</text>
             </view>
           </view>
           <wd-button class="mt-3 w-full" :disabled="busy || local.createUncertain" :loading="busy" @click="save">

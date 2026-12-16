@@ -2,8 +2,10 @@
 import type { SelectedPiece } from './draft'
 import { getProducts } from '@/api/styling'
 import { getWardrobePage } from '@/api/wardrobe'
+import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
+import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import { isPieceCompatible, outfitDraft, toggleSelection } from './draft'
 import { outfitError } from './errors'
 
@@ -12,8 +14,10 @@ definePage({ style: { navigationBarTitleText: '选择衣物' } })
 const token = useTokenStore()
 const session = () => token.hasLogin ? token.validToken : ''
 const draft = outfitDraft(session(), session)
+const taxonomy = useTaxonomy(session)
+const taxonomyState = taxonomy.state
 const kind = ref<'personal' | 'product'>(draft.source === 'store_products' ? 'product' : 'personal')
-const filters = reactive({ category: '', color: '', season: '', occasion: '', minPrice: '', maxPrice: '' })
+const filters = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null, minPrice: string, maxPrice: string }>({ category_id: null, color_id: null, season_id: null, occasion_id: null, minPrice: '', maxPrice: '' })
 const items = ref<SelectedPiece[]>([])
 const page = ref(0)
 const lastPage = ref(1)
@@ -31,6 +35,8 @@ function reset() {
 }
 watch(session, (value) => {
   reset()
+  taxonomy.reset()
+  Object.assign(filters, { category_id: null, color_id: null, season_id: null, occasion_id: null, minPrice: '', maxPrice: '' })
   outfitDraft(value)
 }, { flush: 'sync' })
 
@@ -44,13 +50,18 @@ async function loadMore() {
   loading.value = true
   error.value = ''
   try {
-    const category = filters.category.trim()
-    const color = filters.color.trim()
-    const common = { ...(category ? { category } : {}), ...(color ? { color } : {}) }
+    const common = {
+      ...(filters.category_id !== null ? { category_id: filters.category_id } : {}),
+      ...(filters.color_id !== null ? { color_id: filters.color_id } : {}),
+    }
     let result: { data: SelectedPiece[], lastPage: number }
     if (selectedKind === 'personal') {
-      const personal = await getWardrobePage(next, 20, { ...common, ...(filters.season.trim() ? { season: filters.season.trim() } : {}), ...(filters.occasion.trim() ? { occasion: filters.occasion.trim() } : {}) })
-      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category: item.category, color: item.color, image_ref: item.image_ref, gender: item.gender })), lastPage: personal.last_page }
+      const personal = await getWardrobePage(next, 20, {
+        ...common,
+        ...(filters.season_id !== null ? { season_id: filters.season_id } : {}),
+        ...(filters.occasion_id !== null ? { occasion_id: filters.occasion_id } : {}),
+      })
+      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender })), lastPage: personal.last_page }
     }
     else {
       const min = filters.minPrice.trim()
@@ -58,7 +69,7 @@ async function loadMore() {
       if ((min && (!Number.isFinite(Number(min)) || Number(min) < 0)) || (max && (!Number.isFinite(Number(max)) || Number(max) < 0)) || (min && max && Number(max) < Number(min)))
         throw new Error('请输入有效的价格范围')
       const products = await getProducts(next, { ...common, ...(min ? { min_price: Number(min) } : {}), ...(max ? { max_price: Number(max) } : {}) })
-      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category: item.category, color: item.color, image_ref: item.image_ref, gender: item.gender })), lastPage: products.lastPage }
+      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender })), lastPage: products.lastPage }
     }
     if (request !== revision || session() !== startSession)
       return
@@ -87,7 +98,7 @@ function refresh() {
 }
 function switchKind(value: 'personal' | 'product') {
   kind.value = value
-  Object.assign(filters, { category: '', color: '', season: '', occasion: '', minPrice: '', maxPrice: '' })
+  Object.assign(filters, { category_id: null, color_id: null, season_id: null, occasion_id: null, minPrice: '', maxPrice: '' })
   refresh()
 }
 function toggle(item: SelectedPiece) {
@@ -104,7 +115,10 @@ function genderLabel(gender: SelectedPiece['gender']) {
 function finish() {
   uni.navigateBack()
 }
-onLoad(refresh)
+onLoad(() => {
+  void taxonomy.load(true)
+  refresh()
+})
 onReachBottom(loadMore)
 </script>
 
@@ -119,17 +133,36 @@ onReachBottom(loadMore)
           获准门店商品
         </wd-button>
       </view>
-      <text class="mt-3 block text-[23rpx] text-[#68756a]">筛选为服务端精确代码匹配；不支持关键词搜索。门店商品只读。</text>
-      <wd-input v-model="filters.category" label="分类" placeholder="分类代码" clearable />
-      <wd-input v-model="filters.color" label="颜色" placeholder="颜色代码" clearable />
+      <text class="mt-3 block text-[23rpx] text-[#68756a]">按分类与标签精确筛选；不支持关键词搜索。门店商品只读。</text>
+      <view class="mt-2">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">分类</text>
+        <TaxonomySingleSelect v-model="filters.category_id" :options="taxonomyState.data?.categories ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部分类" />
+      </view>
+      <view class="mt-2">
+        <text class="mb-1 block text-[23rpx] text-[#68756a]">颜色</text>
+        <TaxonomySingleSelect v-model="filters.color_id" :options="taxonomyState.data?.colors ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部颜色" />
+      </view>
       <template v-if="kind === 'personal'">
-        <wd-input v-model="filters.season" label="季节" placeholder="季节代码" clearable />
-        <wd-input v-model="filters.occasion" label="场合" placeholder="场合代码" clearable />
+        <view class="mt-2">
+          <text class="mb-1 block text-[22rpx] text-[#68756a]">季节</text>
+          <TaxonomySingleSelect v-model="filters.season_id" :options="taxonomyState.data?.seasons ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部季节" />
+        </view>
+        <view class="mt-2">
+          <text class="mb-1 block text-[22rpx] text-[#68756a]">场合</text>
+          <TaxonomySingleSelect v-model="filters.occasion_id" :options="taxonomyState.data?.occasions ?? []" :disabled="taxonomyState.loading" show-empty empty-label="全部场合" />
+        </view>
       </template>
       <template v-else>
         <wd-input v-model="filters.minPrice" label="最低价格" placeholder="选填" clearable />
         <wd-input v-model="filters.maxPrice" label="最高价格" placeholder="选填" clearable />
       </template>
+      <text v-if="taxonomyState.loading" class="mt-2 block text-[22rpx] text-[#899189]">分类规则加载中…</text>
+      <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
+        <text class="text-[22rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
+        <wd-button size="small" plain @click="taxonomy.load(true)">
+          重试
+        </wd-button>
+      </view>
       <wd-button size="small" @click="refresh">
         应用筛选
       </wd-button>
@@ -141,7 +174,7 @@ onReachBottom(loadMore)
           <GarmentImage :path="item.image_ref" />
         </view>
         <view class="flex-1">
-          <text class="block">{{ item.category }} · {{ item.color || '未填写颜色' }} · {{ genderLabel(item.gender) }}</text>
+          <text class="block">{{ item.category_label }} · {{ item.color_label || '未填写颜色' }} · {{ genderLabel(item.gender) }}</text>
           <text v-if="!isPieceCompatible(item, draft.planGender)" class="block text-[22rpx] text-[#b54747]">不适用当前方案</text>
           <text v-if="!item.image_ref" class="text-[22rpx] text-[#8a938a]">无图，后续展示图需补图</text>
         </view>

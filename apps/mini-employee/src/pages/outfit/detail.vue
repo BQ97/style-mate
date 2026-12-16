@@ -255,9 +255,9 @@ function revokeLink(linkId: number) {
             <GarmentImage :path="item.item_snapshot.image_ref" />
           </view>
           <view class="item-copy">
-            <text class="item-title">{{ item.position + 1 }}. {{ item.item_snapshot.subcategory || item.item_snapshot.category || `衣物 #${item.garment_id}` }}</text>
+            <text class="item-title">{{ item.position + 1 }}. {{ item.item_snapshot.subcategory_label || item.item_snapshot.subcategory || item.item_snapshot.category_label || item.item_snapshot.category || `衣物 #${item.garment_id}` }}</text>
             <text v-if="actualRoleLabels[index]" class="item-note">本次穿着角色：{{ actualRoleLabels[index] }}</text>
-            <text class="item-note">{{ [item.item_snapshot.color, item.item_snapshot.pattern].filter(Boolean).join(' · ') || '快照中没有额外属性' }}</text>
+            <text class="item-note">{{ [item.item_snapshot.color_label || item.item_snapshot.color, item.item_snapshot.pattern_label || item.item_snapshot.pattern].filter(Boolean).join(' · ') || '快照中没有额外属性' }}</text>
             <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="item-note">{{ [item.item_snapshot.gender ? garmentGenderLabels[item.item_snapshot.gender] : '', item.item_snapshot.top_role ? topRoleLabels[item.item_snapshot.top_role] : ''].filter(Boolean).join(' · ') }}</text>
           </view>
         </view>

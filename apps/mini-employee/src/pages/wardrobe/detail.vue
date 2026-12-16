@@ -45,17 +45,6 @@ function resetDetailsForSessionChange() {
   status.value = 'forbidden'
 }
 
-function categoryName(category: string) {
-  return ({
-    tops: '上装',
-    bottoms: '下装',
-    dresses: '连衣裙',
-    outerwear: '外套',
-    shoes: '鞋履',
-    accessories: '配饰',
-  } as Record<string, string>)[category] || category
-}
-
 function sourceName(source: WardrobeItem['source']) {
   return source === 'store_product' ? '门店商品候选' : source === 'recognition' ? '识别录入' : '手动录入'
 }
@@ -226,18 +215,18 @@ function confirmDelete() {
         <text v-else>{{ item.image_ref ? '私有图片暂时无法读取' : '这件衣物没有照片' }}</text>
       </view>
       <view class="info-card">
-        <text class="section-title">{{ item.subcategory || categoryName(item.category) }}</text>
+        <text class="section-title">{{ item.subcategory_label || item.category_label || item.subcategory || item.category || '未分类' }}</text>
         <view class="info-row">
-          <text>类别</text><text>{{ categoryName(item.category) }}</text>
+          <text>类别</text><text>{{ item.category_label || item.category || '未分类' }}</text>
         </view>
-        <view v-if="item.subcategory" class="info-row">
-          <text>子类别</text><text>{{ item.subcategory }}</text>
+        <view v-if="item.subcategory || item.subcategory_label" class="info-row">
+          <text>子类别</text><text>{{ item.subcategory_label || item.subcategory }}</text>
         </view>
-        <view v-if="item.color || item.secondary_color" class="info-row">
-          <text>颜色</text><text>{{ [item.color, item.secondary_color].filter(Boolean).join(' / ') }}</text>
+        <view v-if="item.color || item.color_label || item.secondary_color || item.secondary_color_label" class="info-row">
+          <text>颜色</text><text>{{ [item.color_label || item.color, item.secondary_color_label || item.secondary_color].filter(Boolean).join(' / ') }}</text>
         </view>
-        <view v-if="item.pattern" class="info-row">
-          <text>图案</text><text>{{ item.pattern }}</text>
+        <view v-if="item.pattern || item.pattern_label" class="info-row">
+          <text>图案</text><text>{{ item.pattern_label || item.pattern }}</text>
         </view>
         <view class="info-row">
           <text>适用性别</text><text>{{ item.gender ? garmentGenderLabels[item.gender] : '未设置' }}</text>
@@ -245,11 +234,11 @@ function confirmDelete() {
         <view class="info-row">
           <text>上身角色</text><text>{{ item.top_role ? topRoleLabels[item.top_role] : '未设置' }}</text>
         </view>
-        <view v-if="item.seasons.length" class="info-row">
-          <text>季节</text><text>{{ item.seasons.join('、') }}</text>
+        <view v-if="item.season_labels.length || item.seasons.length" class="info-row">
+          <text>季节</text><text>{{ (item.season_labels.length ? item.season_labels : item.seasons).join('、') }}</text>
         </view>
-        <view v-if="item.occasions.length" class="info-row">
-          <text>场合</text><text>{{ item.occasions.join('、') }}</text>
+        <view v-if="item.occasion_labels.length || item.occasions.length" class="info-row">
+          <text>场合</text><text>{{ (item.occasion_labels.length ? item.occasion_labels : item.occasions).join('、') }}</text>
         </view>
         <view class="info-row">
           <text>来源</text><text>{{ sourceName(item.source) }}</text>

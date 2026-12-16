@@ -11,7 +11,7 @@ import { useTokenStore } from '@/store/token'
 
 definePage({ style: { navigationBarTitleText: '本人虚拟试穿' } })
 
-interface Piece { id: number, category: string, color: string | null, image_ref: string | null }
+interface Piece { id: number, category_label: string, color_label: string | null, image_ref: string | null }
 const token = useTokenStore()
 const session = () => token.hasLogin ? token.validToken : ''
 const personPhoto = reactive({ localPath: '', status: '' as 'empty' | 'choosing' | 'uploading' | 'succeeded' | 'failed', error: '', progress: 0 })
@@ -239,7 +239,7 @@ async function loadChoices() {
         : await getProducts(next)
       if (!active(start, rev) || request !== choiceRevision)
         return
-      choices.value.push(...result.data.map(item => ({ id: item.id, category: item.category, color: item.color, image_ref: item.image_ref })))
+      choices.value.push(...result.data.map(item => ({ id: item.id, category_label: item.category_label, color_label: item.color_label, image_ref: item.image_ref })))
       choiceLast.value = 'lastPage' in result ? result.lastPage : result.last_page
     }
     choicePage.value = next
@@ -650,7 +650,7 @@ onHide(() => {
         </button>
       </view>
       <text v-if="mode === 'outfit' && selectedOutfit" class="mt-2 block">已选：{{ selectedOutfit.outfit.title || `方案 ${selectedOutfit.outfit.id}` }}</text>
-      <text v-if="mode !== 'outfit'" class="mt-2 block">已选 {{ selectedPieces.length }} / 4 件：{{ selectedPieces.map(item => item.category).join('、') }}</text>
+      <text v-if="mode !== 'outfit'" class="mt-2 block">已选 {{ selectedPieces.length }} / 4 件：{{ selectedPieces.map(item => item.category_label).join('、') }}</text>
       <view v-for="outfit in outfits" v-show="mode === 'outfit'" :key="outfit.id" class="border-b border-[#eee] py-3" @click="selectOutfit(outfit.id)">
         {{ selectedOutfit?.outfit.id === outfit.id ? '✓ ' : '' }}{{ outfit.title || `方案 ${outfit.id}` }}
       </view>
@@ -658,7 +658,7 @@ onHide(() => {
         <view class="h-[80rpx] w-[80rpx]">
           <GarmentImage :path="item.image_ref" />
         </view>
-        <text class="flex-1">{{ item.category }} · {{ item.color || '未填写颜色' }}{{ item.image_ref ? '' : '（缺图）' }}</text>
+        <text class="flex-1">{{ item.category_label }} · {{ item.color_label || '未填写颜色' }}{{ item.image_ref ? '' : '（缺图）' }}</text>
         <text>{{ selectedPieces.some(piece => piece.id === item.id) ? '✓' : '＋' }}</text>
       </view>
       <text v-if="choiceError" class="block text-[#b54747]">{{ choiceError }}</text>

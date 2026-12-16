@@ -3,8 +3,11 @@ import type { GarmentAttributes } from '@/api/wardrobe'
 import { confirmRecognitionGarment, createWardrobeGarment, getWardrobeGarment, updateWardrobeGarment } from '@/api/wardrobe'
 import { IMAGE_PRIVACY_NOTICE } from '@/api/customer-image'
 import { useCustomerImage } from '@/hooks/useCustomerImage'
+import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
+import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
+import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import GarmentImage from './components/GarmentImage.vue'
 import { changedAttributes, formAttributes, garmentForm, garmentGenderLabels, topRoleLabels } from './garment-form'
 import { wardrobeError } from './wardrobe-state'
@@ -17,6 +20,11 @@ const userStore = useUserStore()
 const session = computed(() => tokenStore.hasLogin ? tokenStore.validToken : '')
 const image = useCustomerImage()
 const form = reactive(garmentForm())
+const taxonomy = useTaxonomy(() => session.value)
+const taxonomyState = taxonomy.state
+const selectedCategory = computed(() => taxonomyState.data?.categories.find(item => item.id === form.category_id) ?? null)
+const subcategoryOptions = computed(() => selectedCategory.value?.subcategories ?? [])
+const topRoleAllowed = computed(() => selectedCategory.value?.code === 'tops' || selectedCategory.value?.code === 'outerwear')
 const imageRef = ref<string | null>(null)
 const original = ref<GarmentAttributes | null>(null)
 const source = ref('')
@@ -33,16 +41,15 @@ const recognition = createRecognitionState(
   () => ({ token: session.value, owner: userStore.userInfo?.id ?? 0 }),
   (result, path) => {
     Object.assign(form, {
-      ...result.attributes,
-      category: result.attributes.category ?? '',
-      subcategory: result.attributes.subcategory ?? '',
-      color: result.attributes.color ?? '',
-      secondary_color: result.attributes.secondary_color ?? '',
-      pattern: result.attributes.pattern ?? '',
+      category_id: result.attributes.category_id,
+      subcategory_id: result.attributes.subcategory_id,
+      color_id: result.attributes.color_id,
+      secondary_color_id: result.attributes.secondary_color_id,
+      pattern_id: result.attributes.pattern_id,
       gender: result.attributes.gender ?? '',
       top_role: result.attributes.top_role ?? '',
-      seasons: result.attributes.seasons.join(', '),
-      occasions: result.attributes.occasions.join(', '),
+      season_ids: [...result.attributes.season_ids],
+      occasion_ids: [...result.attributes.occasion_ids],
     })
     image.reset()
     imageRef.value = path
@@ -52,13 +59,19 @@ const recognition = createRecognitionState(
 ensureRecognitionSessionCleanup(() => ({ token: tokenStore.hasLogin ? tokenStore.validToken : '', owner: userStore.userInfo?.id ?? 0 }))
 const formLocked = computed(() => saving.value || recognition.state.creating
   || (!!recognition.state.taskId && recognition.state.status !== 'succeeded'))
-watch(() => form.category, (category) => {
-  if (category.trim() !== 'tops' && category.trim() !== 'outerwear' && form.top_role)
+function syncCategory() {
+  if (!taxonomyState.data)
+    return
+  if (form.subcategory_id !== null && !subcategoryOptions.value.some(option => option.id === form.subcategory_id))
+    form.subcategory_id = null
+  if (!topRoleAllowed.value && form.top_role)
     form.top_role = ''
-})
+}
+watch([() => form.category_id, () => taxonomyState.data], syncCategory, { flush: 'sync' })
 
 function clearForIdentityChange() {
   revision++
+  taxonomy.reset()
   recognition.clear()
   Object.assign(form, garmentForm())
   imageRef.value = null
@@ -91,6 +104,8 @@ onLoad((query) => {
 
 onShow(() => {
   pageVisible = true
+  if (session.value)
+    void taxonomy.load()
   if (!isEditing.value)
     recognition.show()
 })
@@ -110,13 +125,18 @@ async function load() {
   }
   loading.value = true
   try {
+    await taxonomy.load()
     const garment = await getWardrobeGarment(id)
     if (current !== revision || token !== session.value)
       return
+    if (!taxonomyState.data) {
+      error.value = taxonomyState.error || '分类规则加载失败，请稍后重试'
+      return
+    }
     Object.assign(form, garmentForm(garment))
     imageRef.value = garment.image_ref
     source.value = garment.source
-    original.value = formAttributes(form, imageRef.value)
+    original.value = formAttributes(form, imageRef.value, taxonomyState.data)
     ready.value = true
   }
   catch (reason) {
@@ -157,9 +177,13 @@ async function save() {
     error.value = '请先完成图片上传，或取消选择'
     return
   }
+  if (!taxonomyState.data) {
+    error.value = taxonomyState.error || '分类规则加载中，请稍候'
+    return
+  }
   let attributes: GarmentAttributes
   try {
-    attributes = formAttributes(form, image.state.status === 'succeeded' ? image.state.imagePath : imageRef.value)
+    attributes = formAttributes(form, image.state.status === 'succeeded' ? image.state.imagePath : imageRef.value, taxonomyState.data)
   }
   catch (reason) {
     error.value = reason instanceof Error ? reason.message : '请检查填写内容'
@@ -217,7 +241,14 @@ onUnmounted(() => {
       </wd-button>
     </view>
     <template v-else>
-      <text class="mt-2 block text-[24rpx] text-[#818a81]">分类和标签请填写当前发布规则的编码；只有分类必填。</text>
+      <text class="mt-2 block text-[24rpx] text-[#818a81]">分类和标签来自当前发布规则；只有分类必填。</text>
+      <text v-if="taxonomyState.loading" class="mt-2 block text-[23rpx] text-[#818a81]">分类规则加载中…</text>
+      <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
+        <text class="text-[23rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
+        <wd-button size="small" plain @click="taxonomy.load(true)">
+          重试
+        </wd-button>
+      </view>
       <view class="mt-5 h-[300rpx]">
         <image v-if="image.state.localPath" class="h-full w-full rounded-[18rpx]" :src="image.state.localPath" mode="aspectFill" />
         <GarmentImage v-else :path="recognition.state.imageRef || imageRef" />
@@ -275,29 +306,29 @@ onUnmounted(() => {
         </view>
       </view>
       <view class="mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
-        <wd-cell title="分类编码 *" border>
+        <wd-cell title="分类 *" border>
           <template #value>
-            <input v-model="form.category" :disabled="formLocked" :maxlength="50" placeholder="如 tops">
+            <TaxonomySingleSelect v-model="form.category_id" :options="taxonomyState.data?.categories ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
-        <wd-cell title="二级分类编码" border>
+        <wd-cell title="二级分类" border>
           <template #value>
-            <input v-model="form.subcategory" :disabled="formLocked" :maxlength="100" placeholder="可选">
+            <TaxonomySingleSelect v-model="form.subcategory_id" :options="subcategoryOptions" :disabled="formLocked || !selectedCategory" />
           </template>
         </wd-cell>
-        <wd-cell title="主色编码" border>
+        <wd-cell title="主色" border>
           <template #value>
-            <input v-model="form.color" :disabled="formLocked" :maxlength="50" placeholder="如 black">
+            <TaxonomySingleSelect v-model="form.color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
-        <wd-cell title="辅色编码" border>
+        <wd-cell title="辅色" border>
           <template #value>
-            <input v-model="form.secondary_color" :disabled="formLocked" :maxlength="50" placeholder="可选">
+            <TaxonomySingleSelect v-model="form.secondary_color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
-        <wd-cell title="图案编码" border>
+        <wd-cell title="图案" border>
           <template #value>
-            <input v-model="form.pattern" :disabled="formLocked" :maxlength="100" placeholder="可选">
+            <TaxonomySingleSelect v-model="form.pattern_id" :options="taxonomyState.data?.patterns ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="适用性别" border>
@@ -312,7 +343,7 @@ onUnmounted(() => {
             </view>
           </template>
         </wd-cell>
-        <wd-cell v-if="['tops', 'outerwear'].includes(form.category.trim())" title="上身角色" border>
+        <wd-cell v-if="topRoleAllowed" title="上身角色" border>
           <template #value>
             <view class="flex flex-wrap justify-end gap-1">
               <wd-button size="small" :disabled="formLocked" :type="form.top_role === '' ? 'primary' : 'default'" :variant="form.top_role === '' ? 'base' : 'plain'" @click="form.top_role = ''">
@@ -324,14 +355,14 @@ onUnmounted(() => {
             </view>
           </template>
         </wd-cell>
-        <wd-cell title="季节编码" border>
+        <wd-cell title="季节" border>
           <template #value>
-            <input v-model="form.seasons" :disabled="formLocked" placeholder="多项用逗号分隔">
+            <TaxonomyMultiSelect v-model="form.season_ids" :options="taxonomyState.data?.seasons ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
-        <wd-cell title="场合编码" border>
+        <wd-cell title="场合" border>
           <template #value>
-            <input v-model="form.occasions" :disabled="formLocked" placeholder="多项用逗号分隔">
+            <TaxonomyMultiSelect v-model="form.occasion_ids" :options="taxonomyState.data?.occasions ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="来源" :value="source === 'recognition' ? '识别录入' : '手动录入'" border />

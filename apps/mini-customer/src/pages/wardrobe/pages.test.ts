@@ -1,19 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { garmentFixture, taxonomyFixture } from '@/test-fixtures'
 import Index from './index.vue'
 import Detail from './detail.vue'
 
-const mocks = vi.hoisted(() => ({ page: vi.fn(), detail: vi.fn(), token: { hasLogin: true, validToken: 'token' } }))
+const mocks = vi.hoisted(() => ({ page: vi.fn(), detail: vi.fn(), taxonomy: vi.fn(), token: { hasLogin: true, validToken: 'token' } }))
 vi.mock('@/api/wardrobe', () => ({ getWardrobePage: mocks.page, getWardrobeGarment: mocks.detail }))
+vi.mock('@/api/taxonomy', () => ({ getGarmentTaxonomy: mocks.taxonomy }))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 
 let show: () => void
 let load: (query: { id: string }) => void
-const item = { id: 8, customer_id: 1, store_id: null, image_ref: null, category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: ['daily'], source: 'manual', notes: '备注' }
+const item = garmentFixture({ notes: '备注' })
 const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-empty': true, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }}: {{ value }}</div>' } } } }
+const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.findAll('button').find(item => item.text() === text)!
 
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.stubGlobal('definePage', vi.fn())
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('reactive', reactive)
@@ -30,6 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('onPullDownRefresh', vi.fn())
   mocks.token.hasLogin = true
   mocks.token.validToken = 'token'
+  mocks.taxonomy.mockReset().mockResolvedValue(taxonomyFixture)
   mocks.page.mockReset().mockResolvedValue({ data: [item], current_page: 1, last_page: 1, per_page: 20, total: 1 })
   mocks.detail.mockReset().mockResolvedValue(item)
 })
@@ -39,11 +44,17 @@ describe('wardrobe pages', () => {
     const wrapper = mount(Index, options)
     show()
     await flushPromises()
-    await wrapper.findAll('input')[0].setValue('tops')
-    const buttons = wrapper.findAll('button')
-    await buttons[0].trigger('click')
+    expect(mocks.taxonomy).toHaveBeenCalledOnce()
+    await button(wrapper, '上衣').trigger('click')
+    await button(wrapper, '黑色').trigger('click')
+    await button(wrapper, '春季').trigger('click')
+    await button(wrapper, '日常').trigger('click')
+    await wrapper.findAll('text').find(node => node.text() === '手动录入')!.trigger('click')
+    await button(wrapper, '应用筛选').trigger('click')
     await flushPromises()
-    expect(mocks.page).toHaveBeenLastCalledWith(1, 20, { category: 'tops' })
+    expect(mocks.page).toHaveBeenLastCalledWith(1, 20, { category_id: 1, color_id: 2, season_id: 3, occasion_id: 5, source: 'manual' })
+    expect(wrapper.text()).toContain('上衣')
+    expect(wrapper.text()).toContain('黑色 · 春季')
     const card = wrapper.findComponent({ name: 'GarmentImage' }).element.parentElement?.parentElement
     expect(card).toBeTruthy()
     card!.click()
@@ -56,6 +67,9 @@ describe('wardrobe pages', () => {
     show()
     await flushPromises()
     expect(mocks.detail).toHaveBeenCalledWith(8)
+    expect(wrapper.text()).toContain('主色')
+    expect(wrapper.text()).toContain('黑色')
+    expect(wrapper.text()).toContain('上衣')
     expect(wrapper.text()).toContain('备注')
     mocks.detail.mockRejectedValueOnce({ code: 404 })
     show()

@@ -47,14 +47,14 @@ describe('toWardrobeQuery', () => {
     expect(toWardrobeQuery({
       current_page: 2,
       per_page: 20,
-      category: 'tops',
-      season: 'winter',
+      category_id: 3,
+      season_id: 2,
       source: 'store_product',
     })).toEqual({
       current_page: 2,
       per_page: 20,
-      category: 'tops',
-      season: 'winter',
+      category_id: 3,
+      season_id: 2,
       source: 'store_product',
     })
   })
@@ -63,16 +63,16 @@ describe('toWardrobeQuery', () => {
     expect(toWardrobeQuery({
       current_page: 1,
       per_page: 20,
-      color: '',
-      occasion: '',
+      color_id: 0,
+      occasion_id: 0,
     })).toEqual({ current_page: 1, per_page: 20 })
   })
 
   it('uses the verified employee routes and HTTP verbs for wardrobe and recognition operations', async () => {
     const item = {
-      category: 'tops',
+      category_id: 7,
       source: 'manual' as const,
-      color: 'blue',
+      color_id: 3,
     }
 
     httpMocks.httpGet.mockResolvedValueOnce({ current_page: 1, last_page: 1, per_page: 20, total: 0, data: [] })
@@ -90,7 +90,7 @@ describe('toWardrobeQuery', () => {
     await getWardrobeItems({ current_page: 1, per_page: 20 })
     await getWardrobeItem(12)
     await createWardrobeItem(item)
-    await updateWardrobeItem(12, { color: 'red' })
+    await updateWardrobeItem(12, { color_id: 4 })
     await deleteWardrobeItem(12)
     await createRecognitionTask('private/garment.png')
     await getRecognitionTask(17)
@@ -101,7 +101,7 @@ describe('toWardrobeQuery', () => {
     expect(httpMocks.http).toHaveBeenCalledWith({
       url: '/employee/wardrobe/items/12',
       method: 'PATCH',
-      data: { color: 'red' },
+      data: { color_id: 4 },
     })
     expect(httpMocks.httpDelete).toHaveBeenCalledWith('/employee/wardrobe/items/12')
     expect(httpMocks.httpPost).toHaveBeenNthCalledWith(2, '/employee/wardrobe/recognition-tasks', { image_ref: 'private/garment.png' })
@@ -171,14 +171,28 @@ describe('recognition task responses', () => {
     result: {
       attributes: {
         category: 'tops',
+        category_id: 1,
+        category_label: '上衣',
         subcategory: 'shirt',
+        subcategory_id: 11,
+        subcategory_label: '衬衫',
         color: 'blue',
+        color_id: 5,
+        color_label: '蓝色',
         secondary_color: null,
+        secondary_color_id: null,
+        secondary_color_label: null,
         pattern: 'plain',
+        pattern_id: 21,
+        pattern_label: '纯色',
         gender: null,
         top_role: null,
         seasons: ['spring'],
+        season_ids: [31],
+        season_labels: ['春季'],
         occasions: ['daily'],
+        occasion_ids: [41],
+        occasion_labels: ['日常'],
         brand: null,
         size: null,
         price: null,

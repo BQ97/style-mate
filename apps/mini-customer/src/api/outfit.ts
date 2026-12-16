@@ -1,14 +1,16 @@
+import type { TaxonomySnapshot } from './taxonomy'
 import { httpGet, httpPost } from '@/http/http'
 import type { OutfitSource } from '@/pages/outfit/draft'
+import { parseTaxonomySnapshot } from './taxonomy'
 
 export interface PlanInput {
   source: OutfitSource
-  occasion: string
+  occasion_id: number
   plan_gender: 'male' | 'female'
   style?: string
   budget_max?: number
-  seasons?: string[]
-  excluded_colors?: string[]
+  season_ids?: number[]
+  excluded_color_ids?: number[]
   garment_ids?: number[]
 }
 export interface PlanItem { garment_id: number, position: number, reason: string }
@@ -20,10 +22,8 @@ export interface PlanTask {
   error_message: string | null
 }
 export interface DailyUsage { limit: number, used: number, remaining: number, resets_at: string }
-export interface Snapshot {
+export interface Snapshot extends TaxonomySnapshot {
   id: number
-  category: string
-  color: string | null
   image_ref: string | null
   gender: 'male' | 'female' | 'unisex' | null
   top_role: 'base' | 'inner' | 'outer' | 'both' | null
@@ -94,19 +94,24 @@ function parseDetail(v: unknown): OutfitDetail {
     throw new Error('方案数据格式无效')
   const outfit = parseOutfit(v.outfit)
   const items = v.items.map((item: unknown) => {
-    if (!record(item) || !nullableId(item.garment_id) || !nonnegativeInteger(item.position) || !record(item.item_snapshot) || !id(item.item_snapshot.id) || typeof item.item_snapshot.category !== 'string' || !nullable(item.item_snapshot.color) || !nullable(item.item_snapshot.image_ref)
+    if (!record(item) || !nullableId(item.garment_id) || !nonnegativeInteger(item.position) || !record(item.item_snapshot) || !id(item.item_snapshot.id) || !nullable(item.item_snapshot.image_ref)
       || !(item.item_snapshot.gender === null || item.item_snapshot.gender === undefined || ['male', 'female', 'unisex'].includes(item.item_snapshot.gender as string))
       || !(item.item_snapshot.top_role === null || item.item_snapshot.top_role === undefined || ['base', 'inner', 'outer', 'both'].includes(item.item_snapshot.top_role as string))) {
+      throw new Error('方案快照格式无效')
+    }
+    let snapshot: TaxonomySnapshot
+    try {
+      snapshot = parseTaxonomySnapshot(item.item_snapshot, { requireCategory: true })
+    }
+    catch {
       throw new Error('方案快照格式无效')
     }
     return {
       garment_id: item.garment_id,
       position: item.position,
       item_snapshot: {
-        ...item.item_snapshot,
+        ...snapshot,
         id: item.item_snapshot.id,
-        category: item.item_snapshot.category,
-        color: item.item_snapshot.color,
         image_ref: item.item_snapshot.image_ref,
         gender: (item.item_snapshot.gender ?? null) as 'male' | 'female' | 'unisex' | null,
         top_role: (item.item_snapshot.top_role ?? null) as 'base' | 'inner' | 'outer' | 'both' | null,

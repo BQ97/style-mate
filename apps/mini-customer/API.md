@@ -19,7 +19,7 @@
 - [系统健康](#healthcontroller)：1 个接口
 - [搭配方案](#outfitcontroller)：12 个接口
 - [门店商品](#productcontroller)：1 个接口
-- [个人系统](#systemcontroller)：6 个接口
+- [个人系统](#systemcontroller)：7 个接口
 - [虚拟试穿](#tryoncontroller)：5 个接口
 - [衣橱管理](#wardrobecontroller)：5 个接口
 
@@ -44,6 +44,7 @@
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, result: array<string, mixed>|null}}`
+- `result` 中的分类与标签同时返回稳定 ID、`code` 和展示名称（如 `category_id`、`category`、`category_label`）；无法匹配发布规则时对应 ID 为 `null`，并返回 `needs_review=true`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -177,6 +178,16 @@
 
 **请求参数**
 - Request 校验：`OutfitGenerationRequest`
+- 字段：
+  - `source`：`'required' 'in:personal_wardrobe store_products mixed'`
+  - `plan_gender`：`'required' 'in:male female'`
+  - `occasion_id`：必填，须为启用中的场合选项 ID。
+  - `style`：`'nullable' 'string' 'max:100'`
+  - `budget_max`：`'nullable' 'numeric' 'min:0'`
+  - `season_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用季节 ID。
+  - `preferred_color_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用颜色 ID。
+  - `excluded_color_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用颜色 ID。
+  - `garment_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复且存在的衣物 ID。
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}`
@@ -251,6 +262,7 @@
   - `title`：`'nullable' 'string' 'max:200'`
   - `conditions`：`'sometimes' 'array'`
   - `description`：`'nullable' 'string' 'max:5000'`
+  - `plan_gender`：`'required' 'in:male female'`
   - `items`：`'required' 'array' 'min:1' 'max:12'`
   - `items.*.garment_id`：`'nullable' 'integer' 'min:1' 'exists:garments id'`
   - `items.*.position`：`'required' 'integer' 'min:0'`
@@ -309,6 +321,7 @@
   - `title`：`'sometimes' 'nullable' 'string' 'max:200'`
   - `conditions`：`'sometimes' 'array'`
   - `description`：`'sometimes' 'nullable' 'string' 'max:5000'`
+  - `plan_gender`：`'sometimes' 'required' 'in:male female'`
   - `items`：`'sometimes' 'array' 'min:1' 'max:12'`
   - `items.*.garment_id`：`'nullable' 'integer' 'min:1' 'exists:garments id'`
   - `items.*.position`：`'required_with:items' 'integer' 'min:0'`
@@ -404,8 +417,8 @@
   - `page`：`'sometimes' 'integer' 'min:1'`
   - `current_page`：`'sometimes' 'integer' 'min:1'`
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
-  - `category`：`'sometimes' 'string' 'max:50'`
-  - `color`：`'sometimes' 'string' 'max:50'`
+  - `category_id`：`'sometimes' 'integer' 'min:1'`
+  - `color_id`：`'sometimes' 'integer' 'min:1'`
   - `min_price`：`'sometimes' 'numeric' 'min:0'`
   - `max_price`：`'sometimes' 'numeric' 'min:0' 'gte:min_price'`
   - `sale_status`：`'sometimes' 'in:available unavailable unknown'`
@@ -419,6 +432,23 @@
 ### 个人系统
 
 控制器：`app/Modules/Customer/Http/Controllers/SystemController.php`
+
+#### `GET /api/customer/system/taxonomy`
+
+- **路由名**：`customer.system.taxonomy`
+- **用途**：读取当前发布的衣物分类与标签选项，供衣橱录入、筛选与偏好选择使用。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureCustomer`
+- **实现**：`app/Modules/Customer/Http/Controllers/SystemController.php` 的 `taxonomy()`
+
+**请求参数**
+- Request 校验：`BasicRequest`
+
+**响应结果**
+- 控制器声明：`array{0: int, 1: string|array<string, mixed>}`
+- 成功时 `data.taxonomy` 为当前发布版本，包含 `version`、`categories`（含 `subcategories`）、`colors`、`patterns`、`seasons`、`occasions` 和 `tags`。
+- 尚未发布分类规则时返回 `ret=503`，`msg="衣物分类规则尚未发布，请稍后重试。"`。
+- 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
+- 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
 #### `GET /api/customer/system/daily-usage`
 
@@ -447,6 +477,7 @@
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{preferences: array<string, mixed>}}`
+- `preferences` 同时返回 ID 字段（`occasion_ids`、`preferred_color_ids`、`avoided_color_ids`、`season_ids`）、展示名称字段（`occasion_labels`、`preferred_color_labels`、`avoided_color_labels`、`season_labels`）及兼容的旧 code 数组（`occasions`、`preferred_colors`、`avoided_colors`、`seasons`），另含 `styles`、`budget_max`、`size_preferences`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -459,9 +490,18 @@
 
 **请求参数**
 - Request 校验：`UpdatePreferencesRequest`
+- 字段：
+  - `occasion_ids`：`'sometimes' 'nullable' 'array' 'max:20'`，元素须为互不重复的启用场合 ID。
+  - `styles`：`'sometimes' 'nullable' 'array' 'max:20'`，元素为 `'string' 'max:100'`。
+  - `preferred_color_ids`：`'sometimes' 'nullable' 'array' 'max:20'`，元素须为互不重复的启用颜色 ID。
+  - `avoided_color_ids`：`'sometimes' 'nullable' 'array' 'max:20'`，元素须为互不重复的启用颜色 ID。
+  - `season_ids`：`'sometimes' 'nullable' 'array' 'max:4'`，元素须为互不重复的启用季节 ID。
+  - `budget_max`：`'sometimes' 'nullable' 'numeric' 'min:0' 'max:9999999999.99'`
+  - `size_preferences`：`'sometimes' 'nullable' 'array' 'max:20'`，元素为 `'string' 'max:50'`。
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{preferences: array<string, mixed>}}`
+- `preferences` 字段与查询偏好接口一致。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -629,10 +669,10 @@
   - `page`：`'sometimes' 'integer' 'min:1'`
   - `current_page`：`'sometimes' 'integer' 'min:1'`
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
-  - `category`：`'sometimes' 'string' 'max:50'`
-  - `color`：`'sometimes' 'string' 'max:50'`
-  - `season`：`'sometimes' 'string' 'max:50'`
-  - `occasion`：`'sometimes' 'string' 'max:100'`
+  - `category_id`：`'sometimes' 'integer' 'min:1'`
+  - `color_id`：`'sometimes' 'integer' 'min:1'`
+  - `season_id`：`'sometimes' 'integer' 'min:1'`
+  - `occasion_id`：`'sometimes' 'integer' 'min:1'`
   - `source`：`'sometimes' 'in:manual recognition'`
 
 **响应结果**
@@ -652,9 +692,26 @@
 - `image_ref` 必填且必须存在于私有图片存储中。
 - `recognition_task_id` 可空；提供时任务必须成功且与图片、账号归属匹配，同一任务不可重复关联。
 - `source=recognition` 不再要求必须提供识别任务，旧值仅保持兼容；最终衣物属性以本次提交内容为准。
+- 字段：
+  - `image_ref`：`'required' 'string' 'max:2048'`
+  - `recognition_task_id`：`'nullable' 'integer' 'min:1' 'exists:ai_tasks id'`
+  - `category_id`：`'required'`，须为启用中的一级分类 ID。
+  - `subcategory_id`：`'nullable'`，须为启用中的二级分类 ID 且属于所选 `category_id`。
+  - `color_id`、`secondary_color_id`：`'nullable'`，须为启用中的颜色 ID。
+  - `pattern_id`：`'nullable'`，须为启用中的图案 ID。
+  - `gender`：`'nullable' 'string' 'in:male female unisex'`
+  - `top_role`：`'nullable' 'string' 'in:base inner outer both'`
+  - `season_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用季节 ID。
+  - `occasion_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用场合 ID。
+  - `source`：`'required' 'in:manual recognition'`
+  - `size`：`'nullable' 'string' 'max:50'`
+  - `brand`：`'nullable' 'string' 'max:100'`
+  - `price`：`'nullable' 'numeric' 'min:0'`
+  - `notes`：`'nullable' 'string' 'max:5000'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}`
+- `garment` 返回 `category_id`/`category`/`category_label` 等 ID、code、label 三元组，列表型标签返回 `season_ids`/`seasons`/`season_labels` 与 `occasion_ids`/`occasions`/`occasion_labels`。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 
@@ -703,6 +760,20 @@
 - 路径参数：
   - `garmentId`：integer，必填。
 - Request 校验：`UpdateGarmentRequest`
+- 字段：
+  - `image_ref`：`'sometimes' 'string' 'max:2048'`
+  - `category_id`：`'sometimes' 'required'`，须为启用中的一级分类 ID。
+  - `subcategory_id`：`'sometimes' 'nullable'`，须为启用中的二级分类 ID 且属于所选 `category_id`。
+  - `color_id`、`secondary_color_id`：`'sometimes' 'nullable'`，须为启用中的颜色 ID。
+  - `pattern_id`：`'sometimes' 'nullable'`，须为启用中的图案 ID。
+  - `gender`：`'sometimes' 'nullable' 'string' 'in:male female unisex'`
+  - `top_role`：`'sometimes' 'nullable' 'string' 'in:base inner outer both'`
+  - `season_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用季节 ID。
+  - `occasion_ids`：`'sometimes' 'array' 'max:20'`，元素须为互不重复的启用场合 ID。
+  - `size`：`'sometimes' 'nullable' 'string' 'max:50'`
+  - `brand`：`'sometimes' 'nullable' 'string' 'max:100'`
+  - `price`：`'sometimes' 'nullable' 'numeric' 'min:0'`
+  - `notes`：`'sometimes' 'nullable' 'string' 'max:5000'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{garment: array<string, mixed>}}`

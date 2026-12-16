@@ -4,7 +4,34 @@ import { createMannequinRender, deleteSavedOutfit, mannequinRender, savedOutfit,
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
 const outfit = { id: 8, status: 'saved', title: null, description: '通勤', plan_gender: null, conditions: { generated_reasons: [{ garment_id: 3, reason: '协调' }] }, store_id: null, service_id: null, mannequin_image_ref: null, favorited: false }
-const detail = { outfit, items: [{ garment_id: null, position: 2, item_snapshot: { id: 3, category: 'tops', color: null, image_ref: '20261213/a.jpg', gender: null, top_role: null } }] }
+const snapshot = {
+  id: 3,
+  category: 'tops',
+  category_id: 1,
+  category_label: '上衣',
+  subcategory: null,
+  subcategory_id: null,
+  subcategory_label: null,
+  color: null,
+  color_id: null,
+  color_label: null,
+  secondary_color: null,
+  secondary_color_id: null,
+  secondary_color_label: null,
+  pattern: null,
+  pattern_id: null,
+  pattern_label: null,
+  seasons: [],
+  season_ids: [],
+  season_labels: [],
+  occasions: [],
+  occasion_ids: [],
+  occasion_labels: [],
+  image_ref: '20261213/a.jpg',
+  gender: null,
+  top_role: null,
+}
+const detail = { outfit, items: [{ garment_id: null, position: 2, item_snapshot: snapshot }] }
 const options = { hideErrorToast: true }
 beforeEach(() => vi.resetAllMocks())
 
@@ -13,7 +40,7 @@ describe('saved outfit API', () => {
     vi.mocked(httpGet).mockResolvedValueOnce({ data: [outfit], current_page: 1, per_page: 20, last_page: 2 }).mockResolvedValueOnce(detail)
     expect((await savedOutfits(1, true)).lastPage).toBe(2)
     expect(httpGet).toHaveBeenCalledWith('/api/customer/outfits', { current_page: 1, per_page: 20, status: 'saved', favorited: true }, undefined, options)
-    expect((await savedOutfit(8)).items[0]).toEqual({ ...detail.items[0], item_snapshot: { ...detail.items[0].item_snapshot, source: null } })
+    expect((await savedOutfit(8)).items[0]).toEqual({ ...detail.items[0], item_snapshot: { ...snapshot, source: null } })
   })
   it('does not disclose foreign or malformed responses as a valid detail', async () => {
     vi.mocked(httpGet).mockRejectedValueOnce({ code: 404 }).mockResolvedValueOnce({ ...detail, outfit: { ...outfit, id: 9 } })

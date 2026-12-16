@@ -9,24 +9,26 @@ export const planGenderLabels: Record<PlanGender, string> = { male: '男装', fe
 export interface SelectedPiece {
   id: number
   kind: 'personal' | 'product'
-  category: string
-  color: string | null
+  category_id: number
+  category_label: string
+  color_id: number | null
+  color_label: string | null
   image_ref: string | null
   gender: GarmentGender | null
 }
 export interface OutfitDraft {
-  occasion: string
+  occasionId: number | null
   planGender: PlanGender | ''
   style: string
-  seasons: string
+  seasonIds: number[]
   budget: string
-  excludedColors: string
+  excludedColorIds: number[]
   source: OutfitSource
   selected: SelectedPiece[]
 }
 
 function emptyDraft(): OutfitDraft {
-  return { occasion: '', planGender: '', style: '', seasons: '', budget: '', excludedColors: '', source: 'personal_wardrobe', selected: [] }
+  return { occasionId: null, planGender: '', style: '', seasonIds: [], budget: '', excludedColorIds: [], source: 'personal_wardrobe', selected: [] }
 }
 
 const draft = reactive<OutfitDraft>(emptyDraft())
@@ -91,7 +93,7 @@ export async function validateSelection(current: OutfitDraft, session: string, g
   for (const piece of personal) {
     try {
       const garment = await getWardrobeGarment(piece.id)
-      valid.set(piece.id, { id: garment.id, kind: 'personal', category: garment.category, color: garment.color, image_ref: garment.image_ref, gender: garment.gender })
+      valid.set(piece.id, { id: garment.id, kind: 'personal', category_id: garment.category_id, category_label: garment.category_label, color_id: garment.color_id, color_label: garment.color_label, image_ref: garment.image_ref, gender: garment.gender })
     }
     catch (error) {
       const e = error as { statusCode?: number, code?: number }
@@ -107,7 +109,7 @@ export async function validateSelection(current: OutfitDraft, session: string, g
       lastPage = result.lastPage
       for (const product of result.data) {
         if (products.some(item => item.id === product.id))
-          valid.set(product.id, { id: product.id, kind: 'product', category: product.category, color: product.color, image_ref: product.image_ref, gender: product.gender })
+          valid.set(product.id, { id: product.id, kind: 'product', category_id: product.category_id, category_label: product.category_label, color_id: product.color_id, color_label: product.color_label, image_ref: product.image_ref, gender: product.gender })
       }
     } while (page <= lastPage && products.some(item => !valid.has(item.id)))
   }

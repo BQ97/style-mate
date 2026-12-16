@@ -1,22 +1,17 @@
 import type { GarmentGender, TopRole } from '@/api/outfit'
+import type { TaxonomySnapshot } from '@/api/taxonomy'
 import { http, httpDelete, httpGet, httpPost } from '@/http/http'
 
 export type WardrobeSource = 'manual' | 'recognition' | 'store_product'
 export type SaleStatus = 'available' | 'unavailable' | 'unknown'
 
-export interface WardrobeItem {
+export interface WardrobeItem extends TaxonomySnapshot {
   id: number
   image_ref: string | null
   recognition_task_id: number | null
-  category: string
-  subcategory: string | null
-  color: string | null
-  secondary_color: string | null
-  pattern: string | null
+  taxonomy_version_id: number | null
   gender: GarmentGender | null
   top_role: TopRole | null
-  seasons: string[]
-  occasions: string[]
   source: WardrobeSource
   size: string | null
   brand: string | null
@@ -30,10 +25,10 @@ export interface WardrobeItem {
 export interface WardrobeListFilters {
   current_page: number
   per_page: number
-  category?: string
-  color?: string
-  season?: string
-  occasion?: string
+  category_id?: number
+  color_id?: number
+  season_id?: number
+  occasion_id?: number
   source?: WardrobeSource
 }
 
@@ -45,25 +40,34 @@ export interface WardrobePage {
   total: number
 }
 
-export type WardrobeItemInput = Pick<WardrobeItem, 'category' | 'source'>
-  & Partial<Omit<WardrobeItem, 'id' | 'store_id' | 'customer_id' | 'recognition_task_id' | 'created_at' | 'updated_at'>>
-  & { recognition_task_id?: number }
+export interface WardrobeItemInput {
+  category_id: number
+  source: WardrobeSource
+  recognition_task_id?: number
+  image_ref?: string
+  subcategory_id?: number | null
+  color_id?: number | null
+  secondary_color_id?: number | null
+  pattern_id?: number | null
+  gender?: GarmentGender | null
+  top_role?: TopRole | null
+  season_ids?: number[]
+  occasion_ids?: number[]
+  size?: string | null
+  brand?: string | null
+  price?: number | string | null
+  sale_status?: SaleStatus | null
+  notes?: string | null
+}
 
 export interface RecognitionTask {
   task_id: number
   status: 'pending' | 'processing' | 'succeeded' | 'failed'
   is_simulated: false
   result: {
-    attributes: {
-      category: string
-      subcategory: string | null
-      color: string | null
-      secondary_color: string | null
-      pattern: string | null
+    attributes: TaxonomySnapshot & {
       gender: GarmentGender | null
       top_role: TopRole | null
-      seasons: string[]
-      occasions: string[]
       brand: string | null
       size: string | null
       price: number | null
@@ -100,23 +104,39 @@ export function parseRecognitionTask(value: unknown): RecognitionTask {
     const attributes = data.attributes as Record<string, unknown>
     const confidence = data.confidence
     const nullableString = (value: unknown) => value === null || typeof value === 'string'
+    const nullableId = (value: unknown) => value === null || isId(value)
     const stringArray = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string')
+    const idArray = (value: unknown) => Array.isArray(value) && value.every(item => isId(item))
     const validConfidence = typeof confidence === 'object'
       && confidence !== null
       && !Array.isArray(confidence)
       && Object.values(confidence).every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1)
-    if (typeof attributes.category !== 'string' || attributes.category.trim() === ''
+    if (!nullableString(attributes.category)
+      || !nullableId(attributes.category_id)
+      || !nullableString(attributes.category_label)
       || !nullableString(attributes.subcategory)
+      || !nullableId(attributes.subcategory_id)
+      || !nullableString(attributes.subcategory_label)
       || !nullableString(attributes.color)
+      || !nullableId(attributes.color_id)
+      || !nullableString(attributes.color_label)
       || !nullableString(attributes.secondary_color)
+      || !nullableId(attributes.secondary_color_id)
+      || !nullableString(attributes.secondary_color_label)
       || !nullableString(attributes.pattern)
+      || !nullableId(attributes.pattern_id)
+      || !nullableString(attributes.pattern_label)
       || !(attributes.gender === null || attributes.gender === 'male' || attributes.gender === 'female' || attributes.gender === 'unisex')
       || !(attributes.top_role === null || attributes.top_role === 'base' || attributes.top_role === 'inner' || attributes.top_role === 'outer' || attributes.top_role === 'both')
       || !nullableString(attributes.brand)
       || !nullableString(attributes.size)
       || !(attributes.price === null || (typeof attributes.price === 'number' && Number.isFinite(attributes.price)))
       || !stringArray(attributes.seasons)
+      || !idArray(attributes.season_ids)
+      || !stringArray(attributes.season_labels)
       || !stringArray(attributes.occasions)
+      || !idArray(attributes.occasion_ids)
+      || !stringArray(attributes.occasion_labels)
       || typeof data.needs_review !== 'boolean'
       || !validConfidence) {
       throw new Error('识别任务响应格式无效')
@@ -131,10 +151,10 @@ export function parseRecognitionTask(value: unknown): RecognitionTask {
 export interface WardrobeQuery {
   current_page: number
   per_page: number
-  category?: string
-  color?: string
-  season?: string
-  occasion?: string
+  category_id?: number
+  color_id?: number
+  season_id?: number
+  occasion_id?: number
   source?: WardrobeSource
 }
 
@@ -235,10 +255,10 @@ export function toWardrobeQuery(filters: WardrobeListFilters): WardrobeQuery {
   return {
     current_page: filters.current_page,
     per_page: filters.per_page,
-    ...(filters.category ? { category: filters.category } : {}),
-    ...(filters.color ? { color: filters.color } : {}),
-    ...(filters.season ? { season: filters.season } : {}),
-    ...(filters.occasion ? { occasion: filters.occasion } : {}),
+    ...(filters.category_id ? { category_id: filters.category_id } : {}),
+    ...(filters.color_id ? { color_id: filters.color_id } : {}),
+    ...(filters.season_id ? { season_id: filters.season_id } : {}),
+    ...(filters.occasion_id ? { occasion_id: filters.occasion_id } : {}),
     ...(filters.source ? { source: filters.source } : {}),
   }
 }

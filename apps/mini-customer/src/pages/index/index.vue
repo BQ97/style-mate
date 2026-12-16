@@ -184,8 +184,8 @@ function openWardrobe() {
         <view class="h-[240rpx]">
           <GarmentImage :path="piece.image_ref" />
         </view>
-        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory ? `${piece.category} · ${piece.subcategory}` : piece.category }}</text>
-        <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ piece.color || '未填写颜色' }} · {{ piece.seasons.join(' / ') || '未填写季节' }}</text>
+        <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
+        <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>
       </view>
     </view>
     <view v-else class="rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a]">

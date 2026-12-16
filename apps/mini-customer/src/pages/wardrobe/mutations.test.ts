@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { garmentFixture, taxonomyFixture } from '@/test-fixtures'
 import Add from './add.vue'
 import Detail from './detail.vue'
 
@@ -12,10 +13,12 @@ const mocks = vi.hoisted(() => ({
   task: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
+  taxonomy: vi.fn(),
   token: { hasLogin: true, validToken: 'token' },
 }))
 vi.mock('@/api/wardrobe', () => ({ getWardrobeGarment: mocks.get, createWardrobeGarment: mocks.create, confirmRecognitionGarment: mocks.confirm, updateWardrobeGarment: mocks.update, deleteWardrobeGarment: mocks.remove }))
 vi.mock('@/api/recognition', () => ({ createRecognitionTask: mocks.start, getRecognitionTask: mocks.task }))
+vi.mock('@/api/taxonomy', () => ({ getGarmentTaxonomy: mocks.taxonomy }))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 vi.mock('@/store/user', () => ({ useUserStore: () => ({ userInfo: { id: 1 } }) }))
 const imageState = reactive({ status: 'empty', localPath: '', imagePath: '', progress: 0, error: '' })
@@ -31,13 +34,40 @@ vi.mock('@/hooks/useCustomerImage', () => ({
 
 let load: (query: { id?: string }) => void
 let show: () => void
-const item = { id: 8, customer_id: 1, store_id: null, image_ref: 'uploads/old.png', category: 'tops', subcategory: null, color: null, secondary_color: null, pattern: null, seasons: [], occasions: [], source: 'recognition', notes: null }
+const item = garmentFixture({ image_ref: 'uploads/old.png', source: 'recognition' })
+const attributes = {
+  category: 'tops',
+  category_id: 1,
+  category_label: '上衣',
+  subcategory: null,
+  subcategory_id: null,
+  subcategory_label: null,
+  color: 'black',
+  color_id: 2,
+  color_label: '黑色',
+  secondary_color: null,
+  secondary_color_id: null,
+  secondary_color_label: null,
+  pattern: null,
+  pattern_id: null,
+  pattern_label: null,
+  gender: null,
+  top_role: null,
+  season_ids: [3],
+  seasons: ['spring'],
+  season_labels: ['春季'],
+  occasion_ids: [5],
+  occasions: ['daily'],
+  occasion_labels: ['日常'],
+}
+const confidence = { category: 0.9, subcategory: 0.9, color: 0.9, secondary_color: 0.9, pattern: 0.9, gender: 0.9, top_role: 0.9, seasons: 0.9, occasions: 0.9 }
 const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }} {{ value }}<slot name="value" /></div>' } } } }
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find(item => item.text().includes(text))!
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.stubGlobal('definePage', vi.fn())
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('reactive', reactive)
@@ -55,6 +85,7 @@ beforeEach(() => {
   mocks.token = reactive(mocks.token)
   mocks.token.hasLogin = true
   mocks.token.validToken = 'token'
+  mocks.taxonomy.mockReset().mockResolvedValue(taxonomyFixture)
   mocks.get.mockReset().mockResolvedValue(item)
   mocks.create.mockReset().mockResolvedValue(undefined)
   mocks.confirm.mockReset().mockResolvedValue(undefined)
@@ -74,17 +105,14 @@ describe('wardrobe mutations', () => {
     mocks.task.mockResolvedValue({
       task_id: 7,
       status: 'succeeded',
-      result: {
-        attributes: { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, seasons: ['spring'], occasions: [] },
-        confidence: { category: 0.9, subcategory: 0.9, color: 0.9, secondary_color: 0.9, pattern: 0.9, seasons: 0.9, occasions: 0.9 },
-        needs_review: true,
-      },
+      result: { attributes, confidence, needs_review: true },
       error_code: null,
       error_message: null,
     })
     const wrapper = mount(Add, options)
     load({})
     show()
+    await flushPromises()
     Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
     await wrapper.vm.$nextTick()
     await button(wrapper, '开始识别').trigger('click')
@@ -93,11 +121,11 @@ describe('wardrobe mutations', () => {
     expect(wrapper.text()).toContain('候选置信度')
     expect(wrapper.text()).toContain('分类 90%')
     expect(mocks.confirm).not.toHaveBeenCalled()
-    await wrapper.findAll('input')[2].setValue('blue')
+    await button(wrapper, '蓝色').trigger('click')
     await button(wrapper, '确认并入橱').trigger('click')
     await button(wrapper, '保存中').trigger('click')
     expect(mocks.confirm).toHaveBeenCalledOnce()
-    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ category: 'tops', color: 'blue', image_ref: 'uploads/a.jpg' }), 7)
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ category_id: 1, color_id: 4, image_ref: 'uploads/a.jpg', season_ids: [3], occasion_ids: [5] }), 7)
     finish()
     await flushPromises()
     expect(uni.navigateBack).toHaveBeenCalledOnce()
@@ -109,15 +137,16 @@ describe('wardrobe mutations', () => {
     const wrapper = mount(Add, options)
     load({})
     show()
+    await flushPromises()
     Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
     await wrapper.vm.$nextTick()
     await button(wrapper, '开始识别').trigger('click')
     await flushPromises()
     await button(wrapper, '放弃识别').trigger('click')
-    await wrapper.find('input').setValue('tops')
+    await button(wrapper, '上衣').trigger('click')
     await button(wrapper, '保存衣物').trigger('click')
     await flushPromises()
-    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ image_ref: 'uploads/a.jpg', category: 'tops' }))
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ image_ref: 'uploads/a.jpg', category_id: 1 }))
     expect(mocks.confirm).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -129,14 +158,15 @@ describe('wardrobe mutations', () => {
     }))
     const wrapper = mount(Add, options)
     load({})
-    await wrapper.vm.$nextTick()
+    show()
+    await flushPromises()
     await button(wrapper, '保存衣物').trigger('click')
-    expect(wrapper.text()).toContain('请填写分类编码')
-    await wrapper.find('input').setValue('tops')
+    expect(wrapper.text()).toContain('请选择分类')
+    await button(wrapper, '上衣').trigger('click')
     await button(wrapper, '保存衣物').trigger('click')
     await button(wrapper, '保存中').trigger('click')
     expect(mocks.create).toHaveBeenCalledOnce()
-    expect(mocks.create.mock.calls[0][0]).toMatchObject({ category: 'tops', image_ref: null })
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ category_id: 1, image_ref: null })
     finish()
     await flushPromises()
     expect(uni.navigateBack).toHaveBeenCalledOnce()
@@ -145,8 +175,9 @@ describe('wardrobe mutations', () => {
     mocks.create.mockRejectedValueOnce({ message: '分类无效' })
     const failed = mount(Add, options)
     load({})
-    await failed.vm.$nextTick()
-    await failed.find('input').setValue('bad')
+    show()
+    await flushPromises()
+    await button(failed, '上衣').trigger('click')
     await button(failed, '保存衣物').trigger('click')
     await flushPromises()
     expect(failed.text()).toContain('分类无效')
@@ -192,7 +223,7 @@ describe('wardrobe mutations', () => {
     finish(item)
     await flushPromises()
     expect(wrapper.text()).toContain('登录状态已变更')
-    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.find('textarea').exists()).toBe(false)
     wrapper.unmount()
   })
 

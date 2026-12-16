@@ -7,7 +7,31 @@ import { createRecognitionState, ensureRecognitionSessionCleanup } from './recog
 vi.mock('@/api/recognition', () => ({ createRecognitionTask: vi.fn(), getRecognitionTask: vi.fn() }))
 const identity = { token: 'token', owner: 1 }
 const result = {
-  attributes: { category: 'tops', subcategory: null, color: 'black', secondary_color: null, pattern: null, gender: null, top_role: null, seasons: ['spring'], occasions: [] },
+  attributes: {
+    category: 'tops',
+    category_id: 1,
+    category_label: '上衣',
+    subcategory: null,
+    subcategory_id: null,
+    subcategory_label: null,
+    color: 'black',
+    color_id: 2,
+    color_label: '黑色',
+    secondary_color: null,
+    secondary_color_id: null,
+    secondary_color_label: null,
+    pattern: null,
+    pattern_id: null,
+    pattern_label: null,
+    gender: null,
+    top_role: null,
+    seasons: ['spring'],
+    season_ids: [3],
+    season_labels: ['春季'],
+    occasions: [],
+    occasion_ids: [],
+    occasion_labels: [],
+  },
   confidence: { category: 0.9, subcategory: 0.8, color: 0.8, secondary_color: 0.8, pattern: 0.8, gender: 0.8, top_role: 0.8, seasons: 0.8, occasions: 0.8 },
   needs_review: false,
 }

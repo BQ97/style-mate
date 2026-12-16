@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { OutfitGenerationInput, OutfitSource, PlanGender } from '@/api/outfit'
+import type { GarmentTaxonomy } from '@/api/taxonomy'
 import { areGarmentsEligibleForOutfit, createOutfitGeneration, filterGarmentsForPlanGender, getStoreGarment } from '@/api/outfit'
+import { getGarmentTaxonomy } from '@/api/taxonomy'
 import { requireBusinessAccess } from '@/router/access'
 import {
   clearLegacyOutfitStorage,
@@ -12,15 +14,15 @@ import {
 
 definePage({ style: { navigationBarTitleText: 'AI 搭配' } })
 
-const scenes = ['通勤', '周末', '约会', '门店推荐']
-const selectedScene = ref('通勤')
+const taxonomy = ref<GarmentTaxonomy | null>(null)
+const taxonomyState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const selectedOccasionId = ref<number | null>(null)
 const selectedPlanGender = ref<PlanGender | ''>('')
 const planGenders: Array<{ label: string, value: PlanGender }> = [
   { label: '男装方案', value: 'male' },
   { label: '女装方案', value: 'female' },
 ]
-const seasons = ['不限', '春', '夏', '秋', '冬']
-const selectedSeason = ref('不限')
+const selectedSeasonIds = ref<number[]>([])
 const sources: Array<{ label: string, value: OutfitSource }> = [
   { label: '门店衣橱', value: 'store_wardrobe' },
   { label: '门店商品', value: 'store_products' },
@@ -28,9 +30,38 @@ const sources: Array<{ label: string, value: OutfitSource }> = [
 ]
 const selectedSource = ref<OutfitSource>('mixed')
 const budget = ref('')
-const excludedColors = ref('')
+const excludedColorIds = ref<number[]>([])
 const selectedIds = ref<number[]>([])
 const isGenerating = ref(false)
+
+async function loadTaxonomy() {
+  if (taxonomyState.value === 'loading')
+    return
+  taxonomyState.value = 'loading'
+  try {
+    taxonomy.value = await getGarmentTaxonomy()
+    taxonomyState.value = 'ready'
+  }
+  catch {
+    taxonomyState.value = 'error'
+  }
+}
+
+function toggleSeason(id: number) {
+  const index = selectedSeasonIds.value.indexOf(id)
+  if (index >= 0)
+    selectedSeasonIds.value.splice(index, 1)
+  else
+    selectedSeasonIds.value.push(id)
+}
+
+function toggleExcludedColor(id: number) {
+  const index = excludedColorIds.value.indexOf(id)
+  if (index >= 0)
+    excludedColorIds.value.splice(index, 1)
+  else
+    excludedColorIds.value.push(id)
+}
 
 function selectionStorageKey() {
   const session = getOutfitSessionSnapshot()
@@ -51,6 +82,10 @@ function loadSelectedIds() {
 }
 
 onShow(loadSelectedIds)
+onLoad(() => {
+  if (requireBusinessAccess())
+    void loadTaxonomy()
+})
 
 let observedIdentity = getOutfitIdentityKey()
 watch(getOutfitIdentityKey, (identity) => {
@@ -58,12 +93,12 @@ watch(getOutfitIdentityKey, (identity) => {
     return
   observedIdentity = identity
   clearLegacyOutfitStorage()
-  selectedScene.value = '通勤'
+  selectedOccasionId.value = null
   selectedPlanGender.value = ''
-  selectedSeason.value = '不限'
+  selectedSeasonIds.value = []
   selectedSource.value = 'mixed'
   budget.value = ''
-  excludedColors.value = ''
+  excludedColorIds.value = []
   isGenerating.value = false
   loadSelectedIds()
 }, { flush: 'sync' })
@@ -120,6 +155,10 @@ async function generateLook() {
     uni.showToast({ title: '请先选择男装或女装方案', icon: 'none' })
     return
   }
+  if (selectedOccasionId.value === null) {
+    uni.showToast({ title: '请选择使用场景', icon: 'none' })
+    return
+  }
 
   const budgetMax = budget.value.trim() ? Number(budget.value) : undefined
   if (budgetMax !== undefined && (!Number.isFinite(budgetMax) || budgetMax < 0)) {
@@ -129,13 +168,11 @@ async function generateLook() {
 
   const input: OutfitGenerationInput = {
     source: selectedSource.value,
-    occasion: selectedScene.value,
+    occasion_id: selectedOccasionId.value,
     plan_gender: selectedPlanGender.value,
     ...(budgetMax !== undefined ? { budget_max: budgetMax } : {}),
-    ...(selectedSeason.value !== '不限' ? { seasons: [selectedSeason.value] } : {}),
-    ...(excludedColors.value.trim()
-      ? { excluded_colors: [...new Set(excludedColors.value.split(/[,，、\s]+/).map(color => color.trim()).filter(Boolean))] }
-      : {}),
+    ...(selectedSeasonIds.value.length ? { season_ids: [...selectedSeasonIds.value] } : {}),
+    ...(excludedColorIds.value.length ? { excluded_color_ids: [...excludedColorIds.value] } : {}),
     ...(selectedIds.value.length ? { garment_ids: selectedIds.value } : {}),
   }
 
@@ -205,8 +242,11 @@ async function generateLook() {
       <view class="panel-head">
         <text class="panel-title">使用场景</text><text class="panel-note">先确定穿着气质</text>
       </view>
+      <view v-if="taxonomyState === 'error'" class="taxonomy-error" @click="loadTaxonomy">
+        分类规则加载失败，点击重试
+      </view>
       <view class="scene-list">
-        <text v-for="scene in scenes" :key="scene" class="scene" :class="{ active: selectedScene === scene }" @click="selectedScene = scene">{{ scene }}</text>
+        <text v-for="occasion in taxonomy?.occasions || []" :key="occasion.id" class="scene" :class="{ active: selectedOccasionId === occasion.id }" @click="selectedOccasionId = occasion.id">{{ occasion.label }}</text>
       </view>
     </view>
 
@@ -242,10 +282,14 @@ async function generateLook() {
         <text class="panel-title">本次条件</text><text class="panel-note">选填</text>
       </view>
       <view class="scene-list">
-        <text v-for="season in seasons" :key="season" class="scene" :class="{ active: selectedSeason === season }" @click="selectedSeason = season">{{ season }}</text>
+        <text class="scene" :class="{ active: !selectedSeasonIds.length }" @click="selectedSeasonIds = []">不限</text>
+        <text v-for="season in taxonomy?.seasons || []" :key="season.id" class="scene" :class="{ active: selectedSeasonIds.includes(season.id) }" @click="toggleSeason(season.id)">{{ season.label }}</text>
       </view>
       <wd-input v-model="budget" label="预算上限" type="digit" placeholder="可留空，单位元" />
-      <wd-input v-model="excludedColors" label="避开颜色" placeholder="可留空" />
+      <view class="scene-list">
+        <text class="scene" :class="{ active: !excludedColorIds.length }" @click="excludedColorIds = []">不限制颜色</text>
+        <text v-for="color in taxonomy?.colors || []" :key="color.id" class="scene" :class="{ active: excludedColorIds.includes(color.id) }" @click="toggleExcludedColor(color.id)">{{ color.label }}</text>
+      </view>
     </view>
 
     <view class="result-card">
@@ -314,6 +358,11 @@ async function generateLook() {
 .panel-note {
   font-size: 23rpx;
   color: #929b92;
+}
+.taxonomy-error {
+  margin-top: 16rpx;
+  color: #a64b42;
+  font-size: 23rpx;
 }
 .scene-list {
   display: flex;
