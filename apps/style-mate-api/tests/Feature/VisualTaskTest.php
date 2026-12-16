@@ -203,6 +203,35 @@ test('try-on keeps complete subject analysis when pose framing and background ar
         && $prompt->contains($background));
 });
 
+test('try-on keeps UTF-8 subject analysis valid when a field ends with trimmed punctuation', function () {
+    Storage::fake('public');
+    config()->set('filesystems.default', 'public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+        'pose' => '正面站立。开',
+        'framing' => '全身取景。',
+        'background' => '摄影棚背景。',
+    ]);
+    $garment = Garment::factory()->create([
+        'customer_id' => $customer->id,
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('shirt.png')),
+    ]);
+
+    $taskId = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/try-on/tasks', ['garment_ids' => [$garment->id], 'subject_id' => $subject->id])
+        ->assertOk()
+        ->json('data.task_id');
+
+    $input = AiTask::findOrFail($taskId)->input;
+    expect($input['subject_description'])->toContain('姿态：正面站立。开')
+        ->and(json_encode($input, JSON_THROW_ON_ERROR))->toBeString();
+});
+
 test('a customer queues a mannequin render for their outfit and cannot read another customer task', function (string $disk) {
     Storage::fake($disk);
     config()->set('filesystems.default', $disk);

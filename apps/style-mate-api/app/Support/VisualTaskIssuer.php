@@ -389,7 +389,7 @@ class VisualTaskIssuer
         }
 
         $normalized = trim($value);
-        $normalized = rtrim($normalized, "；;。 \t\n\r\0\x0B");
+        $normalized = preg_replace('/[；;。\s]+$/u', '', $normalized) ?? $normalized;
 
         return $normalized === '' ? '未提供' : $normalized;
     }

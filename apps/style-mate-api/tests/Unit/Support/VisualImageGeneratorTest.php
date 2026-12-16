@@ -390,10 +390,11 @@ test('try-on pants prompt forbids unselected stockings without applying irreleva
     expect($capturedPrompt->prompt)
         ->toContain('本次未选择丝袜')
         ->toContain('主体原图已有的丝袜、连裤袜或打底裤也必须移除')
-        ->toContain('裤装应从腰部连续延伸至参考图所示的下摆长度')
+        ->toContain('长裤从腰部连续延伸至参考图的裤脚高度（脚踝或鞋面），双腿及裤脚完整入镜，不得在小腿以上截断或改短')
         ->toContain('第 3 件是裤子')
-        ->toContain('Pants in item 3 must stay full-length')
-        ->toContain('No stockings, tights, leggings or socks are selected')
+        ->toContain('第 3 件中的长裤必须保持参考图的完整长度')
+        ->toContain('不得缩短或裁成七分裤、短裤或其他短款裤装')
+        ->toContain('本次未选择丝袜、连裤袜、打底裤或袜子')
         ->not->toContain('Selected hosiery')
         ->not->toContain('The selected skirt or dress')
         ->not->toContain('丝袜应按参考图')
@@ -431,8 +432,8 @@ test('try-on prompt without outerwear or skirt does not mention those garment ru
     expect($capturedPrompt->prompt)
         ->toContain('本次未选择丝袜')
         ->toContain('第 1 件是上衣，穿在上身，替换原有上身服装')
-        ->toContain('No stockings, tights, leggings or socks are selected')
-        ->toContain('Pants in item 2 must stay full-length')
+        ->toContain('本次未选择丝袜、连裤袜、打底裤或袜子')
+        ->toContain('第 2 件中的长裤必须保持参考图的完整长度')
         ->not->toContain('Selected hosiery')
         ->not->toContain('outerwear')
         ->not->toContain('skirt')
@@ -470,8 +471,8 @@ test('try-on prompt keeps a long subject description when original stockings are
         ->and(mb_strlen($subjectDescription))->toBeLessThanOrEqual(2000)
         ->and($capturedPrompt->prompt)->toContain($subjectDescription)
         ->and($capturedPrompt->prompt)->toContain('本次未选择丝袜')
-        ->and($capturedPrompt->prompt)->toContain('No stockings, tights, leggings or socks are selected')
-        ->and($capturedPrompt->prompt)->toContain('remove any that appear in the original clothing, including the subject original photo')
+        ->and($capturedPrompt->prompt)->toContain('本次未选择丝袜、连裤袜、打底裤或袜子')
+        ->and($capturedPrompt->prompt)->toContain('并须移除原有服装中的此类衣物，包括主体原图中已有的此类衣物')
         ->and($capturedPrompt->prompt)->not->toContain('丝袜应按参考图');
 });
 
@@ -503,8 +504,8 @@ test('try-on prompt ties selected stockings to their own reference in a dress co
     expect($capturedPrompt->prompt)
         ->toContain('第 1 件是连衣裙')
         ->toContain('第 2 件是丝袜')
-        ->toContain('Selected hosiery in item 2')
-        ->toContain('The selected skirt or dress in item 1 is worn over the hosiery in item 2')
+        ->toContain('第 2 件中的丝袜必须穿在腿部')
+        ->toContain('选中的第 1 件穿在第 2 件丝袜外面')
         ->toContain('第 2 件丝袜应按参考图穿在腿部，保持参考图的袜口高度和覆盖范围；若参考图是连裤袜，必须从腰部连续覆盖大腿、膝盖、小腿至脚部，不得截短为膝下袜、中筒袜或短袜')
         ->toContain('第 1 件裙装穿在第 2 件丝袜外面，丝袜在裙摆以上被裙装覆盖、在裙摆以下可见，两件是独立衣物，不得把裙装与丝袜合并成连裤袜、打底裤或裤子；保持参考图的裙长和丝袜袜口高度，不得为了展示丝袜而缩短裙长、抬高或降低袜口')
         ->not->toContain('裤装应从腰部')
@@ -547,10 +548,13 @@ test('try-on splits a long skirt and stockings into a garment composite and a de
         ->and($capturedPrompt->attachments[2]->path)->toBe('garments/skirt.png');
 
     expect($capturedPrompt->prompt)
-        ->toContain('item 1 (reference image 2, top): pink V-neck knit sweater')
-        ->toContain('item 2 (reference image 3): navy long skirt')
-        ->toContain('item 3 (reference image 2, bottom): black tights')
-        ->toContain('Output one photorealistic image of this single person wearing only these 3 items.');
+        ->toContain('第 1 件（参考图 2上方）：粉色上衣')
+        ->toContain('第 2 件（参考图 3）：藏蓝色下装')
+        ->toContain('第 3 件（参考图 2下方）：黑色连裤袜')
+        ->toContain('主体须从头到脚完整入镜，双脚完整可见，脚趾下方留有画面空间')
+        ->toContain('选中的连裤袜须作为裙子内的一件连续衣物，从腰部一直覆盖到脚趾')
+        ->toContain('裙摆必须保持参考图中的长度，不得为展示丝袜而抬高或缩短')
+        ->toContain('只生成一张主体穿着这 3 件衣物的写实照片');
 
     expect($capturedPrompt->prompt)
         ->toContain('第 2 件是半身裙，穿在下身')
