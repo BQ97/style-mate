@@ -79,7 +79,7 @@ test('a male base top and pants plan succeeds and records the plan type', functi
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -114,7 +114,7 @@ test('a customer can request a female plan from a male profile and male-only gar
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -141,7 +141,7 @@ test('a female plan accepts a dress alone', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -168,7 +168,7 @@ test('a female plan accepts a dress with stockings', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -196,7 +196,7 @@ test('a female plan rejects a dress paired with ordinary socks or mismatched sto
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -232,7 +232,7 @@ test('a female inner top, outer and pants plan succeeds', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -321,7 +321,7 @@ test('a female four piece plan and draft are accepted', function () {
         'top_role' => 'outer', 'image_ref' => 'private/outer.png',
     ]);
     $skirt = Garment::factory()->create([
-        'customer_id' => $customer->id, 'category' => 'bottoms', 'subcategory' => '半身裙',
+        'customer_id' => $customer->id, 'category' => 'bottoms', 'subcategory' => 'skirt',
         'gender' => 'female', 'top_role' => null, 'image_ref' => 'private/skirt.png',
     ]);
     $stockings = Garment::factory()->create([
@@ -332,7 +332,7 @@ test('a female four piece plan and draft are accepted', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -377,7 +377,7 @@ test('a cardigan or hoodie confirmed as a base top may be worn alone', function 
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -406,7 +406,7 @@ test('an outfit plan refuses a candidate set without a valid combination', funct
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => $planGender, 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => $planGender, 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422)
@@ -419,7 +419,7 @@ test('an outfit plan refuses a candidate set without a valid combination', funct
     'skirt is not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'skirt', 'top_role' => null]], 'male'],
     'pants without subcategory are unknown' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => null, 'top_role' => null]], 'male'],
     'pants with unknown subcategory' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'bottoms_custom', 'top_role' => null]], 'male'],
-    'half skirt is not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '半身裙', 'top_role' => null]], 'male'],
+    'half skirt is not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'skirt', 'top_role' => null]], 'male'],
     'short socks are not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'short socks', 'top_role' => null]], 'female'],
     'dress under bottoms is not a skirt' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '连衣裙', 'top_role' => null]], 'female'],
     'one piece dress under bottoms is not a skirt' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '连身裙', 'top_role' => null]], 'female'],
@@ -445,7 +445,7 @@ test('an outfit plan rejects a model result with outerwear instead of a base top
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -480,7 +480,7 @@ test('an outfit plan rejects two outers with pants', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -511,7 +511,7 @@ test('an outfit plan rejects a model result with an unconfirmed bottom type', fu
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -538,7 +538,7 @@ test('an outfit plan rejects a female dress paired with pants', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'female', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -575,7 +575,7 @@ test('an outfit plan rejects repeated garments in the model result', function ()
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -668,7 +668,7 @@ test('outfit creation rejects invalid garment combinations', function (array $ga
     'two outers with pants' => [[['category' => 'outerwear', 'top_role' => 'outer'], ['category' => 'outerwear', 'top_role' => 'outer'], ['category' => 'bottoms', 'top_role' => null]], 'male'],
     'pants without subcategory are unknown' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => null, 'top_role' => null]], 'male'],
     'pants with unknown subcategory' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'bottoms_custom', 'top_role' => null]], 'male'],
-    'half skirt is not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '半身裙', 'top_role' => null]], 'male'],
+    'half skirt is not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'skirt', 'top_role' => null]], 'male'],
     'short socks are not pants' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => 'short socks', 'top_role' => null]], 'female'],
     'dress under bottoms is not a skirt' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '连衣裙', 'top_role' => null]], 'female'],
     'one piece dress under bottoms is not a skirt' => [[['category' => 'tops', 'top_role' => 'base'], ['category' => 'bottoms', 'subcategory' => '连身裙', 'top_role' => null]], 'female'],
@@ -738,7 +738,7 @@ test('an outfit plan requires an explicit plan type', function () {
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'source' => 'personal_wardrobe', 'occasion' => 'work',
+            'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -755,7 +755,7 @@ test('an employee outfit plan requires an explicit plan type', function () {
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
-            'source' => 'store_wardrobe', 'occasion' => 'work',
+            'source' => 'store_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);

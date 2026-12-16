@@ -194,7 +194,7 @@ test('a legacy image on the current disk remains usable without registration', f
     Storage::disk('public')->put($fileRef, 'legacy image');
     $other = Customer::factory()->create();
     $this->actingAs($other, 'sanctum')->postJson('/api/customer/wardrobe/items', [
-        'category' => 'tops', 'source' => 'manual', 'image_ref' => $fileRef,
+        'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $fileRef,
     ])->assertOk()->assertJsonPath('data.garment.image_ref', $fileRef);
 
     $this->actingAs($owner, 'sanctum')->deleteJson('/api/customer/system/files', ['file_ref' => $fileRef])

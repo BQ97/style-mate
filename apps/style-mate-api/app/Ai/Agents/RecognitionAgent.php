@@ -12,11 +12,44 @@ class RecognitionAgent implements Agent, HasStructuredOutput
     use Promptable;
 
     /**
+     * @param  array<string, array<string, array{id: int, code: string, label: string, parent_id: int|null}>>  $options
+     */
+    public function __construct(public array $options = []) {}
+
+    /**
      * Describe only what can be observed in a single garment image.
      */
     public function instructions(): string
     {
-        return '仅根据附件中的单件衣物进行可观察属性识别，不分析人物。类别只能返回 tops、bottoms、outerwear、dresses、shoes、accessories 或 other；季节只能返回 spring、summer、autumn、winter。'
+        $options = '';
+
+        if ($this->options !== []) {
+            $lines = [];
+
+            foreach ($this->options['category'] ?? [] as $category) {
+                $subcategories = [];
+
+                foreach ($this->options['subcategory'] ?? [] as $subcategory) {
+                    if ($subcategory['parent_id'] === $category['id']) {
+                        $subcategories[] = $subcategory['code'] . '（' . $subcategory['label'] . '）';
+                    }
+                }
+
+                $lines[] = '一级分类 ' . $category['code'] . '（' . $category['label'] . '）'
+                    . ($subcategories === [] ? '' : '：二级分类 ' . implode('、', $subcategories));
+            }
+
+            foreach (['color' => '颜色', 'pattern' => '图案', 'season' => '季节', 'occasion' => '场合'] as $type => $label) {
+                $lines[] = $label . '：' . implode('、', array_map(
+                    fn(array $option): string => $option['code'] . '（' . $option['label'] . '）',
+                    $this->options[$type] ?? [],
+                ));
+            }
+
+            $options = '只能从以下有效选项中选择，返回选项的 code（也可返回中文 label）：' . implode('；', $lines) . '。';
+        }
+
+        return '仅根据附件中的单件衣物进行可观察属性识别，不分析人物。' . $options
             . '适用性别 gender 只能返回 male（男装）、female（女装）或 unisex（男女皆可）；无法从照片可靠判断时返回 null。'
             . '上身衣物 top_role 只能返回 base（仅单穿）、inner（可作内搭）、outer（可作外套）或 both（内搭、外套皆可）；非上身衣物返回 null；无法可靠判断时返回 null。'
             . '不得根据账号资料猜测性别或穿着角色。不确定的文本属性使用 null，不确定的列表使用空数组。不得推断品牌、尺码、价格或人物信息。置信度必须是 0 到 1 之间的数字。';

@@ -35,7 +35,7 @@ test('a customer can partially update only their own preferences', function () {
 
     $this->actingAs($customer, 'sanctum')
         ->patchJson('/api/customer/system/preferences', [
-            'preferred_colors' => ['blue'],
+            'preferred_color_ids' => taxonomyOptionIds('color', ['blue']),
             'budget_max' => 120.50,
             'customer_id' => $otherCustomer->id,
         ])

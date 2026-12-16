@@ -11,6 +11,7 @@ use App\Routing\Attributes\Middleware;
 use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
+use App\Support\GarmentTaxonomy;
 use App\Support\PublicImageStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +20,23 @@ use Illuminate\Support\Facades\Storage;
 #[Middleware(['auth:sanctum', 'employee'])]
 class SystemController extends Controller
 {
+    /**
+     * 读取当前发布的衣物分类与标签选项。
+     *
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    #[Get('system/taxonomy', name: 'employee.system.taxonomy')]
+    public function taxonomy(GarmentTaxonomy $taxonomy): array
+    {
+        $published = $taxonomy->present();
+
+        if ($published === null) {
+            return [503, '衣物分类规则尚未发布，请稍后重试。'];
+        }
+
+        return [200, ['taxonomy' => $published]];
+    }
+
     /**
      * 上传员工允许使用的文件。
      *

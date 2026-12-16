@@ -306,7 +306,7 @@ class OutfitStore
 
         foreach ($garments as $garment) {
             if ($garment->taxonomy_version_id !== null
-                && ! $this->taxonomy->acceptsGarmentAttributes($garment->toArray(), $garment->taxonomy_version_id)) {
+                && ! $this->taxonomy->acceptsGarmentAttributes($garment->taxonomySnapshot(), $garment->taxonomy_version_id)) {
                 return null;
             }
         }
@@ -319,24 +319,18 @@ class OutfitStore
             return [
                 'garment_id' => $garment->id,
                 'position' => $item['position'],
-                'item_snapshot' => $garment->only([
-                    'id',
-                    'image_ref',
-                    'category',
-                    'subcategory',
-                    'color',
-                    'secondary_color',
-                    'pattern',
-                    'gender',
-                    'top_role',
-                    'seasons',
-                    'occasions',
-                    'source',
-                    'size',
-                    'brand',
-                    'price',
-                    'sale_status',
-                ]),
+                'item_snapshot' => [
+                    'id' => $garment->id,
+                    'image_ref' => $garment->image_ref,
+                    ...$garment->taxonomySnapshot(true),
+                    'gender' => $garment->gender,
+                    'top_role' => $garment->top_role,
+                    'source' => $garment->source,
+                    'size' => $garment->size,
+                    'brand' => $garment->brand,
+                    'price' => $garment->price,
+                    'sale_status' => $garment->sale_status,
+                ],
             ];
         }, $items);
     }

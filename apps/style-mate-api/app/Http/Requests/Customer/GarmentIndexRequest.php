@@ -14,10 +14,10 @@ class GarmentIndexRequest extends PaginatedRequest
     public function rules(): array
     {
         return array_merge(parent::rules(), [
-            'category' => ['sometimes', 'string', 'max:50'],
-            'color' => ['sometimes', 'string', 'max:50'],
-            'season' => ['sometimes', 'string', 'max:50'],
-            'occasion' => ['sometimes', 'string', 'max:100'],
+            'category_id' => ['sometimes', 'integer', 'min:1'],
+            'color_id' => ['sometimes', 'integer', 'min:1'],
+            'season_id' => ['sometimes', 'integer', 'min:1'],
+            'occasion_id' => ['sometimes', 'integer', 'min:1'],
             'source' => ['sometimes', 'in:manual,recognition'],
         ]);
     }

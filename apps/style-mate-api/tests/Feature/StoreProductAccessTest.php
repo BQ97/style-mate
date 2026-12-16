@@ -29,7 +29,7 @@ test('customer store products require a prior service claim from that store', fu
         'store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms',
         'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
     ]);
-    $generation = ['plan_gender' => 'male', 'source' => 'store_products', 'occasion' => 'work', 'garment_ids' => [$product->id, $pantsProduct->id]];
+    $generation = ['plan_gender' => 'male', 'source' => 'store_products', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$product->id, $pantsProduct->id]];
     $tryOnRef = storeTestImage(UploadedFile::fake()->image('self.png'));
     $subject = Subject::factory()->create([
         'customer_id' => $customer->id,
@@ -59,7 +59,7 @@ test('customer store products require a prior service claim from that store', fu
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $generation)
         ->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'plan_gender' => 'male', 'source' => 'store_products', 'occasion' => 'work',
+        'plan_gender' => 'male', 'source' => 'store_products', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfits', [
         'plan_gender' => 'male',

@@ -2,6 +2,7 @@
 
 use App\Ai\Agents\OutfitPlanAgent;
 use App\Jobs\ProcessOutfitPlanTask;
+use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\CustomerStylePreference;
 use App\Models\Employee;
@@ -36,7 +37,7 @@ test('an outfit plan rejects a pictureless candidate', function () {
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
             'plan_gender' => 'male', 'source' => 'personal_wardrobe',
-            'occasion' => 'work',
+            'occasion_id' => taxonomyOptionId('occasion', 'work'),
             'garment_ids' => [$garment->id],
         ])
         ->assertOk()
@@ -56,7 +57,7 @@ test('an employee queues an outfit task only for current store candidates', func
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
+            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
@@ -73,6 +74,41 @@ test('an employee queues an outfit task only for current store candidates', func
     ]);
 });
 
+test('an outfit task snapshot keeps creation-time option codes beside option ids', function () {
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-top.png']);
+    $bottom = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-bottom.png']);
+    $occasionId = taxonomyOptionId('occasion', 'work');
+    $seasonIds = [taxonomyOptionId('season', 'summer'), taxonomyOptionId('season', 'spring')];
+    $preferredColorIds = [taxonomyOptionId('color', 'blue'), taxonomyOptionId('color', 'red')];
+    $excludedColorIds = [taxonomyOptionId('color', 'red')];
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', [
+            'plan_gender' => 'male',
+            'source' => 'personal_wardrobe',
+            'occasion_id' => $occasionId,
+            'season_ids' => $seasonIds,
+            'preferred_color_ids' => $preferredColorIds,
+            'excluded_color_ids' => $excludedColorIds,
+            'garment_ids' => [$top->id, $bottom->id],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $input = AiTask::query()->findOrFail($created->json('data.task_id'))->input;
+
+    expect($input['occasion_id'])->toBe($occasionId)
+        ->and($input['occasion'])->toBe('work')
+        ->and($input['season_ids'])->toBe($seasonIds)
+        ->and($input['seasons'])->toBe(['summer', 'spring'])
+        ->and($input['preferred_color_ids'])->toBe($preferredColorIds)
+        ->and($input['preferred_colors'])->toBe(['blue', 'red'])
+        ->and($input['excluded_color_ids'])->toBe($excludedColorIds)
+        ->and($input['excluded_colors'])->toBe(['red']);
+});
+
 test('an employee cannot use an outfit candidate from a different store', function () {
     Queue::fake();
     $employee = Employee::factory()->create();
@@ -81,7 +117,7 @@ test('an employee cannot use an outfit candidate from a different store', functi
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion' => 'work', 'garment_ids' => [$otherGarment->id],
+            'plan_gender' => 'male', 'source' => 'store_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$otherGarment->id],
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -100,7 +136,7 @@ test('an outfit task rejects a candidate key not included in the agent input', f
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -117,7 +153,7 @@ test('an outfit task rejects a candidate key not included in the agent input', f
         'status' => 'failed', 'error_code' => 'invalid_model_output',
     ]);
     OutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->agent->instructions(), '不得编造候选键')
-        && str_contains($prompt->agent->instructions(), '"场合":"work"')
+        && str_contains($prompt->agent->instructions(), '"场合":"通勤"')
         && ! str_contains($prompt->agent->instructions(), 'candidate-'.$garment->id)
         && ! str_contains($prompt->agent->instructions(), 'garment_id')
         && count(outfitCandidateKeysFromPrompt($prompt)) === 2);
@@ -134,7 +170,7 @@ test('an outfit task rejects database ID fields returned instead of a call-local
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -163,7 +199,7 @@ test('an outfit task returns only validated items in wearing order', function ()
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$top->id, $bottom->id],
         ])
         ->assertOk();
 
@@ -197,7 +233,7 @@ test('an outfit task rejects a result when a candidate is deleted during model p
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$garment->id, $pants->id],
         ])->assertOk();
 
     $this->actingAs($customer, 'sanctum')
@@ -226,7 +262,7 @@ test('an outfit task uses the AI SDK default provider and model', function () {
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
-            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$garment->id, $pants->id],
+            'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$garment->id, $pants->id],
         ])
         ->assertOk();
 
@@ -243,7 +279,7 @@ test('saved customer budget and avoided colors constrain the candidate set and f
     $customer = Customer::factory()->create();
     CustomerStylePreference::factory()->create([
         'customer_id' => $customer->id,
-        'occasions' => ['wedding'],
+        'occasions' => ['work'],
         'styles' => ['minimal'],
         'preferred_colors' => ['blue'],
         'avoided_colors' => ['red'],
@@ -267,18 +303,18 @@ test('saved customer budget and avoided colors constrain the candidate set and f
     });
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$avoided->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$avoided->id],
     ])->assertOk()->assertJsonPath('ret', 422);
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
-        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion' => 'work', 'garment_ids' => [$top->id, $bottom->id],
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$top->id, $bottom->id],
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')
         ->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
         ->assertOk()->assertJsonPath('data.error_code', 'budget_exceeded');
 
-    OutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->agent->instructions(), '"常见场合":["wedding"]')
+    OutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->agent->instructions(), '"常见场合":["通勤"]')
         && str_contains($prompt->agent->instructions(), '"风格":["minimal"]')
-        && str_contains($prompt->agent->instructions(), '"季节":["winter"]')
+        && str_contains($prompt->agent->instructions(), '"季节":["冬季"]')
         && str_contains($prompt->agent->instructions(), '"尺码偏好":["M"]')
         && str_contains($prompt->agent->instructions(), '"预算上限":"50.00"')
         && str_contains($prompt->agent->instructions(), '"尺码":"M"'));
@@ -314,7 +350,7 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
             'plan_gender' => 'male', 'source' => 'personal_wardrobe',
-            'occasion' => 'work',
+            'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200);
@@ -350,7 +386,7 @@ test('outfit candidate keys change for each model invocation', function () {
         $created = $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/outfit-generations', [
                 'plan_gender' => 'male', 'source' => 'personal_wardrobe',
-                'occasion' => 'work',
+                'occasion_id' => taxonomyOptionId('occasion', 'work'),
                 'garment_ids' => [$garment->id, $pants->id],
             ])
             ->assertOk();
@@ -382,7 +418,7 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/outfit-generations', [
             'plan_gender' => 'male', 'source' => 'personal_wardrobe',
-            'occasion' => 'work',
+            'occasion_id' => taxonomyOptionId('occasion', 'work'),
         ])
         ->assertOk();
 

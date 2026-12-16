@@ -20,7 +20,7 @@ test('an employee cannot create a garment without an uploaded image', function (
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', [
-            'category' => 'tops',
+            'category_id' => taxonomyOptionId('category', 'tops'),
             'source' => 'manual',
         ])
         ->assertOk()
@@ -39,7 +39,7 @@ test('an active store employee can create and list only their store garments', f
     Garment::factory()->create(['category' => 'other']);
 
     $created = $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/wardrobe/items', ['category' => 'tops', 'source' => 'manual', 'color' => 'blue', 'store_id' => 999, 'image_ref' => $imageRef])
+        ->postJson('/api/employee/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'color_id' => taxonomyOptionId('color', 'blue'), 'store_id' => 999, 'image_ref' => $imageRef])
         ->assertOk()
         ->assertJsonPath('ret', 200)
         ->assertJsonPath('data.garment.store_id', $store->id);
@@ -69,7 +69,7 @@ test('an employee without active membership receives 403 for store wardrobe read
         ->assertJsonPath('ret', 403);
 
     $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/wardrobe/items', ['category' => 'tops', 'source' => 'manual', 'image_ref' => $imageRef])
+        ->postJson('/api/employee/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $imageRef])
         ->assertOk()
         ->assertJsonPath('ret', 403);
 
@@ -88,7 +88,7 @@ test('an employee receives 404 for a garment belonging to another store', functi
         ->assertJsonPath('ret', 404);
 
     $this->actingAs($employee, 'sanctum')
-        ->patchJson("/api/employee/wardrobe/items/{$otherGarment->id}", ['color' => 'red'])
+        ->patchJson("/api/employee/wardrobe/items/{$otherGarment->id}", ['color_id' => taxonomyOptionId('color', 'red')])
         ->assertOk()
         ->assertJsonPath('ret', 404);
 
@@ -108,7 +108,7 @@ test('an employee can read and update a garment in their current store without c
 
     $this->actingAs($employee, 'sanctum')
         ->patchJson("/api/employee/wardrobe/items/{$garment->id}", [
-            'color' => 'blue',
+            'color_id' => taxonomyOptionId('color', 'blue'),
             'store_id' => 999,
             'created_by_employee_id' => 999,
         ])
@@ -120,7 +120,7 @@ test('an employee can read and update a garment in their current store without c
         'id' => $garment->id,
         'store_id' => $store->id,
         'created_by_employee_id' => $employee->id,
-        'color' => 'blue',
+        'color_id' => taxonomyOptionId('color', 'blue'),
     ]);
 });
 
@@ -133,7 +133,7 @@ test('an employee can store and update garment gender and top role', function ()
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', [
-            'category' => 'outerwear', 'source' => 'manual', 'image_ref' => $imageRef,
+            'category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'manual', 'image_ref' => $imageRef,
             'gender' => 'male', 'top_role' => 'outer',
         ])
         ->assertOk()
@@ -197,7 +197,7 @@ test('an employee can assign another employee image to a store garment', functio
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/wardrobe/items', ['category' => 'outerwear', 'source' => 'manual', 'image_ref' => $imageRef])
+        ->postJson('/api/employee/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'manual', 'image_ref' => $imageRef])
         ->assertOk()
         ->assertJsonPath('ret', 200)
         ->assertJsonPath('data.garment.image_ref', $imageRef);
@@ -241,7 +241,7 @@ test('a successful recognition task can be confirmed only once by its employee',
         'input' => ['image_ref' => $imageRef],
         'result' => ['category' => 'outerwear'],
     ]);
-    $body = ['category' => 'outerwear', 'source' => 'recognition', 'recognition_task_id' => $task->id, 'image_ref' => $imageRef];
+    $body = ['category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'recognition', 'recognition_task_id' => $task->id, 'image_ref' => $imageRef];
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', $body)
@@ -276,7 +276,7 @@ test('an employee cannot link a recognition task from another store', function (
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'manual',
             'recognition_task_id' => $task->id,
             'image_ref' => $imageRef,
@@ -305,7 +305,7 @@ test('a recognized store product keeps its sale state and product filtering', fu
 
     $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'store_product',
             'sale_status' => 'available',
             'price' => 80,

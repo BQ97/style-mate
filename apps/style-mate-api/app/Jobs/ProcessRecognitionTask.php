@@ -7,6 +7,7 @@ use App\Ai\PromptContract;
 use App\Models\AiTask;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
+use App\Support\GarmentTaxonomy;
 use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -66,7 +67,7 @@ class ProcessRecognitionTask implements ShouldQueue
             return null;
         }
 
-        $response = (new RecognitionAgent)->prompt(
+        $response = (new RecognitionAgent(app(GarmentTaxonomy::class)->optionDetails($task->taxonomy_version_id)))->prompt(
             PromptContract::recognition('仅从附件获取具体衣物外观。'),
             attachments: [ImageAttachment::fromStorage($imageRef, 'public')],
             timeout: 45,

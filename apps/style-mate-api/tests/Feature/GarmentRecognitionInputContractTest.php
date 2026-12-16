@@ -13,7 +13,7 @@ test('requires an uploaded image when saving a recognized garment', function () 
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'recognition',
         ])
         ->assertOk()
@@ -27,7 +27,7 @@ test('allows recognition source without a recognition task for a final submitted
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'recognition',
             'image_ref' => $imageRef,
         ])
@@ -45,7 +45,7 @@ test('rejects a pending recognition task when saving a recognized garment', func
 
     $response = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'recognition',
             'recognition_task_id' => $task->id,
             'image_ref' => $imageRef,
@@ -71,7 +71,7 @@ test('allows a successful recognition task reference for manual garment entry', 
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category' => 'outerwear',
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
             'source' => 'manual',
             'recognition_task_id' => $task->id,
             'image_ref' => $imageRef,

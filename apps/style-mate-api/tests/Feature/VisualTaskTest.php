@@ -84,12 +84,12 @@ test('uploaded relative paths work through wardrobe recognition and try-on witho
     });
 
     $garment = $this->actingAs($actor, 'sanctum')
-        ->postJson("/api/{$role}/wardrobe/items", ['category' => 'tops', 'source' => 'manual', 'image_ref' => $garmentRef])
+        ->postJson("/api/{$role}/wardrobe/items", ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $garmentRef])
         ->assertOk()->assertJsonPath('ret', 200)->assertJsonPath('data.garment.image_ref', $garmentRef);
     $garmentId = $garment->json('data.garment.id');
     $this->assertDatabaseHas('garments', ['id' => $garmentId, 'image_ref' => $garmentRef]);
     $pantsId = $this->actingAs($actor, 'sanctum')
-        ->postJson("/api/{$role}/wardrobe/items", ['category' => 'bottoms', 'source' => 'manual', 'image_ref' => $pantsRef])
+        ->postJson("/api/{$role}/wardrobe/items", ['category_id' => taxonomyOptionId('category', 'bottoms'), 'source' => 'manual', 'image_ref' => $pantsRef])
         ->assertOk()->json('data.garment.id');
 
     RecognitionAgent::fake([[
@@ -155,7 +155,7 @@ test('image references reject absolute URLs traversal and missing files', functi
     $customer = Customer::factory()->create();
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
-        'category' => 'tops', 'source' => 'manual', 'image_ref' => $ref,
+        'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $ref,
     ])->assertOk()->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/recognition-tasks', [
         'image_ref' => $ref,
@@ -765,7 +765,7 @@ test('a configured try-on task deletes its result but retains the shared uploade
     ]);
     Storage::disk($disk)->assertExists([$resultRef, $personRef]);
     Image::assertGenerated(fn ($prompt): bool => $prompt->contains('衣物参考 1 位于右侧居中区域')
-        && $prompt->contains('子类别: 连帽衫')
+        && $prompt->contains('子类别: 卫衣')
         && $prompt->contains('主色: 白色')
         && $prompt->provider->name() === 'custome-image'
         && $prompt->model === 'test-image-model'

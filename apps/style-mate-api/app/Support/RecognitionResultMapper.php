@@ -19,9 +19,9 @@ class RecognitionResultMapper
             return null;
         }
 
-        $codes = $this->taxonomy->codes($versionId);
+        $details = $this->taxonomy->optionDetails($versionId);
 
-        if ($codes['category'] === []) {
+        if ($details['category'] === []) {
             return null;
         }
 
@@ -43,23 +43,44 @@ class RecognitionResultMapper
             $attributes[$field] = $value === null ? null : (trim($value) ?: null);
         }
 
-        $category = strtolower((string) $attributes['category']);
-        $categories = [
-            'top' => 'tops', 'tops' => 'tops', '上衣' => 'tops',
-            'bottom' => 'bottoms', 'bottoms' => 'bottoms', '裤装' => 'bottoms',
-            'outerwear' => 'outerwear', '外套' => 'outerwear',
-            'dress' => 'dresses', 'dresses' => 'dresses', '连衣裙' => 'dresses',
-            'shoe' => 'shoes', 'shoes' => 'shoes', '鞋' => 'shoes',
-            'accessory' => 'accessories', 'accessories' => 'accessories', '配饰' => 'accessories',
-            'other' => 'other', '其他' => 'other',
-        ];
-        $attributes['category'] = $categories[$category] ?? null;
-        $needsReview = $attributes['category'] === null
-            || ! in_array($attributes['category'], $codes['category'], true);
+        $resolve = function (string $type, ?string $value) use ($details, &$needsReview): ?object {
+            if ($value === null) {
+                return null;
+            }
 
-        if ($needsReview) {
-            $attributes['category'] = null;
+            $normalized = mb_strtolower(trim($value));
+
+            foreach ($details[$type] as $option) {
+                if (mb_strtolower($option['code']) === $normalized || mb_strtolower($option['label']) === $normalized) {
+                    return (object) $option;
+                }
+            }
+
+            $needsReview = true;
+
+            return null;
+        };
+
+        $category = $resolve('category', $attributes['category']);
+
+        if ($category === null) {
+            $needsReview = true;
         }
+
+        $attributes['category'] = $category?->code;
+        $attributes['category_id'] = $category?->id;
+        $attributes['category_label'] = $category?->label;
+
+        $subcategory = $resolve('subcategory', $attributes['subcategory']);
+
+        if ($subcategory !== null && ($category === null || $subcategory->parent_id !== $category->id)) {
+            $subcategory = null;
+            $needsReview = true;
+        }
+
+        $attributes['subcategory'] = $subcategory?->code;
+        $attributes['subcategory_id'] = $subcategory?->id;
+        $attributes['subcategory_label'] = $subcategory?->label;
 
         $genderMap = [
             'male' => 'male', '男' => 'male', '男装' => 'male', '男士' => 'male',
@@ -106,31 +127,15 @@ class RecognitionResultMapper
             $needsReview = true;
         }
 
-        $subcategory = $attributes['subcategory'];
-        $allowedSubcategories = $codes['subcategory'][$attributes['category']] ?? [];
-
-        if ($subcategory !== null && $allowedSubcategories !== [] && ! in_array($subcategory, $allowedSubcategories, true)) {
-            $attributes['subcategory'] = null;
-            $needsReview = true;
-        }
-
         foreach (['color', 'secondary_color', 'pattern'] as $field) {
-            $value = $attributes[$field];
-
-            if ($value === null) {
-                continue;
-            }
-
-            $attributes[$field] = strtolower($value);
             $type = $field === 'pattern' ? 'pattern' : 'color';
-
-            if (! in_array($attributes[$field], $codes[$type], true)) {
-                $attributes[$field] = null;
-                $needsReview = true;
-            }
+            $option = $resolve($type, $attributes[$field]);
+            $attributes[$field] = $option?->code;
+            $attributes[$field.'_id'] = $option?->id;
+            $attributes[$field.'_label'] = $option?->label;
         }
 
-        foreach (['seasons' => 4, 'occasions' => 20] as $field => $limit) {
+        foreach (['seasons' => [4, 'season'], 'occasions' => [20, 'occasion']] as $field => [$limit, $type]) {
             $values = $rawAttributes[$field] ?? null;
 
             if (! is_array($values) || count($values) > $limit) {
@@ -143,46 +148,33 @@ class RecognitionResultMapper
                 }
             }
 
-            $attributes[$field] = array_values(array_unique(array_filter(array_map('trim', $values))));
-        }
+            $codes = [];
+            $ids = [];
+            $labels = [];
 
-        $seasonMap = [
-            'spring' => 'spring', '春' => 'spring', '春季' => 'spring',
-            'summer' => 'summer', '夏' => 'summer', '夏季' => 'summer',
-            'autumn' => 'autumn', 'fall' => 'autumn', '秋' => 'autumn', '秋季' => 'autumn',
-            'winter' => 'winter', '冬' => 'winter', '冬季' => 'winter',
-        ];
-        $mappedSeasons = [];
+            foreach ($values as $value) {
+                $option = $resolve($type, trim($value));
 
-        foreach ($attributes['seasons'] as $season) {
-            $mapped = $seasonMap[strtolower($season)] ?? null;
+                if ($option === null) {
+                    $needsReview = true;
 
-            if ($mapped !== null && in_array($mapped, $codes['season'], true)) {
-                $mappedSeasons[] = $mapped;
-            } else {
-                $needsReview = true;
+                    continue;
+                }
+
+                if (in_array($option->code, $codes, true)) {
+                    continue;
+                }
+
+                $codes[] = $option->code;
+                $ids[] = $option->id;
+                $labels[] = $option->label;
             }
+
+            $needsReview = $needsReview || count($codes) !== count(array_unique(array_map('trim', $values)));
+            $attributes[$field] = $codes;
+            $attributes[$type.'_ids'] = $ids;
+            $attributes[$type.'_labels'] = $labels;
         }
-
-        $mappedSeasons = array_values(array_unique($mappedSeasons));
-        $needsReview = $needsReview || count($mappedSeasons) !== count($attributes['seasons']);
-        $attributes['seasons'] = $mappedSeasons;
-
-        $mappedOccasions = [];
-
-        foreach ($attributes['occasions'] as $occasion) {
-            $mapped = strtolower($occasion);
-
-            if (in_array($mapped, $codes['occasion'], true)) {
-                $mappedOccasions[] = $mapped;
-            } else {
-                $needsReview = true;
-            }
-        }
-
-        $mappedOccasions = array_values(array_unique($mappedOccasions));
-        $needsReview = $needsReview || count($mappedOccasions) !== count($attributes['occasions']);
-        $attributes['occasions'] = $mappedOccasions;
 
         foreach (array_keys(array_diff_key($limits, ['gender' => true, 'top_role' => true]) + ['seasons' => 0, 'occasions' => 0]) as $field) {
             $score = $rawConfidence[$field] ?? null;

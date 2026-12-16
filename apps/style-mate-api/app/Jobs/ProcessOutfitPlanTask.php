@@ -99,8 +99,19 @@ class ProcessOutfitPlanTask implements ShouldQueue
         }
 
         $preferences = $task->created_by_customer_id === null ? null : $actor->stylePreference;
-        $excludedColors = $input['excluded_colors'] ?? $preferences?->avoided_colors ?? [];
+        $excludedColorIds = $input['excluded_color_ids'] ?? $preferences?->avoided_color_ids ?? [];
         $budgetMax = $input['budget_max'] ?? $preferences?->budget_max;
+        $taxonomy = $issuer->taxonomy;
+        $labels = $taxonomy->promptLabels($task->taxonomy_version_id);
+        $index = $taxonomy->optionIndex($task->taxonomy_version_id);
+        $labelsById = [];
+        foreach ($labels as $type => $typeLabels) {
+            $labelsById[$type] = [];
+            foreach ($index[$type]['ids'] as $position => $id) {
+                $labelsById[$type][(int) $id] = $index[$type]['labels'][$position];
+            }
+        }
+        $labelOf = fn (string $type, ?int $id): ?string => $id === null ? null : ($labelsById[$type][$id] ?? null);
         $candidateData = [];
         $candidateKeyToId = [];
 
@@ -108,36 +119,40 @@ class ProcessOutfitPlanTask implements ShouldQueue
             $candidateKey = 'candidate_'.Str::uuid()->toString();
             $candidateKeyToId[$candidateKey] = $garment->id;
             $candidateData[$candidateKey] = [
-                '分类' => $garment->category,
-                '细分类' => $garment->subcategory,
-                '颜色' => $garment->color,
-                '图案' => $garment->pattern,
+                '分类' => $labelOf('category', $garment->category_id) ?? $garment->category,
+                '细分类' => $garment->subcategory_id === null ? null : ($labelOf('subcategory', $garment->subcategory_id) ?? $garment->subcategory),
+                '颜色' => $labelOf('color', $garment->color_id) ?? $garment->color,
+                '图案' => $labelOf('pattern', $garment->pattern_id) ?? $garment->pattern,
                 '适用性别' => $garment->gender === null
                     ? '未知'
                     : (OutfitComposition::GENDER_LABELS[$garment->gender] ?? '未知'),
                 '上身角色' => $garment->top_role === null
                     ? '未知'
                     : (OutfitComposition::ROLE_LABELS[$garment->top_role] ?? '未知'),
-                '季节' => $garment->seasons,
-                '场合' => $garment->occasions,
+                '季节' => array_map(fn (int $id): string => $labelOf('season', $id) ?? '', $garment->season_ids),
+                '场合' => array_map(fn (int $id): string => $labelOf('occasion', $id) ?? '', $garment->occasion_ids),
                 '尺码' => $garment->size,
                 '价格' => $garment->price,
             ];
         }
 
+        $preferenceLabels = fn (string $type, array $ids): array => array_values(array_filter(
+            array_map(fn (int $id): ?string => $labelOf($type, $id), $ids),
+            fn (?string $label): bool => $label !== null,
+        ));
         $preferences = [
-            '常见场合' => $preferences?->occasions ?? [],
+            '常见场合' => $preferenceLabels('occasion', $preferences?->occasion_ids ?? []),
             '风格' => $preferences?->styles ?? [],
-            '偏好颜色' => $input['preferred_colors'] ?? $preferences?->preferred_colors ?? [],
-            '排除颜色' => $excludedColors,
-            '季节' => $input['seasons'] ?? $preferences?->seasons ?? [],
+            '偏好颜色' => $preferenceLabels('color', $input['preferred_color_ids'] ?? $preferences?->preferred_color_ids ?? []),
+            '排除颜色' => $preferenceLabels('color', $excludedColorIds),
+            '季节' => $preferenceLabels('season', $input['season_ids'] ?? $preferences?->season_ids ?? []),
             '预算上限' => $budgetMax,
             '尺码偏好' => $preferences?->size_preferences ?? [],
         ];
         $conditions = [
-            '场合' => $input['occasion'],
+            '场合' => $labelOf('occasion', $input['occasion_id'] ?? null),
             '指定风格' => $input['style'] ?? null,
-            '指定季节' => $input['seasons'] ?? [],
+            '指定季节' => $preferenceLabels('season', $input['season_ids'] ?? []),
             '方案类型' => OutfitComposition::GENDER_LABELS[$planGender],
         ];
 
@@ -192,7 +207,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             $garment = $candidates->firstWhere('id', $garmentId);
             $selectedGarments[] = $garment;
 
-            if (in_array($garment->color, $excludedColors, true)) {
+            if (in_array($garment->color_id, $excludedColorIds, true)) {
                 $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果包含已排除颜色。']);
 
                 return $response;

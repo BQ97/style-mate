@@ -84,7 +84,7 @@ class WardrobeController extends Controller
             $attributes['sale_status'] ??= 'unknown';
         }
 
-        if (! in_array($attributes['category'], ['tops', 'outerwear'], true)) {
+        if (! $taxonomy->isTopCategory($attributes['category_id'])) {
             if (($attributes['top_role'] ?? null) !== null) {
                 return [422, '上身穿着角色仅适用于上衣和外套。'];
             }
@@ -176,9 +176,9 @@ class WardrobeController extends Controller
             return [422, '衣物图片引用无效。'];
         }
 
-        $effectiveCategory = $attributes['category'] ?? $garment->category;
+        $effectiveCategoryId = $attributes['category_id'] ?? $garment->category_id;
 
-        if (! in_array($effectiveCategory, ['tops', 'outerwear'], true)) {
+        if (! $taxonomy->isTopCategory($effectiveCategoryId)) {
             if (($attributes['top_role'] ?? null) !== null) {
                 return [422, '上身穿着角色仅适用于上衣和外套。'];
             }
@@ -187,11 +187,16 @@ class WardrobeController extends Controller
         }
 
         $previousImageRef = array_key_exists('image_ref', $attributes) ? $garment->image_ref : null;
-        $taxonomyFields = ['category', 'subcategory', 'color', 'secondary_color', 'pattern', 'seasons', 'occasions'];
+        $taxonomyFields = ['category_id', 'subcategory_id', 'color_id', 'secondary_color_id', 'pattern_id'];
+        $taxonomyListFields = ['season_ids', 'occasion_ids'];
 
-        if (array_intersect($taxonomyFields, array_keys($attributes)) !== []) {
+        if (array_intersect([...$taxonomyFields, ...$taxonomyListFields], array_keys($attributes)) !== []) {
             $taxonomyVersionId = $taxonomy->publishedVersionId();
-            $mergedAttributes = array_merge($garment->only($taxonomyFields), Arr::only($attributes, $taxonomyFields));
+            $mergedAttributes = array_merge(
+                $garment->only($taxonomyFields),
+                ['season_ids' => $garment->season_ids, 'occasion_ids' => $garment->occasion_ids],
+                Arr::only($attributes, [...$taxonomyFields, ...$taxonomyListFields]),
+            );
 
             if ($taxonomyVersionId === null || ! $taxonomy->acceptsGarmentAttributes($mergedAttributes, $taxonomyVersionId)) {
                 return [422, '衣物分类或标签不符合当前已发布规则。'];

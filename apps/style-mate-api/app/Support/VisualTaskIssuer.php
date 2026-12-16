@@ -66,9 +66,7 @@ class VisualTaskIssuer
 
         $snapshots = $outfit->items->pluck('item_snapshot')->all();
         $refs = array_map(fn (array $snapshot): ?string => $snapshot['image_ref'] ?? null, $snapshots);
-        $attributes = array_map(fn (array $snapshot): array => Arr::only($snapshot, [
-            'category', 'subcategory', 'color', 'secondary_color', 'pattern',
-        ]), $snapshots);
+        $attributes = array_map(fn (array $snapshot): array => $this->snapshotAttributes($snapshot), $snapshots);
 
         if ($refs === [] || in_array(null, $refs, true) || collect($refs)->contains(fn ($ref): bool => ! $this->images->exists($ref))) {
             return [422, '方案衣物原图不可用，请重新上传。'];
@@ -137,9 +135,7 @@ class VisualTaskIssuer
 
             $snapshots = $outfit->items->pluck('item_snapshot')->all();
             $refs = array_map(fn (array $snapshot): ?string => $snapshot['image_ref'] ?? null, $snapshots);
-            $attributes = array_map(fn (array $snapshot): array => Arr::only($snapshot, [
-                'category', 'subcategory', 'color', 'secondary_color', 'pattern',
-            ]), $snapshots);
+            $attributes = array_map(fn (array $snapshot): array => $this->snapshotAttributes($snapshot), $snapshots);
             $taxonomyVersionId = $outfit->taxonomy_version_id ?? $taxonomyVersionId;
         } else {
             $garmentIds = $input['garment_ids'];
@@ -165,9 +161,7 @@ class VisualTaskIssuer
             }
 
             $refs = array_map(fn (int $id): ?string => $garments[$id]->image_ref, $garmentIds);
-            $attributes = array_map(fn (int $id): array => $garments[$id]->only([
-                'category', 'subcategory', 'color', 'secondary_color', 'pattern',
-            ]), $garmentIds);
+            $attributes = array_map(fn (int $id): array => $this->snapshotAttributes($garments[$id]->taxonomySnapshot(true)), $garmentIds);
         }
 
         if (
@@ -340,6 +334,21 @@ class VisualTaskIssuer
         Storage::disk('public')->deleteDirectory('ai-diagnostics/'.(int) $task->id);
 
         return [200, ['task_id' => $task->id, 'deleted' => true]];
+    }
+
+    /**
+     * @param  array<string, mixed>  $snapshot
+     * @return array<string, mixed>
+     */
+    private function snapshotAttributes(array $snapshot): array
+    {
+        return Arr::only($snapshot, [
+            'category', 'category_id', 'category_label',
+            'subcategory', 'subcategory_id', 'subcategory_label',
+            'color', 'color_id', 'color_label',
+            'secondary_color', 'secondary_color_id', 'secondary_color_label',
+            'pattern', 'pattern_id', 'pattern_label',
+        ]);
     }
 
     public function fingerprint(Outfit $outfit): string

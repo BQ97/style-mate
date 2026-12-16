@@ -8,6 +8,7 @@ use App\Models\Manager;
 use App\Models\Store;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(LazilyRefreshDatabase::class);
@@ -428,6 +429,36 @@ test('admin task plan detail and image summary resolve garment images', function
         ->assertOk()
         ->assertJsonPath('data.data.0.image_summary.garment_images.0.garment_id', $garment->id)
         ->assertJsonPath('data.data.0.image_summary.garment_images.0.garment_image_url', 'garments/plan-top.png');
+});
+
+test('admin task list works after legacy garment taxonomy columns are removed', function () {
+    $manager = Manager::factory()->create();
+    expect(Schema::hasColumn('garments', 'category'))->toBeFalse()
+        ->and(Schema::hasColumn('garments', 'seasons'))->toBeFalse();
+    $garment = Garment::factory()->create([
+        'image_ref' => 'garments/stable-taxonomy-top.png',
+        'category_id' => taxonomyOptionId('category', 'tops'),
+        'subcategory_id' => taxonomyOptionId('subcategory', 'tshirt'),
+        'color_id' => taxonomyOptionId('color', 'blue'),
+    ]);
+    $garment->seasonItems()->attach(taxonomyOptionId('season', 'spring'));
+    $garment->occasionItems()->attach(taxonomyOptionId('occasion', 'work'));
+    AiTask::factory()->create([
+        'task_type' => 'outfit',
+        'operation' => 'plan',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'plan'],
+        'result' => [
+            'items' => [['garment_id' => $garment->id, 'position' => 1, 'reason' => '适合搭配']],
+            'description' => '简洁方案',
+            'plan_gender' => 'male',
+        ],
+    ]);
+
+    $this->actingAs($manager, 'sanctum')->getJson('/api/admin/ai-tasks?task_type=outfit&operation=plan')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.image_summary.garment_images.0.garment_id', $garment->id)
+        ->assertJsonPath('data.data.0.image_summary.garment_images.0.garment_image_ref', 'garments/stable-taxonomy-top.png');
 });
 
 test('admin task list returns the actual processed visual input', function () {

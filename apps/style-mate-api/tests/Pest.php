@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -88,6 +89,73 @@ function outfitBottomSnapshot(string $imageRef, array $overrides = []): array
         'category' => 'bottoms',
         'subcategory' => 'pants',
         'gender' => 'unisex',
+        ...$overrides,
+    ];
+}
+
+/**
+ * Resolve a seeded garment taxonomy option ID by type and stable code.
+ */
+function taxonomyOptionId(string $type, string $code): int
+{
+    $id = DB::table('garment_taxonomy_items')
+        ->where('type', $type)
+        ->where('code', $code)
+        ->value('id');
+
+    if ($id === null) {
+        throw new RuntimeException("Missing taxonomy option {$type}:{$code}");
+    }
+
+    return (int) $id;
+}
+
+/**
+ * Resolve several seeded garment taxonomy option IDs.
+ *
+ * @param  list<string>  $codes
+ * @return list<int>
+ */
+function taxonomyOptionIds(string $type, array $codes): array
+{
+    return array_map(fn (string $code): int => taxonomyOptionId($type, $code), $codes);
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function garmentPayload(array $overrides = []): array
+{
+    return [
+        'source' => 'personal',
+        'image_ref' => '20260101/example.jpg',
+        'category_id' => taxonomyOptionId('category', 'tops'),
+        'subcategory_id' => null,
+        'color_id' => taxonomyOptionId('color', 'black'),
+        'secondary_color_id' => null,
+        'pattern_id' => taxonomyOptionId('pattern', 'solid'),
+        'gender' => 'unisex',
+        'top_role' => 'base',
+        'season_ids' => [],
+        'occasion_ids' => [],
+        ...$overrides,
+    ];
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function preferencePayload(array $overrides = []): array
+{
+    return [
+        'occasion_ids' => [],
+        'styles' => [],
+        'preferred_color_ids' => [],
+        'avoided_color_ids' => [],
+        'season_ids' => [],
+        'size_preferences' => [],
         ...$overrides,
     ];
 }

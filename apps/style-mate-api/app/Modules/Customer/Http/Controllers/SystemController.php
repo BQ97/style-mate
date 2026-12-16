@@ -15,6 +15,7 @@ use App\Routing\Attributes\Patch;
 use App\Routing\Attributes\Post;
 use App\Routing\Attributes\RouteGroup;
 use App\Support\AiTaskEntitlement;
+use App\Support\GarmentTaxonomy;
 use App\Support\PublicImageStore;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +24,23 @@ use Illuminate\Support\Facades\Storage;
 #[Middleware(['auth:sanctum', 'customer'])]
 class SystemController extends Controller
 {
+    /**
+     * 读取当前发布的衣物分类与标签选项。
+     *
+     * @return array{0: int, 1: string|array<string, mixed>}
+     */
+    #[Get('system/taxonomy', name: 'customer.system.taxonomy')]
+    public function taxonomy(GarmentTaxonomy $taxonomy): array
+    {
+        $published = $taxonomy->present();
+
+        if ($published === null) {
+            return [503, '衣物分类规则尚未发布，请稍后重试。'];
+        }
+
+        return [200, ['taxonomy' => $published]];
+    }
+
     /**
      * 上传消费者允许使用的文件。
      *
@@ -125,7 +143,7 @@ class SystemController extends Controller
 
         $attributes = $request->validated();
 
-        foreach (['occasions', 'styles', 'preferred_colors', 'avoided_colors', 'seasons', 'size_preferences'] as $field) {
+        foreach (['occasion_ids', 'styles', 'preferred_color_ids', 'avoided_color_ids', 'season_ids', 'size_preferences'] as $field) {
             if (array_key_exists($field, $attributes) && $attributes[$field] === null) {
                 $attributes[$field] = [];
             }
@@ -145,10 +163,18 @@ class SystemController extends Controller
     {
         return [
             'occasions' => $preferences?->occasions ?? [],
+            'occasion_ids' => $preferences?->occasion_ids ?? [],
+            'occasion_labels' => $preferences?->occasion_labels ?? [],
             'styles' => $preferences?->styles ?? [],
             'preferred_colors' => $preferences?->preferred_colors ?? [],
+            'preferred_color_ids' => $preferences?->preferred_color_ids ?? [],
+            'preferred_color_labels' => $preferences?->preferred_color_labels ?? [],
             'avoided_colors' => $preferences?->avoided_colors ?? [],
+            'avoided_color_ids' => $preferences?->avoided_color_ids ?? [],
+            'avoided_color_labels' => $preferences?->avoided_color_labels ?? [],
             'seasons' => $preferences?->seasons ?? [],
+            'season_ids' => $preferences?->season_ids ?? [],
+            'season_labels' => $preferences?->season_labels ?? [],
             'budget_max' => $preferences?->budget_max,
             'size_preferences' => $preferences?->size_preferences ?? [],
         ];

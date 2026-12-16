@@ -14,8 +14,8 @@ class ProductIndexRequest extends PaginatedRequest
     public function rules(): array
     {
         return array_merge(parent::rules(), [
-            'category' => ['sometimes', 'string', 'max:50'],
-            'color' => ['sometimes', 'string', 'max:50'],
+            'category_id' => ['sometimes', 'integer', 'min:1'],
+            'color_id' => ['sometimes', 'integer', 'min:1'],
             'min_price' => ['sometimes', 'numeric', 'min:0'],
             'max_price' => ['sometimes', 'numeric', 'min:0', 'gte:min_price'],
             'sale_status' => ['sometimes', 'in:available,unavailable,unknown'],

@@ -192,7 +192,7 @@ class AiTaskDiagnostics
             'customers' => Customer::query()->whereKey($customerIds)->pluck('name', 'id')->all(),
             'stores' => Store::query()->whereKey($storeIds)->pluck('name', 'id')->all(),
             'garments' => Garment::query()->whereKey(array_values(array_unique($garmentIds)))
-                ->get(['id', 'image_ref', 'category', 'subcategory', 'color', 'secondary_color', 'pattern', 'seasons', 'occasions'])->keyBy('id')->all(),
+                ->get(['id', 'image_ref'])->keyBy('id')->all(),
             'taxonomy_labels' => $taxonomyLabels,
             'calls' => $this->summarizeModelCalls($taskIds),
             'stale_task_ids' => $staleTaskIds,
@@ -282,7 +282,8 @@ class AiTaskDiagnostics
             'stores' => $task->store_id === null ? [] : Store::query()
                 ->whereKey($task->store_id)->pluck('name', 'id')->all(),
             'garments' => Garment::query()->whereKey($garmentIds)
-                ->get(['id', 'image_ref', 'category', 'subcategory', 'color', 'secondary_color', 'pattern', 'seasons', 'occasions'])->keyBy('id')->all(),
+                ->with(['categoryItem', 'subcategoryItem', 'colorItem', 'secondaryColorItem', 'patternItem', 'seasonItems', 'occasionItems'])
+                ->get()->keyBy('id')->all(),
             'taxonomy_labels' => $this->taxonomyLabels(),
             'calls' => $this->summarizeModelCalls([$task->id]),
             'stale_task_ids' => $this->staleTaskIds([$task->id]),
@@ -541,8 +542,8 @@ class AiTaskDiagnostics
                 array_filter($items, fn (mixed $item): bool => is_array($item)),
             ), fn (mixed $id): bool => is_int($id) || is_string($id)));
             $garments = Garment::query()->whereKey($garmentIds)
-                ->get(['id', 'image_ref', 'category', 'subcategory', 'color', 'secondary_color', 'pattern', 'seasons', 'occasions'])
-                ->keyBy('id');
+                ->with(['categoryItem', 'subcategoryItem', 'colorItem', 'secondaryColorItem', 'patternItem', 'seasonItems', 'occasionItems'])
+                ->get()->keyBy('id');
             $taxonomyLabels = $context['taxonomy_labels'] ?? [];
             $normalizedItems = array_map(function (array $item) use ($garments, $taxonomyLabels): array {
                 $garmentId = isset($item['garment_id']) ? (int) $item['garment_id'] : null;
@@ -550,15 +551,10 @@ class AiTaskDiagnostics
                 $garmentRef = is_string($garment?->image_ref) ? $garment->image_ref : null;
                 $fallbackRef = is_string($item['image_ref'] ?? null) ? $item['image_ref'] : null;
                 $ref = $garmentRef ?? $fallbackRef;
-                $garmentAttributes = $garment === null ? null : $this->presentAttributes([
-                    'category' => $garment->category,
-                    'subcategory' => $garment->subcategory,
-                    'color' => $garment->color,
-                    'secondary_color' => $garment->secondary_color,
-                    'pattern' => $garment->pattern,
-                    'seasons' => $garment->seasons,
-                    'occasions' => $garment->occasions,
-                ], $taxonomyLabels);
+                $garmentAttributes = $garment === null ? null : $this->presentAttributes(
+                    $garment->taxonomySnapshot(),
+                    $taxonomyLabels,
+                );
 
                 return [
                     ...$item,
