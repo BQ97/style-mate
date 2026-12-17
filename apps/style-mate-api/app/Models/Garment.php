@@ -98,6 +98,8 @@ use Illuminate\Support\Carbon;
     'top_role',
     'seasons',
     'occasions',
+    'season_ids',
+    'occasion_ids',
     'source',
     'size',
     'brand',
@@ -364,6 +366,22 @@ class Garment extends Model
      * @param  array<int, int|string>|null  $value
      */
     public function setOccasionsAttribute(?array $value): void
+    {
+        $this->pendingOccasionIds = TaxonomyReference::ids('occasion', $value ?? []);
+    }
+
+    /**
+     * @param  array<int, int|string>|null  $value
+     */
+    public function setSeasonIdsAttribute(?array $value): void
+    {
+        $this->pendingSeasonIds = TaxonomyReference::ids('season', $value ?? []);
+    }
+
+    /**
+     * @param  array<int, int|string>|null  $value
+     */
+    public function setOccasionIdsAttribute(?array $value): void
     {
         $this->pendingOccasionIds = TaxonomyReference::ids('occasion', $value ?? []);
     }

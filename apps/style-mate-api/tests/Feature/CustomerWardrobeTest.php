@@ -23,25 +23,112 @@ test('a customer cannot create a garment without an image', function () {
     $this->assertDatabaseCount('garments', 0);
 });
 
-test('a customer can create a pictured garment and filter only their wardrobe', function () {
+test('a customer can create a pictured garment with taxonomy lists and filter only their wardrobe', function () {
     Storage::fake('public');
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('outerwear.png'));
     Garment::factory()->create(['category' => 'tops']);
+    $seasonIds = taxonomyOptionIds('season', ['winter']);
+    $occasionIds = taxonomyOptionIds('occasion', ['daily']);
 
     $created = $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'manual', 'season_ids' => taxonomyOptionIds('season', ['winter']), 'image_ref' => $imageRef])
+        ->postJson('/api/customer/wardrobe/items', [
+            'category_id' => taxonomyOptionId('category', 'outerwear'),
+            'source' => 'manual',
+            'season_ids' => $seasonIds,
+            'occasion_ids' => $occasionIds,
+            'image_ref' => $imageRef,
+        ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.garment.image_ref', $imageRef);
+        ->assertJsonPath('data.garment.image_ref', $imageRef)
+        ->assertJsonPath('data.garment.season_ids', $seasonIds)
+        ->assertJsonPath('data.garment.seasons', ['winter'])
+        ->assertJsonPath('data.garment.season_labels', ['冬季'])
+        ->assertJsonPath('data.garment.occasion_ids', $occasionIds)
+        ->assertJsonPath('data.garment.occasions', ['daily'])
+        ->assertJsonPath('data.garment.occasion_labels', ['日常']);
 
-    $this->assertDatabaseHas('garments', ['id' => $created->json('data.garment.id'), 'customer_id' => $customer->id, 'store_id' => null]);
+    $garmentId = $created->json('data.garment.id');
+
+    $this->assertDatabaseHas('garments', ['id' => $garmentId, 'customer_id' => $customer->id, 'store_id' => null]);
+    $this->assertDatabaseHas('garment_season', ['garment_id' => $garmentId, 'taxonomy_item_id' => $seasonIds[0]]);
+    $this->assertDatabaseHas('garment_occasion', ['garment_id' => $garmentId, 'taxonomy_item_id' => $occasionIds[0]]);
 
     $this->actingAs($customer, 'sanctum')
-        ->getJson('/api/customer/wardrobe/items?season=winter')
+        ->getJson("/api/customer/wardrobe/items/{$garmentId}")
+        ->assertOk()
+        ->assertJsonPath('data.garment.season_ids', $seasonIds)
+        ->assertJsonPath('data.garment.seasons', ['winter'])
+        ->assertJsonPath('data.garment.season_labels', ['冬季'])
+        ->assertJsonPath('data.garment.occasion_ids', $occasionIds)
+        ->assertJsonPath('data.garment.occasions', ['daily'])
+        ->assertJsonPath('data.garment.occasion_labels', ['日常']);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/wardrobe/items?season_id={$seasonIds[0]}")
         ->assertOk()
         ->assertJsonPath('data.total', 1)
-        ->assertJsonPath('data.data.0.id', $created->json('data.garment.id'));
+        ->assertJsonPath('data.data.0.id', $garmentId);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/wardrobe/items?occasion_id={$occasionIds[0]}")
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.id', $garmentId);
+});
+
+test('a customer can update and clear garment season and occasion ids', function () {
+    $customer = Customer::factory()->create();
+    $garment = Garment::factory()->create(['customer_id' => $customer->id]);
+    $springId = taxonomyOptionId('season', 'spring');
+    $summerId = taxonomyOptionId('season', 'summer');
+    $workId = taxonomyOptionId('occasion', 'work');
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/wardrobe/items/{$garment->id}", [
+            'season_ids' => [$springId],
+            'occasion_ids' => [$workId],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.season_ids', [$springId])
+        ->assertJsonPath('data.garment.seasons', ['spring'])
+        ->assertJsonPath('data.garment.season_labels', ['春季'])
+        ->assertJsonPath('data.garment.occasion_ids', [$workId])
+        ->assertJsonPath('data.garment.occasions', ['work'])
+        ->assertJsonPath('data.garment.occasion_labels', ['通勤']);
+
+    $this->assertDatabaseHas('garment_season', ['garment_id' => $garment->id, 'taxonomy_item_id' => $springId]);
+    $this->assertDatabaseHas('garment_occasion', ['garment_id' => $garment->id, 'taxonomy_item_id' => $workId]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/wardrobe/items/{$garment->id}", [
+            'season_ids' => [$summerId],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.season_ids', [$summerId])
+        ->assertJsonPath('data.garment.seasons', ['summer'])
+        ->assertJsonPath('data.garment.occasion_ids', [$workId])
+        ->assertJsonPath('data.garment.occasions', ['work']);
+
+    $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/wardrobe/items/{$garment->id}", [
+            'season_ids' => [],
+            'occasion_ids' => [],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.season_ids', [])
+        ->assertJsonPath('data.garment.seasons', [])
+        ->assertJsonPath('data.garment.season_labels', [])
+        ->assertJsonPath('data.garment.occasion_ids', [])
+        ->assertJsonPath('data.garment.occasions', [])
+        ->assertJsonPath('data.garment.occasion_labels', []);
+
+    $this->assertDatabaseCount('garment_season', 0);
+    $this->assertDatabaseCount('garment_occasion', 0);
 });
 
 test('a customer wardrobe returns the requested page with paginator metadata', function () {

@@ -35,14 +35,31 @@ test('an active store employee can create and list only their store garments', f
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
     $imageRef = storeTestImage(UploadedFile::fake()->image('tops.png'));
+    $categoryId = taxonomyOptionId('category', 'tops');
+    $seasonIds = taxonomyOptionIds('season', ['winter']);
+    $occasionIds = taxonomyOptionIds('occasion', ['work']);
     Garment::factory()->create(['category' => 'other', 'store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory()]);
     Garment::factory()->create(['category' => 'other']);
 
     $created = $this->actingAs($employee, 'sanctum')
-        ->postJson('/api/employee/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'color_id' => taxonomyOptionId('color', 'blue'), 'store_id' => 999, 'image_ref' => $imageRef])
+        ->postJson('/api/employee/wardrobe/items', [
+            'category_id' => $categoryId,
+            'source' => 'manual',
+            'color_id' => taxonomyOptionId('color', 'blue'),
+            'season_ids' => $seasonIds,
+            'occasion_ids' => $occasionIds,
+            'store_id' => 999,
+            'image_ref' => $imageRef,
+        ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.garment.store_id', $store->id);
+        ->assertJsonPath('data.garment.store_id', $store->id)
+        ->assertJsonPath('data.garment.season_ids', $seasonIds)
+        ->assertJsonPath('data.garment.seasons', ['winter'])
+        ->assertJsonPath('data.garment.season_labels', ['冬季'])
+        ->assertJsonPath('data.garment.occasion_ids', $occasionIds)
+        ->assertJsonPath('data.garment.occasions', ['work'])
+        ->assertJsonPath('data.garment.occasion_labels', ['通勤']);
 
     $this->assertDatabaseHas('garments', [
         'id' => $created->json('data.garment.id'),
@@ -51,7 +68,7 @@ test('an active store employee can create and list only their store garments', f
     ]);
 
     $this->actingAs($employee, 'sanctum')
-        ->getJson('/api/employee/wardrobe/items?category=tops')
+        ->getJson("/api/employee/wardrobe/items?category_id={$categoryId}&season_id={$seasonIds[0]}&occasion_id={$occasionIds[0]}")
         ->assertOk()
         ->assertJsonPath('data.total', 1)
         ->assertJsonPath('data.data.0.id', $created->json('data.garment.id'));
@@ -100,6 +117,8 @@ test('an employee can read and update a garment in their current store without c
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
     $garment = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id]);
+    $seasonIds = taxonomyOptionIds('season', ['winter']);
+    $occasionIds = taxonomyOptionIds('occasion', ['daily']);
 
     $this->actingAs($employee, 'sanctum')
         ->getJson("/api/employee/wardrobe/items/{$garment->id}")
@@ -109,12 +128,20 @@ test('an employee can read and update a garment in their current store without c
     $this->actingAs($employee, 'sanctum')
         ->patchJson("/api/employee/wardrobe/items/{$garment->id}", [
             'color_id' => taxonomyOptionId('color', 'blue'),
+            'season_ids' => $seasonIds,
+            'occasion_ids' => $occasionIds,
             'store_id' => 999,
             'created_by_employee_id' => 999,
         ])
         ->assertOk()
         ->assertJsonPath('data.garment.color', 'blue')
-        ->assertJsonPath('data.garment.store_id', $store->id);
+        ->assertJsonPath('data.garment.store_id', $store->id)
+        ->assertJsonPath('data.garment.season_ids', $seasonIds)
+        ->assertJsonPath('data.garment.seasons', ['winter'])
+        ->assertJsonPath('data.garment.season_labels', ['冬季'])
+        ->assertJsonPath('data.garment.occasion_ids', $occasionIds)
+        ->assertJsonPath('data.garment.occasions', ['daily'])
+        ->assertJsonPath('data.garment.occasion_labels', ['日常']);
 
     $this->assertDatabaseHas('garments', [
         'id' => $garment->id,
@@ -122,6 +149,8 @@ test('an employee can read and update a garment in their current store without c
         'created_by_employee_id' => $employee->id,
         'color_id' => taxonomyOptionId('color', 'blue'),
     ]);
+    $this->assertDatabaseHas('garment_season', ['garment_id' => $garment->id, 'taxonomy_item_id' => $seasonIds[0]]);
+    $this->assertDatabaseHas('garment_occasion', ['garment_id' => $garment->id, 'taxonomy_item_id' => $occasionIds[0]]);
 });
 
 test('an employee can store and update garment gender and top role', function () {
