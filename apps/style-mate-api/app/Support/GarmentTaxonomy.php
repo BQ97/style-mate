@@ -324,6 +324,65 @@ class GarmentTaxonomy
     }
 
     /**
+     * 将穿搭条件中的选项 ID 映射为指定版本里的选项 code。
+     *
+     * @param  array<string, mixed>  $conditions
+     * @return array{occasion: string|null, seasons: list<string|null>, preferred_colors: list<string|null>, excluded_colors: list<string|null>}
+     */
+    public function conditionCodes(array $conditions, ?int $versionId = null): array
+    {
+        $options = $this->optionDetails($versionId);
+        $codes = [];
+
+        foreach ($options as $type => $items) {
+            foreach ($items as $item) {
+                $codes[$type][(int) $item['id']] = (string) $item['code'];
+            }
+        }
+
+        $mapCodes = function (string $type, mixed $ids) use ($codes): array {
+            if (! is_array($ids)) {
+                return [];
+            }
+
+            return array_values(array_map(fn (mixed $id): ?string => is_numeric($id) ? ($codes[$type][(int) $id] ?? null) : null, $ids));
+        };
+
+        $occasionId = $conditions['occasion_id'] ?? null;
+
+        return [
+            'occasion' => is_numeric($occasionId) ? ($codes['occasion'][(int) $occasionId] ?? null) : null,
+            'seasons' => $mapCodes('season', $conditions['season_ids'] ?? []),
+            'preferred_colors' => $mapCodes('color', $conditions['preferred_color_ids'] ?? []),
+            'excluded_colors' => $mapCodes('color', $conditions['excluded_color_ids'] ?? []),
+        ];
+    }
+
+    /**
+     * 保留穿搭条件原有字段，并在对应 ID 存在时补充创建时的选项 code。
+     *
+     * @param  array<string, mixed>  $conditions
+     * @return array<string, mixed>
+     */
+    public function withConditionCodes(array $conditions, ?int $versionId = null): array
+    {
+        $codes = $this->conditionCodes($conditions, $versionId);
+
+        foreach ([
+            'occasion_id' => 'occasion',
+            'season_ids' => 'seasons',
+            'preferred_color_ids' => 'preferred_colors',
+            'excluded_color_ids' => 'excluded_colors',
+        ] as $idKey => $codeKey) {
+            if (array_key_exists($idKey, $conditions)) {
+                $conditions[$codeKey] = $codes[$codeKey];
+            }
+        }
+
+        return $conditions;
+    }
+
+    /**
      * 读取当前启用选项或发布版本时的选项行。
      *
      * @return Collection<int, object>

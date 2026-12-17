@@ -65,7 +65,7 @@ class OutfitPlanIssuer
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
             $taskInput = [
                 ...$input,
-                ...$this->attributeCodes($input, $taxonomyVersionId),
+                ...$this->taxonomy->conditionCodes($input, $taxonomyVersionId),
                 'operation' => 'plan',
                 'taxonomy_version_id' => $taxonomyVersionId,
                 'candidate_ids' => $garments->pluck('id')->all(),
@@ -115,41 +115,6 @@ class OutfitPlanIssuer
         }
 
         return [200, ['task_id' => $task->id, 'status' => $task->status, 'is_simulated' => false]];
-    }
-
-    /**
-     * 保留创建时的分类标签 code，并与请求中的选项 ID 一一对应。
-     *
-     * @param  array<string, mixed>  $input
-     * @return array{occasion: string|null, seasons: list<string|null>, preferred_colors: list<string|null>, excluded_colors: list<string|null>}
-     */
-    private function attributeCodes(array $input, int $taxonomyVersionId): array
-    {
-        $options = $this->taxonomy->optionDetails($taxonomyVersionId);
-        $codes = [];
-
-        foreach ($options as $type => $items) {
-            foreach ($items as $item) {
-                $codes[$type][(int) $item['id']] = (string) $item['code'];
-            }
-        }
-
-        $mapCodes = function (string $type, mixed $ids) use ($codes): array {
-            if (! is_array($ids)) {
-                return [];
-            }
-
-            return array_values(array_map(fn (mixed $id): ?string => is_numeric($id) ? ($codes[$type][(int) $id] ?? null) : null, $ids));
-        };
-
-        $occasionId = $input['occasion_id'] ?? null;
-
-        return [
-            'occasion' => is_numeric($occasionId) ? ($codes['occasion'][(int) $occasionId] ?? null) : null,
-            'seasons' => $mapCodes('season', $input['season_ids'] ?? []),
-            'preferred_colors' => $mapCodes('color', $input['preferred_color_ids'] ?? []),
-            'excluded_colors' => $mapCodes('color', $input['excluded_color_ids'] ?? []),
-        ];
     }
 
     /**

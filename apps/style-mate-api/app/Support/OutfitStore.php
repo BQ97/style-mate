@@ -51,6 +51,9 @@ class OutfitStore
         $taxonomyVersionId = $this->taxonomy->publishedVersionId();
         $items = $taxonomyVersionId === null ? null : $this->validatedItems($actor, $storeId, $input['items']);
         $planGender = $input['plan_gender'] ?? null;
+        $conditions = array_key_exists('conditions', $input)
+            ? $this->taxonomy->withConditionCodes($input['conditions'], $taxonomyVersionId)
+            : null;
 
         if ($items === null) {
             return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
@@ -60,9 +63,10 @@ class OutfitStore
             return [422, '方案组合不符合要求，请按男装或女装方案规则选择衣物。'];
         }
 
-        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items, $taxonomyVersionId, $planGender): Outfit {
+        $outfit = DB::transaction(function () use ($actor, $storeId, $input, $items, $taxonomyVersionId, $planGender, $conditions): Outfit {
             $outfit = Outfit::query()->create([
-                ...Arr::only($input, ['title', 'description', 'conditions', 'plan_gender']),
+                ...Arr::only($input, ['title', 'description', 'plan_gender']),
+                ...($conditions === null ? [] : ['conditions' => $conditions]),
                 'store_id' => $storeId,
                 'customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
@@ -90,6 +94,7 @@ class OutfitStore
         $items = null;
         $taxonomyVersionId = $outfit->taxonomy_version_id;
         $planGender = array_key_exists('plan_gender', $input) ? $input['plan_gender'] : $outfit->plan_gender;
+        $conditions = null;
 
         if (isset($input['items'])) {
             $taxonomyVersionId = $this->taxonomy->publishedVersionId();
@@ -98,6 +103,10 @@ class OutfitStore
             if ($items === null) {
                 return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
             }
+        }
+
+        if (array_key_exists('conditions', $input)) {
+            $conditions = $this->taxonomy->withConditionCodes($input['conditions'], $taxonomyVersionId);
         }
 
         if ($items !== null || array_key_exists('plan_gender', $input)) {
@@ -112,8 +121,13 @@ class OutfitStore
 
         $staleMannequinRef = null;
 
-        DB::transaction(function () use ($outfit, $input, $items, $taxonomyVersionId, $planGender, &$staleMannequinRef): void {
-            $outfit->fill(Arr::only($input, ['title', 'description', 'conditions', 'plan_gender']));
+        DB::transaction(function () use ($outfit, $input, $items, $taxonomyVersionId, $planGender, $conditions, &$staleMannequinRef): void {
+            $outfit->fill(Arr::only($input, ['title', 'description', 'plan_gender']));
+
+            if ($conditions !== null) {
+                $outfit->conditions = $conditions;
+            }
+
             $outfit->plan_gender = $planGender;
 
             if ($items !== null) {

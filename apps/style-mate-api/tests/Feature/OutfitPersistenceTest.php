@@ -73,6 +73,114 @@ test('an employee creates an outfit draft with a persistent garment snapshot and
     expect(Outfit::query()->find($outfitId)->service_id)->not->toBeNull();
 });
 
+test('an employee outfit condition snapshot keeps creation-time option codes beside condition ids', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $top = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id,
+        'image_ref' => 'private/test-tops.png',
+    ]);
+    $pants = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id,
+        'category' => 'bottoms', 'image_ref' => 'private/test-pants.png',
+    ]);
+    $occasionId = taxonomyOptionId('occasion', 'work');
+    $seasonIds = [taxonomyOptionId('season', 'summer'), taxonomyOptionId('season', 'spring')];
+    $preferredColorIds = [taxonomyOptionId('color', 'blue'), taxonomyOptionId('color', 'red')];
+    $excludedColorIds = [taxonomyOptionId('color', 'red')];
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/outfits', [
+            'plan_gender' => 'male',
+            'title' => 'Blue outfit',
+            'conditions' => [
+                'source' => 'store_wardrobe',
+                'occasion_id' => $occasionId,
+                'season_ids' => $seasonIds,
+                'preferred_color_ids' => $preferredColorIds,
+                'excluded_color_ids' => $excludedColorIds,
+                'garment_ids' => [$top->id, $pants->id],
+            ],
+            'items' => [['garment_id' => $top->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $conditions = Outfit::query()->findOrFail($created->json('data.outfit.id'))->conditions;
+
+    expect($conditions)
+        ->toMatchArray([
+            'source' => 'store_wardrobe',
+            'occasion_id' => $occasionId,
+            'occasion' => 'work',
+            'season_ids' => $seasonIds,
+            'seasons' => ['summer', 'spring'],
+            'preferred_color_ids' => $preferredColorIds,
+            'preferred_colors' => ['blue', 'red'],
+            'excluded_color_ids' => $excludedColorIds,
+            'excluded_colors' => ['red'],
+            'garment_ids' => [$top->id, $pants->id],
+        ])
+        ->and($created->json('data.outfit.conditions'))->toBe($conditions);
+});
+
+test('updating outfit conditions adds creation-time option codes for their ids', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
+    $outfitId = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfits', ['plan_gender' => 'male', 'items' => [
+            ['garment_id' => $top->id, 'position' => 0],
+            ['garment_id' => $pants->id, 'position' => 1],
+        ]])
+        ->json('data.outfit.id');
+    $occasionId = taxonomyOptionId('occasion', 'work');
+    $seasonIds = [taxonomyOptionId('season', 'winter')];
+
+    $updated = $this->actingAs($customer, 'sanctum')
+        ->patchJson("/api/customer/outfits/{$outfitId}", [
+            'conditions' => ['occasion_id' => $occasionId, 'season_ids' => $seasonIds],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $conditions = Outfit::query()->findOrFail($outfitId)->conditions;
+
+    expect($conditions)
+        ->toMatchArray([
+            'occasion_id' => $occasionId,
+            'occasion' => 'work',
+            'season_ids' => $seasonIds,
+            'seasons' => ['winter'],
+        ])
+        ->and($conditions)->not->toHaveKeys(['preferred_colors', 'excluded_colors'])
+        ->and($updated->json('data.outfit.conditions'))->toBe($conditions);
+});
+
+test('outfit conditions without taxonomy ids are stored unchanged', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/test-top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/test-pants.png']);
+    $conditions = [
+        'generated_reasons' => [['garment_id' => $top->id, 'reason' => '同色系']],
+    ];
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfits', [
+            'plan_gender' => 'male',
+            'conditions' => $conditions,
+            'items' => [['garment_id' => $top->id, 'position' => 0], ['garment_id' => $pants->id, 'position' => 1]],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $outfit = Outfit::query()->findOrFail($created->json('data.outfit.id'));
+
+    expect($outfit->conditions)->toBe($conditions)
+        ->and($created->json('data.outfit.conditions'))->toBe($conditions);
+});
+
 test('an employee cannot create an outfit from another store garment', function () {
     $employee = Employee::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id]);
