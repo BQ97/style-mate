@@ -42,7 +42,7 @@ describe('wardrobe API', () => {
     vi.mocked(httpGet).mockResolvedValue(page)
     const filters = { category_id: 1, color_id: 2, season_id: 3, occasion_id: 5, source: 'manual' as const }
     await expect(getWardrobePage(2, 20, filters)).resolves.toEqual(page)
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/wardrobe/items', { current_page: 2, per_page: 20, ...filters }, undefined, { hideErrorToast: true })
+    expect(httpGet).toHaveBeenCalledWith('/customer/wardrobe/items', { current_page: 2, per_page: 20, ...filters }, undefined, { hideErrorToast: true })
   })
   it('rejects malformed, foreign-store, or incorrectly paginated data', async () => {
     for (const bad of [
@@ -58,7 +58,7 @@ describe('wardrobe API', () => {
   it('validates detail identity and rejects malformed ids before requesting', async () => {
     vi.mocked(httpGet).mockResolvedValue({ garment })
     await expect(getWardrobeGarment(8)).resolves.toEqual(garment)
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/wardrobe/items/8', undefined, undefined, { hideErrorToast: true })
+    expect(httpGet).toHaveBeenCalledWith('/customer/wardrobe/items/8', undefined, undefined, { hideErrorToast: true })
     await expect(getWardrobeGarment(9)).rejects.toThrow()
     await expect(getWardrobeGarment(0)).rejects.toThrow()
     expect(httpGet).toHaveBeenCalledTimes(2)
@@ -84,11 +84,11 @@ describe('wardrobe API', () => {
     await expect(confirmRecognitionGarment({ ...attributes, image_ref: null }, 7)).rejects.toThrow('请先选择并上传衣物照片')
     expect(httpPost).not.toHaveBeenCalled()
     await createWardrobeGarment(attributes)
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
     await updateWardrobeGarment(8, { image_ref: 'uploads/a.png' })
-    expect(httpPatch).toHaveBeenCalledWith('/api/customer/wardrobe/items/8', { image_ref: 'uploads/a.png' }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPatch).toHaveBeenCalledWith('/customer/wardrobe/items/8', { image_ref: 'uploads/a.png' }, undefined, undefined, { hideErrorToast: true })
     await deleteWardrobeGarment(8)
-    expect(httpDelete).toHaveBeenCalledWith('/api/customer/wardrobe/items/8', undefined, undefined, { hideErrorToast: true })
+    expect(httpDelete).toHaveBeenCalledWith('/customer/wardrobe/items/8', undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpDelete).mockResolvedValue({ garment_id: 9, deleted: true })
     await expect(deleteWardrobeGarment(8)).rejects.toThrow()
     await expect(updateWardrobeGarment(0, {})).rejects.toThrow()

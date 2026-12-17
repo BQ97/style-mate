@@ -62,6 +62,7 @@ await httpPost('/log/track', payload, undefined, undefined, { hideErrorToast: tr
 ## 5. 地址与环境
 
 - 基准地址 `VITE_SERVER_BASEURL`;第二后端用 `VITE_SERVER_BASEURL_SECONDARY`
+- 后端统一前缀 `/api` 已由基准地址承载，API 模块只写 `/customer/...`，不要重复拼 `/api`
 - H5 dev 开代理时(`VITE_APP_PROXY_ENABLE=true`)自动走 `/fg-api` 前缀,nginx 需同步该前缀
 - 微信三环境(开发/体验/正式)用 `VITE_SERVER_BASEURL__WEIXIN_*` 覆写,见 platforms.md 第 4 节
 - 对接多个后端:在 `interceptor.ts` 的 URL 拼接处扩展,不在业务层散落拼 URL

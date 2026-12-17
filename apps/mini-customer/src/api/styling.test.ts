@@ -55,7 +55,7 @@ describe('styling API', () => {
     vi.mocked(httpPatch).mockResolvedValue({ preferences: { ...empty, occasion_ids: [5], occasion_labels: ['日常'], preferred_color_ids: [2], preferred_color_labels: ['黑色'] } })
     expect((await getPreferences()).occasion_labels).toEqual(['日常'])
     expect((await updatePreferences({ ...input, occasion_ids: [5], preferred_color_ids: [2] })).preferred_color_labels).toEqual(['黑色'])
-    expect(httpPatch).toHaveBeenCalledWith('/api/customer/system/preferences', { ...input, occasion_ids: [5], preferred_color_ids: [2] }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPatch).toHaveBeenCalledWith('/customer/system/preferences', { ...input, occasion_ids: [5], preferred_color_ids: [2] }, undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpPatch).mockResolvedValue({ preferences: empty })
     expect(await updatePreferences(input)).toEqual(empty)
   })
@@ -66,7 +66,7 @@ describe('styling API', () => {
   it('uses the authorized products endpoint and rejects private or unavailable records', async () => {
     vi.mocked(httpGet).mockResolvedValueOnce({ data: [product], current_page: 1, last_page: 1, per_page: 20 })
     expect((await getProducts(1, { color_id: 1, max_price: 50 })).data).toEqual([product])
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/products', { current_page: 1, per_page: 20, color_id: 1, max_price: 50 }, undefined, { hideErrorToast: true })
+    expect(httpGet).toHaveBeenCalledWith('/customer/products', { current_page: 1, per_page: 20, color_id: 1, max_price: 50 }, undefined, { hideErrorToast: true })
     for (const bad of [{ ...product, sale_status: 'unavailable' }, { ...product, customer_id: 1 }, { ...product, source: 'manual' }, { ...product, gender: 'invalid' }]) {
       vi.mocked(httpGet).mockResolvedValueOnce({ data: [bad], current_page: 1, last_page: 1, per_page: 20 })
       await expect(getProducts(1)).rejects.toThrow()

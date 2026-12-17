@@ -185,7 +185,7 @@ export function parseGarmentTaxonomy(value: unknown): GarmentTaxonomy {
 }
 
 export async function getGarmentTaxonomy(): Promise<GarmentTaxonomy> {
-  const response = await httpGet<{ taxonomy?: unknown }>('/api/customer/system/taxonomy', undefined, undefined, { hideErrorToast: true })
+  const response = await httpGet<{ taxonomy?: unknown }>('/customer/system/taxonomy', undefined, undefined, { hideErrorToast: true })
   return parseGarmentTaxonomy(response?.taxonomy)
 }
 

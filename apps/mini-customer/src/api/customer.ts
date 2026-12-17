@@ -157,21 +157,21 @@ function parseCustomerLogoutResponse(value: unknown): CustomerLogoutResponse {
 }
 
 export async function loginWithWechatPhone(params: WechatPhoneLoginParams) {
-  const response = await httpPost<unknown>('/api/customer/auth/wechat/phone-login', params)
+  const response = await httpPost<unknown>('/customer/auth/wechat/phone-login', params)
   return parseCustomerLoginResponse(response)
 }
 
 export async function getCustomerProfile() {
-  const response = await httpGet<unknown>('/api/customer/system/profile')
+  const response = await httpGet<unknown>('/customer/system/profile')
   return parseCustomerProfileResponse(response)
 }
 
 export async function updateCustomerProfile(data: CustomerProfileUpdate) {
-  const response = await httpPatch<unknown>('/api/customer/system/profile', data)
+  const response = await httpPatch<unknown>('/customer/system/profile', data)
   return parseCustomerProfileUpdateResponse(response)
 }
 
 export async function logoutCustomer() {
-  const response = await httpPost<unknown>('/api/customer/auth/logout')
+  const response = await httpPost<unknown>('/customer/auth/logout')
   return parseCustomerLogoutResponse(response)
 }

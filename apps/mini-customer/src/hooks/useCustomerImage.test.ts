@@ -36,7 +36,7 @@ describe('customer image upload', () => {
     image.upload()
     infoOptions.success({ type: 'png' } as never)
     expect(mocks.upload).toHaveBeenCalledOnce()
-    expect(mocks.upload.mock.calls[0][0]).toMatchObject({ url: '/api/customer/system/upload', name: 'file', filePath: 'http://tmp/example.png' })
+    expect(mocks.upload.mock.calls[0][0]).toMatchObject({ url: '/customer/system/upload', name: 'file', filePath: 'http://tmp/example.png' })
     mocks.progress.mock.calls[0][0]({ progress: 40 })
     expect(image.state.progress).toBe(40)
     completeUpload()

@@ -16,7 +16,7 @@ describe('taxonomy contract', () => {
       tags: [{ id: 9, code: 'basics', label: '基础款' }],
     } })
     const result = await getGarmentTaxonomy()
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/system/taxonomy', undefined, undefined, { hideErrorToast: true })
+    expect(httpGet).toHaveBeenCalledWith('/customer/system/taxonomy', undefined, undefined, { hideErrorToast: true })
     expect(result.version).toEqual({ id: 1, number: 2, published_at: null })
     expect(result.categories[0]?.subcategories).toEqual([{ id: 11, code: 'tshirt', label: 'T恤' }])
     expect(taxonomyOptionLabel(result.colors, 2)).toBe('黑色')

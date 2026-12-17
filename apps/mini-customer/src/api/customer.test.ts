@@ -35,7 +35,7 @@ describe('customer API contract and response validation', () => {
 
     await expect(loginWithWechatPhone(params)).resolves.toEqual(validLoginResponse)
 
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/auth/wechat/phone-login', params)
+    expect(httpPost).toHaveBeenCalledWith('/customer/auth/wechat/phone-login', params)
   })
 
   it.each([
@@ -57,7 +57,7 @@ describe('customer API contract and response validation', () => {
   it('validates the profile envelope and its required nullable fields', async () => {
     vi.mocked(httpGet).mockResolvedValue(validProfileResponse)
     await expect(getCustomerProfile()).resolves.toEqual(validProfileResponse)
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/system/profile')
+    expect(httpGet).toHaveBeenCalledWith('/customer/system/profile')
 
     vi.mocked(httpGet).mockResolvedValue({ customer: { id: 8, name: 'Taylor' } })
     await expect(getCustomerProfile())
@@ -69,7 +69,7 @@ describe('customer API contract and response validation', () => {
     const updatedProfile = { customer: { id: 8, name: 'Taylor', nickname: null, gender: null } }
     vi.mocked(httpPatch).mockResolvedValue(updatedProfile)
     await expect(updateCustomerProfile({ name: 'Taylor' })).resolves.toEqual(updatedProfile)
-    expect(httpPatch).toHaveBeenCalledWith('/api/customer/system/profile', { name: 'Taylor' })
+    expect(httpPatch).toHaveBeenCalledWith('/customer/system/profile', { name: 'Taylor' })
 
     vi.mocked(httpPatch).mockResolvedValue({ customer: { id: '8', name: 'Taylor', nickname: null } })
     await expect(updateCustomerProfile({ name: 'Taylor' }))
@@ -78,7 +78,7 @@ describe('customer API contract and response validation', () => {
 
     vi.mocked(httpPost).mockResolvedValue({ revoked: true })
     await expect(logoutCustomer()).resolves.toEqual({ revoked: true })
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/auth/logout')
+    expect(httpPost).toHaveBeenCalledWith('/customer/auth/logout')
 
     vi.mocked(httpPost).mockResolvedValue({ revoked: 'true' })
     await expect(logoutCustomer())

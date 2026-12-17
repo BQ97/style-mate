@@ -39,7 +39,7 @@ describe('saved outfit API', () => {
   it('filters saved favorites and preserves deleted garment snapshots', async () => {
     vi.mocked(httpGet).mockResolvedValueOnce({ data: [outfit], current_page: 1, per_page: 20, last_page: 2 }).mockResolvedValueOnce(detail)
     expect((await savedOutfits(1, true)).lastPage).toBe(2)
-    expect(httpGet).toHaveBeenCalledWith('/api/customer/outfits', { current_page: 1, per_page: 20, status: 'saved', favorited: true }, undefined, options)
+    expect(httpGet).toHaveBeenCalledWith('/customer/outfits', { current_page: 1, per_page: 20, status: 'saved', favorited: true }, undefined, options)
     expect((await savedOutfit(8)).items[0]).toEqual({ ...detail.items[0], item_snapshot: { ...snapshot, source: null } })
   })
   it('does not disclose foreign or malformed responses as a valid detail', async () => {
@@ -50,7 +50,7 @@ describe('saved outfit API', () => {
   it('validates favorite and deletion acknowledgements', async () => {
     vi.mocked(httpPost).mockResolvedValue({ outfit_id: 8, favorited: true, favorited_at: '2026-12-13T00:00:00Z' })
     await setSavedFavorite(8, true)
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/outfits/8/favorites', {}, undefined, undefined, options)
+    expect(httpPost).toHaveBeenCalledWith('/customer/outfits/8/favorites', {}, undefined, undefined, options)
     vi.mocked(httpDelete).mockResolvedValueOnce({ outfit_id: 8, favorited: false, favorited_at: null }).mockResolvedValueOnce({ outfit_id: 9, deleted: true })
     await setSavedFavorite(8, false)
     await expect(deleteSavedOutfit(8)).rejects.toThrow('无法确认')

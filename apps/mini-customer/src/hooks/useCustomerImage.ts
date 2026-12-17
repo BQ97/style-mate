@@ -126,7 +126,7 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
           state.status = 'uploading'
           try {
             task = uni.uploadFile({
-              url: '/api/customer/system/upload',
+              url: '/customer/system/upload',
               filePath: file.path,
               name: 'file',
               success(response) {

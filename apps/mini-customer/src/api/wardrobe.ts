@@ -143,7 +143,7 @@ export function parseGarment(value: unknown): Garment {
 }
 
 export async function getWardrobePage(page: number, perPage: number, filters: WardrobeFilters): Promise<WardrobePage> {
-  const value = await httpGet<unknown>('/api/customer/wardrobe/items', {
+  const value = await httpGet<unknown>('/customer/wardrobe/items', {
     current_page: page,
     per_page: perPage,
     ...filters,
@@ -160,7 +160,7 @@ export async function getWardrobePage(page: number, perPage: number, filters: Wa
 export async function getWardrobeGarment(id: number): Promise<Garment> {
   if (!positiveInteger(id))
     throw new Error('衣物编号无效')
-  const value = await httpGet<unknown>(`/api/customer/wardrobe/items/${id}`, undefined, undefined, { hideErrorToast: true })
+  const value = await httpGet<unknown>(`/customer/wardrobe/items/${id}`, undefined, undefined, { hideErrorToast: true })
   if (!record(value))
     throw new Error('衣物数据格式无效')
   const garment = parseGarment(value.garment)
@@ -172,7 +172,7 @@ export async function getWardrobeGarment(id: number): Promise<Garment> {
 export async function createWardrobeGarment(attributes: GarmentAttributes): Promise<void> {
   if (!nonEmptyString(attributes.image_ref))
     throw new Error('请先选择并上传衣物照片')
-  const value = await httpPost<unknown>('/api/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
+  const value = await httpPost<unknown>('/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
   if (!record(value))
     throw new Error('保存结果无法确认')
   parseGarment(value.garment)
@@ -183,7 +183,7 @@ export async function confirmRecognitionGarment(attributes: GarmentAttributes, t
     throw new Error('任务编号无效')
   if (!nonEmptyString(attributes.image_ref))
     throw new Error('请先选择并上传衣物照片')
-  const value = await httpPost<unknown>('/api/customer/wardrobe/items', { ...attributes, source: 'recognition', recognition_task_id: taskId }, undefined, undefined, { hideErrorToast: true })
+  const value = await httpPost<unknown>('/customer/wardrobe/items', { ...attributes, source: 'recognition', recognition_task_id: taskId }, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || !record(value.garment) || value.garment.recognition_task_id !== taskId
     || value.garment.source !== 'recognition' || value.garment.image_ref !== attributes.image_ref) {
     throw new Error('保存结果无法确认')
@@ -194,7 +194,7 @@ export async function confirmRecognitionGarment(attributes: GarmentAttributes, t
 export async function updateWardrobeGarment(id: number, attributes: Partial<GarmentAttributes>): Promise<void> {
   if (!positiveInteger(id))
     throw new Error('衣物编号无效')
-  const value = await httpPatch<unknown>(`/api/customer/wardrobe/items/${id}`, attributes, undefined, undefined, { hideErrorToast: true })
+  const value = await httpPatch<unknown>(`/customer/wardrobe/items/${id}`, attributes, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || parseGarment(value.garment).id !== id)
     throw new Error('保存结果无法确认')
 }
@@ -202,7 +202,7 @@ export async function updateWardrobeGarment(id: number, attributes: Partial<Garm
 export async function deleteWardrobeGarment(id: number): Promise<void> {
   if (!positiveInteger(id))
     throw new Error('衣物编号无效')
-  const value = await httpDelete<unknown>(`/api/customer/wardrobe/items/${id}`, undefined, undefined, { hideErrorToast: true })
+  const value = await httpDelete<unknown>(`/customer/wardrobe/items/${id}`, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || value.garment_id !== id || value.deleted !== true)
     throw new Error('删除结果无法确认，请刷新衣橱检查')
 }

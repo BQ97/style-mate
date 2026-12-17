@@ -67,19 +67,19 @@ export function parseTask(v: unknown): PlanTask {
   return { task_id: v.task_id, status: v.status, result: null, error_code: v.error_code, error_message: v.error_message }
 }
 export async function createPlan(input: PlanInput) {
-  const v = await httpPost<unknown>('/api/customer/outfit-generations', input, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>('/customer/outfit-generations', input, undefined, undefined, { hideErrorToast: true })
   if (!record(v) || !id(v.task_id) || !status(v.status) || v.is_simulated !== false)
     throw new Error('任务提交结果无法确认，请检查后再试')
   return v.task_id
 }
 export async function getPlan(taskId: number) {
-  const task = parseTask(await httpGet<unknown>(`/api/customer/outfit-generations/${taskId}`, undefined, undefined, { hideErrorToast: true }))
+  const task = parseTask(await httpGet<unknown>(`/customer/outfit-generations/${taskId}`, undefined, undefined, { hideErrorToast: true }))
   if (task.task_id !== taskId)
     throw new Error('任务编号不匹配')
   return task
 }
 export async function getDailyUsage(): Promise<DailyUsage> {
-  const v = await httpGet<unknown>('/api/customer/system/daily-usage', undefined, undefined, { hideErrorToast: true })
+  const v = await httpGet<unknown>('/customer/system/daily-usage', undefined, undefined, { hideErrorToast: true })
   if (!record(v) || !nonnegativeInteger(v.limit) || !nonnegativeInteger(v.used) || !nonnegativeInteger(v.remaining) || typeof v.resets_at !== 'string' || !Number.isFinite(Date.parse(v.resets_at)))
     throw new Error('每日额度数据格式无效')
   return { ...v, limit: v.limit, used: v.used, remaining: v.remaining, resets_at: v.resets_at }
@@ -121,7 +121,7 @@ function parseDetail(v: unknown): OutfitDetail {
   return { outfit, items: items.sort((a, b) => a.position - b.position) }
 }
 export async function createOutfit(result: NonNullable<PlanTask['result']>) {
-  return parseDetail(await httpPost<unknown>('/api/customer/outfits', {
+  return parseDetail(await httpPost<unknown>('/customer/outfits', {
     description: result.description,
     plan_gender: result.plan_gender,
     conditions: { generated_reasons: result.items.map(({ garment_id, reason }) => ({ garment_id, reason })) },
@@ -129,18 +129,18 @@ export async function createOutfit(result: NonNullable<PlanTask['result']>) {
   }, undefined, undefined, { hideErrorToast: true }))
 }
 export async function saveOutfit(outfitId: number) {
-  const v = await httpPost<unknown>(`/api/customer/outfits/${outfitId}/save`, {}, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>(`/customer/outfits/${outfitId}/save`, {}, undefined, undefined, { hideErrorToast: true })
   if (!record(v) || v.outfit_id !== outfitId || v.status !== 'saved')
     throw new Error('保存结果无法确认，请重试')
 }
 export async function getOutfit(outfitId: number) {
-  const detail = parseDetail(await httpGet<unknown>(`/api/customer/outfits/${outfitId}`, undefined, undefined, { hideErrorToast: true }))
+  const detail = parseDetail(await httpGet<unknown>(`/customer/outfits/${outfitId}`, undefined, undefined, { hideErrorToast: true }))
   if (detail.outfit.id !== outfitId)
     throw new Error('方案编号不匹配')
   return detail
 }
 export async function listOutfits(page: number, filter: 'saved' | 'draft') {
-  const v = await httpGet<unknown>('/api/customer/outfits', { current_page: page, per_page: 20, status: filter }, undefined, { hideErrorToast: true })
+  const v = await httpGet<unknown>('/customer/outfits', { current_page: page, per_page: 20, status: filter }, undefined, { hideErrorToast: true })
   if (!record(v) || !Array.isArray(v.data) || v.current_page !== page || v.per_page !== 20 || !id(v.last_page))
     throw new Error('方案列表格式无效')
   return { data: v.data.map(parseOutfit), lastPage: v.last_page }

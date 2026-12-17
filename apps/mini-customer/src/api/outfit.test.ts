@@ -38,7 +38,7 @@ describe('customer outfit contract', () => {
   it('creates a plan without empty garment_ids and reads ordered validated task output', async () => {
     vi.mocked(httpPost).mockResolvedValue({ task_id: 2, status: 'pending', is_simulated: false })
     expect(await createPlan({ source: 'personal_wardrobe', occasion_id: 5, plan_gender: 'male' })).toBe(2)
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/outfit-generations', { source: 'personal_wardrobe', occasion_id: 5, plan_gender: 'male' }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/outfit-generations', { source: 'personal_wardrobe', occasion_id: 5, plan_gender: 'male' }, undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpGet).mockResolvedValue({ task_id: 2, status: 'succeeded', is_simulated: false, result, error_code: null, error_message: null })
     expect((await getPlan(2)).result?.items.map(i => i.garment_id)).toEqual([4, 7])
     vi.mocked(httpGet).mockResolvedValue({ task_id: 2, status: 'succeeded', is_simulated: false, result: { ...result, items: [result.items[0], result.items[0]] }, error_code: null, error_message: null })

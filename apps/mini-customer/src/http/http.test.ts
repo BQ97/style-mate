@@ -31,19 +31,19 @@ describe('customer API HTTP response handling', () => {
   it('unwraps successful ret/data/msg responses', async () => {
     respond({ ret: 200, data: { id: 8 }, msg: 'ok' })
 
-    await expect(httpGet<{ id: number }>('/api/customer/system/profile'))
+    await expect(httpGet<{ id: number }>('/customer/system/profile'))
       .resolves
       .toEqual({ id: 8 })
   })
 
   it('classifies HTTP 200 ownership and validation errors without dropping context', async () => {
     respond({ ret: 403, data: null, msg: '无权访问该记录' })
-    await expect(httpGet('/api/customer/outfits/17'))
+    await expect(httpGet('/customer/outfits/17'))
       .rejects
       .toMatchObject({ type: 'forbidden', code: 403, message: '无权访问该记录' })
 
     respond({ ret: 422, data: null, msg: '姓名格式不正确' })
-    await expect(httpGet('/api/customer/system/profile'))
+    await expect(httpGet('/customer/system/profile'))
       .rejects
       .toMatchObject({ type: 'validation', code: 422, message: '姓名格式不正确' })
   })
@@ -51,7 +51,7 @@ describe('customer API HTTP response handling', () => {
   it('clears expired Sanctum identity and guides the user to login for HTTP 200 ret=401', async () => {
     respond({ ret: 401, data: null, msg: '登录已失效' })
 
-    await expect(httpGet('/api/customer/system/profile'))
+    await expect(httpGet('/customer/system/profile'))
       .rejects
       .toMatchObject({ type: 'auth', code: 401, message: '登录已失效' })
 
@@ -73,7 +73,7 @@ describe('customer API HTTP response handling', () => {
       return {} as UniApp.RequestTask
     }) as unknown as typeof uni.request)
 
-    const request = httpGet('/api/customer/system/profile')
+    const request = httpGet('/customer/system/profile')
     tokenStore.setAccessToken('account-b-token')
     respond({ data: { ret: 401 }, statusCode: 401, header: {} } as unknown as UniApp.RequestSuccessCallbackResult)
 
@@ -92,7 +92,7 @@ describe('customer API HTTP response handling', () => {
       return {} as UniApp.RequestTask
     }) as unknown as typeof uni.request)
 
-    const request = httpGet('/api/customer/auth/wechat/phone-login')
+    const request = httpGet('/customer/auth/wechat/phone-login')
     tokenStore.setAccessToken('account-b-token')
     respond({ data: { ret: 401 }, statusCode: 401, header: {} } as unknown as UniApp.RequestSuccessCallbackResult)
 

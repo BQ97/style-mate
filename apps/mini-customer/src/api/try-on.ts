@@ -70,7 +70,7 @@ export async function uploadCustomerSubject(filePath: string): Promise<CustomerS
     throw new Error('请先选择本人照片')
   return await new Promise((resolve, reject) => {
     uni.uploadFile({
-      url: '/api/customer/subjects',
+      url: '/customer/subjects',
       filePath,
       name: 'file',
       success(response) {
@@ -100,14 +100,14 @@ export async function uploadCustomerSubject(filePath: string): Promise<CustomerS
 export async function retryCustomerSubject(subjectId: number): Promise<CustomerSubject> {
   if (!validId(subjectId))
     throw new Error('人物主体编号无效')
-  const v = await httpPost<unknown>(`/api/customer/subjects/${subjectId}/retry`, {}, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>(`/customer/subjects/${subjectId}/retry`, {}, undefined, undefined, { hideErrorToast: true })
   if (!record(v))
     throw new Error('主体重试结果格式无效')
   return parseSubject(v)
 }
 
 export async function getDefaultCustomerSubject(): Promise<DefaultCustomerSubject> {
-  const v = await httpGet<unknown>('/api/customer/subjects/default', undefined, undefined, { hideErrorToast: true })
+  const v = await httpGet<unknown>('/customer/subjects/default', undefined, undefined, { hideErrorToast: true })
   if (!record(v))
     throw new Error('默认主体数据格式无效')
   if ((v.subject_id !== null && !validId(v.subject_id))
@@ -127,7 +127,7 @@ export async function setDefaultCustomerSubject(subjectId: number, expectedDefau
     throw new Error('人物主体编号无效')
   if (expectedDefaultSubjectId !== null && !validId(expectedDefaultSubjectId))
     throw new Error('原默认主体编号无效')
-  const v = await httpPost<unknown>(`/api/customer/subjects/${subjectId}/default`, { expected_default_subject_id: expectedDefaultSubjectId }, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>(`/customer/subjects/${subjectId}/default`, { expected_default_subject_id: expectedDefaultSubjectId }, undefined, undefined, { hideErrorToast: true })
   if (!record(v))
     throw new Error('更换默认主体结果格式无效')
   if (!validId(v.subject_id) || v.status !== 'succeeded' || !isPublicImagePath(v.image_url))
@@ -177,7 +177,7 @@ export function parseTryOnTask(v: unknown): TryOnTask {
 }
 export async function createTryOnTask(input: TryOnInput): Promise<number> {
   validateTryOnInput(input)
-  const v = await httpPost<unknown>('/api/customer/try-on/tasks', input, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>('/customer/try-on/tasks', input, undefined, undefined, { hideErrorToast: true })
   if (!record(v) || !validId(v.task_id) || !status(v.status) || v.is_simulated !== false)
     throw new Error('提交结果无法确认，请查看历史后重试')
   return v.task_id
@@ -185,7 +185,7 @@ export async function createTryOnTask(input: TryOnInput): Promise<number> {
 export async function getTryOnTask(id: number): Promise<TryOnTask> {
   if (!validId(id))
     throw new Error('任务编号无效')
-  const task = parseTryOnTask(await httpGet<unknown>(`/api/customer/try-on/tasks/${id}`, undefined, undefined, { hideErrorToast: true }))
+  const task = parseTryOnTask(await httpGet<unknown>(`/customer/try-on/tasks/${id}`, undefined, undefined, { hideErrorToast: true }))
   if (task.task_id !== id)
     throw new Error('任务编号不匹配')
   return task
@@ -193,14 +193,14 @@ export async function getTryOnTask(id: number): Promise<TryOnTask> {
 export async function dismissTryOnBinding(id: number): Promise<void> {
   if (!validId(id))
     throw new Error('任务编号无效')
-  const v = await httpPost<unknown>(`/api/customer/try-on/tasks/${id}/dismiss-binding`, {}, undefined, undefined, { hideErrorToast: true })
+  const v = await httpPost<unknown>(`/customer/try-on/tasks/${id}/dismiss-binding`, {}, undefined, undefined, { hideErrorToast: true })
   if (!record(v) || v.task_id !== id || v.binding_status !== 'dismissed')
     throw new Error('换绑状态保存失败，请刷新任务')
 }
 export async function listTryOnTasks(page: number) {
   if (!validId(page))
     throw new Error('页码无效')
-  const v = await httpGet<unknown>('/api/customer/try-on/tasks', { current_page: page, per_page: 20 }, undefined, { hideErrorToast: true })
+  const v = await httpGet<unknown>('/customer/try-on/tasks', { current_page: page, per_page: 20 }, undefined, { hideErrorToast: true })
   if (!record(v) || !Array.isArray(v.data) || v.current_page !== page || v.per_page !== 20 || !validId(v.last_page))
     throw new Error('试穿历史数据格式无效')
   return { data: v.data.map(parseTryOnTask), lastPage: v.last_page }
@@ -208,7 +208,7 @@ export async function listTryOnTasks(page: number) {
 export async function deleteTryOnTask(id: number): Promise<void> {
   if (!validId(id))
     throw new Error('任务编号无效')
-  const v = await httpDelete<unknown>(`/api/customer/try-on/tasks/${id}`, undefined, undefined, { hideErrorToast: true })
+  const v = await httpDelete<unknown>(`/customer/try-on/tasks/${id}`, undefined, undefined, { hideErrorToast: true })
   if (!record(v) || v.task_id !== id || v.deleted !== true)
     throw new Error('删除结果无法确认，请刷新历史')
 }

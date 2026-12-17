@@ -21,7 +21,7 @@ describe('customer try-on contract', () => {
   it('uses authenticated customer task routes and rejects unsafe results and mismatched ids', async () => {
     vi.mocked(httpPost).mockResolvedValue({ task_id: 7, status: 'pending', is_simulated: false })
     expect(await createTryOnTask({ subject_id: 4, outfit_id: 3 })).toBe(7)
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/try-on/tasks', { subject_id: 4, outfit_id: 3 }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/try-on/tasks', { subject_id: 4, outfit_id: 3 }, undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpGet).mockResolvedValueOnce(pending).mockResolvedValueOnce({ data: [pending], current_page: 1, per_page: 20, last_page: 1 }).mockResolvedValueOnce({ ...pending, task_id: 9 }).mockResolvedValueOnce({ ...pending, status: 'succeeded', result: { image_ref: 'https://other.invalid/img' } })
     expect((await getTryOnTask(7)).task_id).toBe(7)
     expect((await listTryOnTasks(1)).data).toHaveLength(1)
@@ -29,7 +29,7 @@ describe('customer try-on contract', () => {
     await expect(getTryOnTask(7)).rejects.toThrow('格式')
     vi.mocked(httpDelete).mockResolvedValueOnce({ task_id: 7, deleted: true }).mockResolvedValueOnce({ task_id: 9, deleted: true })
     await deleteTryOnTask(7)
-    expect(httpDelete).toHaveBeenCalledWith('/api/customer/try-on/tasks/7', undefined, undefined, { hideErrorToast: true })
+    expect(httpDelete).toHaveBeenCalledWith('/customer/try-on/tasks/7', undefined, undefined, { hideErrorToast: true })
     await expect(deleteTryOnTask(7)).rejects.toThrow('无法确认')
   })
   it('propagates ownership denials without exposing a task', async () => {
@@ -44,7 +44,7 @@ describe('customer try-on contract', () => {
     await expect(getDefaultCustomerSubject()).resolves.toEqual({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })
     vi.mocked(httpPost).mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
     await expect(setDefaultCustomerSubject(13, 12)).resolves.toEqual({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/subjects/13/default', { expected_default_subject_id: 12 }, undefined, undefined, { hideErrorToast: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/subjects/13/default', { expected_default_subject_id: 12 }, undefined, undefined, { hideErrorToast: true })
   })
   it('uploads the selected photo to the synchronous subject-analysis endpoint', async () => {
     const subject = { subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null }
@@ -54,7 +54,7 @@ describe('customer try-on contract', () => {
     })
     await expect(uploadCustomerSubject('/tmp/person.jpg')).resolves.toEqual(subject)
     expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
-      url: '/api/customer/subjects',
+      url: '/customer/subjects',
       filePath: '/tmp/person.jpg',
       name: 'file',
     }))
@@ -79,6 +79,6 @@ describe('customer try-on contract', () => {
   it('records a dismissed binding prompt', async () => {
     vi.mocked(httpPost).mockResolvedValueOnce({ task_id: 7, binding_status: 'dismissed' })
     await expect(dismissTryOnBinding(7)).resolves.toBeUndefined()
-    expect(httpPost).toHaveBeenCalledWith('/api/customer/try-on/tasks/7/dismiss-binding', {}, undefined, undefined, { hideErrorToast: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/try-on/tasks/7/dismiss-binding', {}, undefined, undefined, { hideErrorToast: true })
   })
 })

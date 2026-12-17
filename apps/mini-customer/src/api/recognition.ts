@@ -65,7 +65,7 @@ function result(value: unknown): RecognitionResult {
 export async function createRecognitionTask(imageRef: string): Promise<{ task_id: number, status: RecognitionStatus }> {
   if (!isPublicImagePath(imageRef))
     throw new Error('请先上传有效图片')
-  const value = await httpPost<unknown>('/api/customer/wardrobe/recognition-tasks', { image_ref: imageRef }, undefined, undefined, { hideErrorToast: true })
+  const value = await httpPost<unknown>('/customer/wardrobe/recognition-tasks', { image_ref: imageRef }, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || !positiveId(value.task_id) || !statuses.includes(value.status as string) || value.is_simulated !== false)
     throw new Error('任务创建结果无法确认，请重试')
   return { task_id: value.task_id, status: value.status as RecognitionStatus }
@@ -73,7 +73,7 @@ export async function createRecognitionTask(imageRef: string): Promise<{ task_id
 export async function getRecognitionTask(id: number): Promise<RecognitionTask> {
   if (!positiveId(id))
     throw new Error('任务编号无效')
-  const value = await httpGet<unknown>(`/api/customer/ai-tasks/${id}`, undefined, undefined, { hideErrorToast: true })
+  const value = await httpGet<unknown>(`/customer/ai-tasks/${id}`, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || value.task_id !== id || !statuses.includes(value.status as string) || value.is_simulated !== false
     || (value.error_code !== null && typeof value.error_code !== 'string')
     || (value.error_message !== null && typeof value.error_message !== 'string')

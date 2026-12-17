@@ -61,7 +61,7 @@ function parseOutfit(v: unknown): SavedOutfit {
 export async function savedOutfits(page: number, favorites: boolean) {
   if (!id(page))
     throw new Error('页码无效')
-  const v = await httpGet<unknown>('/api/customer/outfits', { current_page: page, per_page: 20, status: 'saved', ...(favorites ? { favorited: true } : {}) }, undefined, options)
+  const v = await httpGet<unknown>('/customer/outfits', { current_page: page, per_page: 20, status: 'saved', ...(favorites ? { favorited: true } : {}) }, undefined, options)
   if (!record(v) || !Array.isArray(v.data) || v.current_page !== page || v.per_page !== 20 || !id(v.last_page))
     throw new Error('方案列表格式无效')
   return { data: v.data.map(parseOutfit), lastPage: v.last_page as number }
@@ -69,7 +69,7 @@ export async function savedOutfits(page: number, favorites: boolean) {
 export async function savedOutfit(outfitId: number): Promise<SavedDetail> {
   if (!id(outfitId))
     throw new Error('方案编号无效')
-  const v = await httpGet<unknown>(`/api/customer/outfits/${outfitId}`, undefined, undefined, options)
+  const v = await httpGet<unknown>(`/customer/outfits/${outfitId}`, undefined, undefined, options)
   if (!record(v) || !Array.isArray(v.items))
     throw new Error('方案详情格式无效')
   const outfit = parseOutfit(v.outfit)
@@ -97,7 +97,7 @@ export async function savedOutfit(outfitId: number): Promise<SavedDetail> {
 export async function setSavedFavorite(outfitId: number, favorite: boolean) {
   if (!id(outfitId))
     throw new Error('方案编号无效')
-  const path = `/api/customer/outfits/${outfitId}/favorites`
+  const path = `/customer/outfits/${outfitId}/favorites`
   const v = favorite ? await httpPost<unknown>(path, {}, undefined, undefined, options) : await httpDelete<unknown>(path, undefined, undefined, options)
   if (!record(v) || v.outfit_id !== outfitId || v.favorited !== favorite || (favorite ? typeof v.favorited_at !== 'string' : v.favorited_at !== null))
     throw new Error('收藏结果无法确认，请刷新')
@@ -105,14 +105,14 @@ export async function setSavedFavorite(outfitId: number, favorite: boolean) {
 export async function deleteSavedOutfit(outfitId: number) {
   if (!id(outfitId))
     throw new Error('方案编号无效')
-  const v = await httpDelete<unknown>(`/api/customer/outfits/${outfitId}`, undefined, undefined, options)
+  const v = await httpDelete<unknown>(`/customer/outfits/${outfitId}`, undefined, undefined, options)
   if (!record(v) || v.outfit_id !== outfitId || v.deleted !== true)
     throw new Error('删除结果无法确认，请刷新')
 }
 export async function createMannequinRender(outfitId: number) {
   if (!id(outfitId))
     throw new Error('方案编号无效')
-  const v = await httpPost<unknown>(`/api/customer/outfits/${outfitId}/mannequin-renders`, {}, undefined, undefined, options)
+  const v = await httpPost<unknown>(`/customer/outfits/${outfitId}/mannequin-renders`, {}, undefined, undefined, options)
   if (!record(v) || !id(v.task_id) || !status(v.status) || v.is_simulated !== false)
     throw new Error('任务提交结果无法确认，请检查后再试')
   return v.task_id
@@ -120,7 +120,7 @@ export async function createMannequinRender(outfitId: number) {
 export async function mannequinRender(taskId: number, outfitId: number): Promise<RenderTask> {
   if (!id(taskId) || !id(outfitId))
     throw new Error('任务编号无效')
-  const v = await httpGet<unknown>(`/api/customer/outfit-renders/${taskId}`, undefined, undefined, options)
+  const v = await httpGet<unknown>(`/customer/outfit-renders/${taskId}`, undefined, undefined, options)
   if (!record(v) || v.task_id !== taskId || v.outfit_id !== outfitId || !status(v.status) || v.is_simulated !== false
     || !nullableString(v.error_code) || !nullableString(v.error_message)
     || (v.status === 'succeeded' ? !record(v.result) || !isPublicImagePath(v.result.image_ref) : v.result !== null)) {

@@ -97,16 +97,16 @@ export function parsePreferences(value: unknown): StylePreferences {
 }
 
 export async function getPreferences() {
-  return parsePreferences(await httpGet<unknown>('/api/customer/system/preferences', undefined, undefined, { hideErrorToast: true }))
+  return parsePreferences(await httpGet<unknown>('/customer/system/preferences', undefined, undefined, { hideErrorToast: true }))
 }
 
 export async function updatePreferences(preferences: PreferencesInput) {
-  return parsePreferences(await httpPatch<unknown>('/api/customer/system/preferences', { ...preferences }, undefined, undefined, { hideErrorToast: true }))
+  return parsePreferences(await httpPatch<unknown>('/customer/system/preferences', { ...preferences }, undefined, undefined, { hideErrorToast: true }))
 }
 
 export async function getProducts(page: number, filters: ProductFilters = {}) {
   const perPage = 20
-  const value = await httpGet<unknown>('/api/customer/products', { current_page: page, per_page: perPage, ...filters }, undefined, { hideErrorToast: true })
+  const value = await httpGet<unknown>('/customer/products', { current_page: page, per_page: perPage, ...filters }, undefined, { hideErrorToast: true })
   if (!record(value) || !Array.isArray(value.data) || value.current_page !== page || value.per_page !== perPage || !positiveInteger(value.last_page))
     throw new Error('门店商品分页数据格式无效')
   const products = value.data.map((item: unknown): StoreProduct => {
