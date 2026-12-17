@@ -1,0 +1,39 @@
+{
+	"explorer.fileNesting.enabled": true,
+	"explorer.fileNesting.patterns": {
+		"vite.config.ts": "*.config.ts, env.d.ts, .stylelintignore",
+		"package.json": "package-lock.json, pnpm*, .eslint*, eslint*, .editorconfig, README.md, index.html"
+	},
+	"editor.codeActionsOnSave": {
+		"source.fixAll": "explicit",
+		"source.fixAll.oxc": "explicit"
+	},
+	"editor.formatOnSave": true,
+	"oxc.enable": true,
+	"oxc.fmt.configPath": "vite.config.ts",
+	"oxc.tsConfigPath": "tsconfig.json",
+	"editor.defaultFormatter": "oxc.oxc-vscode",
+	"[json]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"[jsonc]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"[vue]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"[javascript]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"[typescript]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"git.ignoreLimitWarning": true,
+	"[javascriptreact]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"[typescriptreact]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	},
+	"editor.formatOnSaveMode": "file"
+}

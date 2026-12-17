@@ -1,0 +1,4 @@
+interface:
+  display_name: "Naive UI Admin"
+  short_description: "Build Naive UI features with this project's patterns"
+  default_prompt: "Use $naive-ui-admin to implement or troubleshoot this Naive UI feature in the project."
