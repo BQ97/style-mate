@@ -100,6 +100,48 @@ beforeEach(() => {
 })
 
 describe('wardrobe mutations', () => {
+  it('renders every garment field with a title above full-width options', async () => {
+    const wrapper = mount(Add, options)
+    load({})
+    show()
+    await flushPromises()
+
+    const fields = wrapper.findAll('.garment-form-field')
+    expect(fields.map(field => field.find('.garment-form-field-title').text())).toEqual([
+      '分类 *',
+      '二级分类',
+      '主色',
+      '辅色',
+      '图案',
+      '适用性别',
+      '季节',
+      '场合',
+      '来源',
+      '备注',
+    ])
+    expect(fields.every(field => field.find('.garment-form-field-content.w-full').exists())).toBe(true)
+    expect(wrapper.findAll('.garment-form-field-content .justify-start').length).toBeGreaterThan(0)
+    wrapper.unmount()
+  })
+
+  it('clears an invalid subcategory when the category changes', async () => {
+    const wrapper = mount(Add, options)
+    load({})
+    show()
+    await flushPromises()
+
+    await button(wrapper, '上衣').trigger('click')
+    await button(wrapper, 'T恤').trigger('click')
+    await button(wrapper, '下装').trigger('click')
+    expect(wrapper.text()).not.toContain('T恤')
+
+    Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
+    await button(wrapper, '保存衣物').trigger('click')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ category_id: 2, subcategory_id: null }))
+    wrapper.unmount()
+  })
+
   it('lets the user edit recognition candidates before a single explicit confirmation', async () => {
     let finish!: () => void
     mocks.confirm.mockReturnValueOnce(new Promise<void>(resolve => finish = resolve))

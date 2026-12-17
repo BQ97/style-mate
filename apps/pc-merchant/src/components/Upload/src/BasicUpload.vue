@@ -47,8 +47,6 @@ import { getFileName } from '@/utils/downloadFile';
 import { ArchiveOutline } from '@vicons/ionicons5';
 import Sortable from 'sortablejs';
 import { isImageUrl, isVideoUrl } from '@/utils/is';
-import { checkLogin } from '@/api/system/user';
-import { PageEnum } from '@/enums/pageEnum';
 
 const videoThumbUrlMap = new Map<string, string>();
 
@@ -58,7 +56,6 @@ const globSetting = useGlobSetting();
 
 const uploadRef = useTemplateRef('uploadRef');
 
-const router = useRouter();
 
 const props = withDefaults(
 	defineProps<{
@@ -310,29 +307,8 @@ async function beforeUpload(e: { file: UploadFileInfo; fileList: UploadFileInfo[
 		return false;
 	}
 
-	const refreshRes = await refreshToken();
-	if (refreshRes) {
-		state.loading = true;
-	}
-
-	return refreshRes;
-}
-
-async function refreshToken() {
-	const isLogin = await checkLogin();
-	if (isLogin) {
-		return true;
-	}
-
-	const refresh = await userStore.refreshToken().catch((err) => {
-		console.error('刷新token失败', err);
-		userStore.showTokenExpireModal(() => {
-			router.replace(PageEnum.BASE_LOGIN);
-		});
-		return false;
-	});
-
-	return Boolean(refresh);
+	state.loading = true;
+	return true;
 }
 
 //上传结束

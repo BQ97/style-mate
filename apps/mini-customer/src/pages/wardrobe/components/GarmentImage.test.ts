@@ -22,7 +22,7 @@ describe('wardrobe image display', () => {
     expect(wrapper.text()).toContain('图片服务未配置')
     wrapper.unmount()
 
-    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'http://example.com/storage')
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'ftp://example.com/storage')
     const invalid = mount(GarmentImage, { props: { path: 'garments/a.png' } })
     expect(invalid.text()).toContain('图片服务配置无效')
     expect(invalid.find('image').exists()).toBe(false)

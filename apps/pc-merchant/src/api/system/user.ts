@@ -49,31 +49,6 @@ export function logout() {
 	});
 }
 
-/**
- * @description: 刷新token
- */
-let refreshTokenPromise: Promise<string> | undefined = undefined;
-export function refreshToken() {
-	if (refreshTokenPromise) return refreshTokenPromise;
-	refreshTokenPromise = new Promise((resolve, reject) => {
-		http.request(
-			{
-				url: 'common/refreshToken',
-				method: 'GET',
-			},
-			{
-				isRefreshToken: true,
-			}
-		)
-			.then((res) => resolve(res))
-			.catch((err) => reject(err))
-			.finally(() => {
-				refreshTokenPromise = undefined;
-			});
-	});
-	return refreshTokenPromise;
-}
-
 export function checkLogin() {
 	return http.request<boolean>({
 		url: 'common/checkLogin',

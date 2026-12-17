@@ -20,7 +20,7 @@ describe('mannequin image display', () => {
     expect(missing.text()).toContain('图片服务未配置')
     expect(missing.find('image').exists()).toBe(false)
     missing.unmount()
-    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'http://example.test/storage')
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'ftp://example.test/storage')
     const invalid = mount(MannequinImage, { ...options, props: { path: 'renders/a.png' } })
     expect(invalid.text()).toContain('图片服务配置无效')
     expect(invalid.find('image').exists()).toBe(false)

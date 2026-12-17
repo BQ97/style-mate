@@ -5,11 +5,12 @@ const image = { url: '20261213/abc.png', mimeType: 'image/png', size: 12, lastMo
 const response = (data: unknown = image, ret = 200) => JSON.stringify({ ret, data })
 
 describe('public image boundary', () => {
-  it('only constructs URLs for safe disk-relative paths and explicit HTTPS bases', () => {
+  it('constructs URLs for safe disk-relative paths and explicit HTTP(S) bases', () => {
     expect(publicImageUrl('https://cdn.example.com/storage/', image.url)).toBe('https://cdn.example.com/storage/20261213/abc.png')
+    expect(publicImageUrl('http://style-mate.test/storage/', image.url)).toBe('http://style-mate.test/storage/20261213/abc.png')
     for (const path of ['', '/a.png', '//evil/a', 'https://evil/a', '../x', 'a/../x', 'a/%2e%2e/x', 'a\\b', 'a//b', 'a?x', 'a#x', 'a/\0b'])
       expect(isPublicImagePath(path), path).toBe(false)
-    for (const base of ['', 'http://example.com/storage', 'https://evil.com@host/storage', 'https://host/storage?x', 'https://host/storage/../x'])
+    for (const base of ['', 'ftp://example.com/storage', 'https://evil.com@host/storage', 'http://host/storage?x', 'https://host/storage/../x', 'http://host:0/storage', 'http://host:65536/storage'])
       expect(() => publicImageUrl(base, image.url), base).toThrow()
   })
 

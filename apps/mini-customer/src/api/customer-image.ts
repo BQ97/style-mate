@@ -21,7 +21,7 @@ export function isPublicImagePath(path: unknown): path is string {
 export function publicImageUrl(base: string, path: unknown): string {
   if (!isPublicImagePath(path))
     throw new Error('图片路径无效')
-  const match = base.match(/^https:\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(?:\/[\w-]+)*\/?$/i)
+  const match = base.match(/^https?:\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(?:\/[\w-]+)*\/?$/i)
   if (!match || match[1].split('.').some(label => !label || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label))
     || (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {
     throw new Error('公开图片地址配置无效')

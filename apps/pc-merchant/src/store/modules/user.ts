@@ -1,10 +1,10 @@
 import { defineStore } from 'pinia';
 import { storage } from '@/utils/Storage';
 import { store } from '@/store';
-import { ACCESS_TOKEN, CURRENT_USER, REFRESH_TOKEN } from '@/store/mutation-types';
+import { ACCESS_TOKEN, CURRENT_USER } from '@/store/mutation-types';
 import { ResultEnum } from '@/enums/httpEnum';
 import { getImgUrl } from '@/utils/index';
-import { getUserInfo, login, logout, refreshToken } from '@/api/system/user';
+import { getUserInfo, login, logout } from '@/api/system/user';
 import { createDiscreteApi } from 'naive-ui';
 
 const { dialog } = createDiscreteApi(['dialog']);
@@ -16,7 +16,6 @@ type permissionsType = Array<{
 
 export interface IUserState {
 	token: string;
-	refresh_token: string;
 	username: string;
 	welcome: string;
 	avatar: string;
@@ -29,7 +28,6 @@ export interface IUserState {
 export const useUserStore = defineStore('app-user', {
 	state: (): IUserState => ({
 		token: storage.get(ACCESS_TOKEN, ''),
-		refresh_token: storage.get(REFRESH_TOKEN, ''),
 		username: '',
 		welcome: '',
 		avatar: '',
@@ -41,9 +39,6 @@ export const useUserStore = defineStore('app-user', {
 	getters: {
 		getToken(): string {
 			return this.token;
-		},
-		getRefreshToken(): string {
-			return this.refresh_token;
 		},
 		getAvatar(): string {
 			return this.avatar;
@@ -63,10 +58,6 @@ export const useUserStore = defineStore('app-user', {
 			storage.set(ACCESS_TOKEN, token);
 			this.token = token;
 		},
-		setRefresh(refresh_token: string) {
-			storage.set(REFRESH_TOKEN, refresh_token, 3600 * 24 * 30);
-			this.refresh_token = refresh_token;
-		},
 		setAvatar(avatar: string) {
 			this.avatar = getImgUrl(avatar);
 		},
@@ -85,10 +76,10 @@ export const useUserStore = defineStore('app-user', {
 				const response = await login(params);
 				const { data: result, ret } = response;
 				if (ret === ResultEnum.SUCCESS) {
-					this.setToken(result.token);
-					this.setRefresh(result.refresh_token);
-					this.setUserInfo(result);
-					this.setPermissions(result.menus);
+					if (!result?.access_token || result.token_type !== 'Bearer' || !result.manager) throw new Error('登录接口返回的管理员凭证格式无效');
+					this.setToken(result.access_token);
+					this.setUserInfo(result.manager);
+					this.setPermissions(result.manager.permissions);
 				}
 				return Promise.resolve(response);
 			} catch (e) {
@@ -139,19 +130,6 @@ export const useUserStore = defineStore('app-user', {
 			return '';
 		},
 
-		// 刷新token
-		async refreshToken() {
-			const token = await refreshToken();
-			if (!token) {
-				throw new Error('刷新token失败');
-			}
-			this.setToken(token);
-			const userInfo = await this.GetInfo();
-			if (!userInfo) {
-				throw new Error('刷新后获取用户信息失败');
-			}
-			return token;
-		},
 	},
 });
 

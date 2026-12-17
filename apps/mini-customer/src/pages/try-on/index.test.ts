@@ -308,7 +308,7 @@ describe('try-on page', () => {
     wrapper.unmount()
   })
   it('distinguishes public image configuration errors from image load failures and retries', async () => {
-    for (const base of ['', 'http://example.test/storage']) {
+    for (const base of ['', 'ftp://example.test/storage']) {
       vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', base)
       const wrapper = mount(Page, options)
       load({})

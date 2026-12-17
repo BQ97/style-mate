@@ -310,34 +310,40 @@ onUnmounted(() => {
         </view>
       </view>
       <view class="mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
-        <wd-cell title="分类 *" border>
-          <template #default>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">分类 *</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomySingleSelect v-model="form.category_id" :options="taxonomyState.data?.categories ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="二级分类" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">二级分类</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomySingleSelect v-model="form.subcategory_id" :options="subcategoryOptions" :disabled="formLocked || !selectedCategory" />
-          </template>
-        </wd-cell>
-        <wd-cell title="主色" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">主色</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomySingleSelect v-model="form.color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="辅色" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">辅色</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomySingleSelect v-model="form.secondary_color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="图案" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">图案</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomySingleSelect v-model="form.pattern_id" :options="taxonomyState.data?.patterns ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="适用性别" border>
-          <template #default>
-            <view class="flex flex-wrap justify-end gap-1">
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">适用性别</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <view class="flex flex-wrap justify-start gap-1">
               <wd-button size="small" :disabled="formLocked" :type="form.gender === '' ? 'primary' : 'default'" :variant="form.gender === '' ? 'base' : 'plain'" @click="form.gender = ''">
                 未设置
               </wd-button>
@@ -345,11 +351,12 @@ onUnmounted(() => {
                 {{ label }}
               </wd-button>
             </view>
-          </template>
-        </wd-cell>
-        <wd-cell v-if="topRoleAllowed" title="上身角色" border>
-          <template #default>
-            <view class="flex flex-wrap justify-end gap-1">
+          </view>
+        </view>
+        <view v-if="topRoleAllowed" class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">上身角色</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <view class="flex flex-wrap justify-start gap-1">
               <wd-button size="small" :disabled="formLocked" :type="form.top_role === '' ? 'primary' : 'default'" :variant="form.top_role === '' ? 'base' : 'plain'" @click="form.top_role = ''">
                 未设置
               </wd-button>
@@ -357,24 +364,30 @@ onUnmounted(() => {
                 {{ label }}
               </wd-button>
             </view>
-          </template>
-        </wd-cell>
-        <wd-cell title="季节" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">季节</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomyMultiSelect v-model="form.season_ids" :options="taxonomyState.data?.seasons ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="场合" border>
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">场合</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <TaxonomyMultiSelect v-model="form.occasion_ids" :options="taxonomyState.data?.occasions ?? []" :disabled="formLocked" />
-          </template>
-        </wd-cell>
-        <wd-cell title="来源" :value="source === 'recognition' ? '识别录入' : '手动录入'" border />
-        <wd-cell title="备注">
-          <template #default>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">来源</text>
+          <text class="garment-form-field-content mt-2 block w-full text-[24rpx] text-[#68756a]">{{ source === 'recognition' ? '识别录入' : '手动录入' }}</text>
+        </view>
+        <view class="garment-form-field py-3">
+          <text class="garment-form-field-title block text-[25rpx]">备注</text>
+          <view class="garment-form-field-content mt-2 w-full">
             <textarea v-model="form.notes" :disabled="formLocked" :maxlength="5000" placeholder="可选" auto-height />
-          </template>
-        </wd-cell>
+          </view>
+        </view>
       </view>
       <text v-if="error" class="mt-4 block text-[24rpx] text-red-600">{{ error }}</text>
       <wd-button class="mt-6 w-full" type="primary" size="large" round :loading="saving" :disabled="saving" @click="save">

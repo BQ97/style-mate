@@ -37,7 +37,7 @@ function choose(value: number | null) {
 </script>
 
 <template>
-  <view class="flex flex-wrap justify-end gap-1">
+  <view class="w-full flex flex-wrap justify-start gap-1">
     <wd-button
       v-if="showEmpty"
       size="small"
