@@ -61,7 +61,8 @@ const attributes = {
   occasion_labels: ['日常'],
 }
 const confidence = { category: 0.9, subcategory: 0.9, color: 0.9, secondary_color: 0.9, pattern: 0.9, gender: 0.9, top_role: 0.9, seasons: 0.9, occasions: 0.9 }
-const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }} {{ value }}<slot name="value" /></div>' } } } }
+// Match wd-cell's real API: interactive content is rendered by its default slot.
+const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }} {{ value }}<slot /></div>' } } } }
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find(item => item.text().includes(text))!
 }
@@ -151,7 +152,7 @@ describe('wardrobe mutations', () => {
     wrapper.unmount()
   })
 
-  it('validates, saves without an image, prevents duplicate submission and reports failures', async () => {
+  it('requires an uploaded image, prevents duplicate submission and reports failures', async () => {
     let finish!: () => void
     mocks.create.mockReturnValueOnce(new Promise<void>((resolve) => {
       finish = resolve
@@ -164,9 +165,14 @@ describe('wardrobe mutations', () => {
     expect(wrapper.text()).toContain('请选择分类')
     await button(wrapper, '上衣').trigger('click')
     await button(wrapper, '保存衣物').trigger('click')
+    expect(wrapper.text()).toContain('请先选择并上传衣物照片')
+    expect(mocks.create).not.toHaveBeenCalled()
+    Object.assign(imageState, { status: 'succeeded', imagePath: 'uploads/a.jpg', localPath: 'local.jpg' })
+    await wrapper.vm.$nextTick()
+    await button(wrapper, '保存衣物').trigger('click')
     await button(wrapper, '保存中').trigger('click')
     expect(mocks.create).toHaveBeenCalledOnce()
-    expect(mocks.create.mock.calls[0][0]).toMatchObject({ category_id: 1, image_ref: null })
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ category_id: 1, image_ref: 'uploads/a.jpg' })
     finish()
     await flushPromises()
     expect(uni.navigateBack).toHaveBeenCalledOnce()

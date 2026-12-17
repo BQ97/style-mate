@@ -170,6 +170,8 @@ export async function getWardrobeGarment(id: number): Promise<Garment> {
 }
 
 export async function createWardrobeGarment(attributes: GarmentAttributes): Promise<void> {
+  if (!nonEmptyString(attributes.image_ref))
+    throw new Error('请先选择并上传衣物照片')
   const value = await httpPost<unknown>('/api/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
   if (!record(value))
     throw new Error('保存结果无法确认')
@@ -179,6 +181,8 @@ export async function createWardrobeGarment(attributes: GarmentAttributes): Prom
 export async function confirmRecognitionGarment(attributes: GarmentAttributes, taskId: number): Promise<void> {
   if (!positiveInteger(taskId))
     throw new Error('任务编号无效')
+  if (!nonEmptyString(attributes.image_ref))
+    throw new Error('请先选择并上传衣物照片')
   const value = await httpPost<unknown>('/api/customer/wardrobe/items', { ...attributes, source: 'recognition', recognition_task_id: taskId }, undefined, undefined, { hideErrorToast: true })
   if (!record(value) || !record(value.garment) || value.garment.recognition_task_id !== taskId
     || value.garment.source !== 'recognition' || value.garment.image_ref !== attributes.image_ref) {

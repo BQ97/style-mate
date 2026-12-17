@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpDelete, httpGet, httpPatch, httpPost } from '@/http/http'
-import { createWardrobeGarment, deleteWardrobeGarment, getWardrobeGarment, getWardrobePage, updateWardrobeGarment } from './wardrobe'
+import { confirmRecognitionGarment, createWardrobeGarment, deleteWardrobeGarment, getWardrobeGarment, getWardrobePage, updateWardrobeGarment } from './wardrobe'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpPatch: vi.fn(), httpDelete: vi.fn() }))
 const garment = {
@@ -63,9 +63,9 @@ describe('wardrobe API', () => {
     await expect(getWardrobeGarment(0)).rejects.toThrow()
     expect(httpGet).toHaveBeenCalledTimes(2)
   })
-  it('creates without an image, patches without changing source, and verifies deletion', async () => {
+  it('requires an image for creation, patches without changing source, and verifies deletion', async () => {
     const attributes = {
-      image_ref: null,
+      image_ref: 'uploads/a.png',
       category_id: 1,
       subcategory_id: null,
       color_id: null,
@@ -80,6 +80,9 @@ describe('wardrobe API', () => {
     vi.mocked(httpPost).mockResolvedValue({ garment })
     vi.mocked(httpPatch).mockResolvedValue({ garment })
     vi.mocked(httpDelete).mockResolvedValue({ garment_id: 8, deleted: true })
+    await expect(createWardrobeGarment({ ...attributes, image_ref: null })).rejects.toThrow('请先选择并上传衣物照片')
+    await expect(confirmRecognitionGarment({ ...attributes, image_ref: null }, 7)).rejects.toThrow('请先选择并上传衣物照片')
+    expect(httpPost).not.toHaveBeenCalled()
     await createWardrobeGarment(attributes)
     expect(httpPost).toHaveBeenCalledWith('/api/customer/wardrobe/items', { ...attributes, source: 'manual' }, undefined, undefined, { hideErrorToast: true })
     await updateWardrobeGarment(8, { image_ref: 'uploads/a.png' })

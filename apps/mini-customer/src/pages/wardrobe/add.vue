@@ -189,6 +189,10 @@ async function save() {
     error.value = reason instanceof Error ? reason.message : '请检查填写内容'
     return
   }
+  if (!isEditing.value && !attributes.image_ref) {
+    error.value = '请先选择并上传衣物照片'
+    return
+  }
   const token = session.value
   const current = revision
   saving.value = true
@@ -241,7 +245,7 @@ onUnmounted(() => {
       </wd-button>
     </view>
     <template v-else>
-      <text class="mt-2 block text-[24rpx] text-[#818a81]">分类和标签来自当前发布规则；只有分类必填。</text>
+      <text class="mt-2 block text-[24rpx] text-[#818a81]">分类和标签来自当前发布规则；新建需上传照片并选择分类。</text>
       <text v-if="taxonomyState.loading" class="mt-2 block text-[23rpx] text-[#818a81]">分类规则加载中…</text>
       <view v-else-if="taxonomyState.error" class="mt-2 flex items-center gap-2">
         <text class="text-[23rpx] text-[#b54747]">{{ taxonomyState.error }}</text>
@@ -307,32 +311,32 @@ onUnmounted(() => {
       </view>
       <view class="mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
         <wd-cell title="分类 *" border>
-          <template #value>
+          <template #default>
             <TaxonomySingleSelect v-model="form.category_id" :options="taxonomyState.data?.categories ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="二级分类" border>
-          <template #value>
+          <template #default>
             <TaxonomySingleSelect v-model="form.subcategory_id" :options="subcategoryOptions" :disabled="formLocked || !selectedCategory" />
           </template>
         </wd-cell>
         <wd-cell title="主色" border>
-          <template #value>
+          <template #default>
             <TaxonomySingleSelect v-model="form.color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="辅色" border>
-          <template #value>
+          <template #default>
             <TaxonomySingleSelect v-model="form.secondary_color_id" :options="taxonomyState.data?.colors ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="图案" border>
-          <template #value>
+          <template #default>
             <TaxonomySingleSelect v-model="form.pattern_id" :options="taxonomyState.data?.patterns ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="适用性别" border>
-          <template #value>
+          <template #default>
             <view class="flex flex-wrap justify-end gap-1">
               <wd-button size="small" :disabled="formLocked" :type="form.gender === '' ? 'primary' : 'default'" :variant="form.gender === '' ? 'base' : 'plain'" @click="form.gender = ''">
                 未设置
@@ -344,7 +348,7 @@ onUnmounted(() => {
           </template>
         </wd-cell>
         <wd-cell v-if="topRoleAllowed" title="上身角色" border>
-          <template #value>
+          <template #default>
             <view class="flex flex-wrap justify-end gap-1">
               <wd-button size="small" :disabled="formLocked" :type="form.top_role === '' ? 'primary' : 'default'" :variant="form.top_role === '' ? 'base' : 'plain'" @click="form.top_role = ''">
                 未设置
@@ -356,18 +360,18 @@ onUnmounted(() => {
           </template>
         </wd-cell>
         <wd-cell title="季节" border>
-          <template #value>
+          <template #default>
             <TaxonomyMultiSelect v-model="form.season_ids" :options="taxonomyState.data?.seasons ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="场合" border>
-          <template #value>
+          <template #default>
             <TaxonomyMultiSelect v-model="form.occasion_ids" :options="taxonomyState.data?.occasions ?? []" :disabled="formLocked" />
           </template>
         </wd-cell>
         <wd-cell title="来源" :value="source === 'recognition' ? '识别录入' : '手动录入'" border />
         <wd-cell title="备注">
-          <template #value>
+          <template #default>
             <textarea v-model="form.notes" :disabled="formLocked" :maxlength="5000" placeholder="可选" auto-height />
           </template>
         </wd-cell>
