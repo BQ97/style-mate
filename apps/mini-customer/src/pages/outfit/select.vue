@@ -6,7 +6,7 @@ import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
-import { isPieceCompatible, outfitDraft, toggleSelection } from './draft'
+import { isPieceCompatible, outfitDraft, selectionComposition, toggleSelection } from './draft'
 import { outfitError } from './errors'
 
 definePage({ style: { navigationBarTitleText: '选择衣物' } })
@@ -16,6 +16,7 @@ const session = () => token.hasLogin ? token.validToken : ''
 const draft = outfitDraft(session(), session)
 const taxonomy = useTaxonomy(session)
 const taxonomyState = taxonomy.state
+const composition = computed(() => selectionComposition(draft.selected, draft.planGender))
 const kind = ref<'personal' | 'product'>(draft.source === 'store_products' ? 'product' : 'personal')
 const filters = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null, minPrice: string, maxPrice: string }>({ category_id: null, color_id: null, season_id: null, occasion_id: null, minPrice: '', maxPrice: '' })
 const items = ref<SelectedPiece[]>([])
@@ -61,7 +62,7 @@ async function loadMore() {
         ...(filters.season_id !== null ? { season_id: filters.season_id } : {}),
         ...(filters.occasion_id !== null ? { occasion_id: filters.occasion_id } : {}),
       })
-      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender })), lastPage: personal.last_page }
+      result = { data: personal.data.map(item => ({ id: item.id, kind: 'personal', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender, category: item.category, subcategory: item.subcategory, top_role: item.top_role })), lastPage: personal.last_page }
     }
     else {
       const min = filters.minPrice.trim()
@@ -69,7 +70,7 @@ async function loadMore() {
       if ((min && (!Number.isFinite(Number(min)) || Number(min) < 0)) || (max && (!Number.isFinite(Number(max)) || Number(max) < 0)) || (min && max && Number(max) < Number(min)))
         throw new Error('请输入有效的价格范围')
       const products = await getProducts(next, { ...common, ...(min ? { min_price: Number(min) } : {}), ...(max ? { max_price: Number(max) } : {}) })
-      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender })), lastPage: products.lastPage }
+      result = { data: products.data.map(item => ({ id: item.id, kind: 'product', category_id: item.category_id, category_label: item.category_label, color_id: item.color_id, color_label: item.color_label, image_ref: item.image_ref, gender: item.gender, category: item.category, subcategory: item.subcategory, top_role: item.top_role })), lastPage: products.lastPage }
     }
     if (request !== revision || session() !== startSession)
       return
@@ -168,13 +169,15 @@ onReachBottom(loadMore)
       </wd-button>
     </view>
     <view class="mt-4 rounded-[18rpx] bg-white p-4">
-      <text class="block text-[25rpx]">已选 {{ draft.selected.length }} 件（最多 20 件）</text>
+      <text class="block text-[25rpx]">已选 {{ draft.selected.length }} 件（最多 4 件）</text>
+      <text class="mt-1 block text-[22rpx]" :class="composition.complete ? 'text-[#435b49]' : 'text-[#68756a]'"><text v-if="composition.complete">组合完整 · </text>{{ composition.message }}</text>
       <view v-for="item in items" :key="item.id" class="flex items-center gap-3 border-b border-[#f0f1ec] py-3" @click="toggle(item)">
         <view class="h-[80rpx] w-[80rpx]">
           <GarmentImage :path="item.image_ref" />
         </view>
         <view class="flex-1">
           <text class="block">{{ item.category_label }} · {{ item.color_label || '未填写颜色' }} · {{ genderLabel(item.gender) }}</text>
+          <text v-if="item.top_role" class="block text-[21rpx] text-[#68756a]">上身角色：{{ { base: '仅单穿', inner: '可单穿/内搭', outer: '外套', both: '可内搭/外套' }[item.top_role] }}</text>
           <text v-if="!isPieceCompatible(item, draft.planGender)" class="block text-[22rpx] text-[#b54747]">不适用当前方案</text>
           <text v-if="!item.image_ref" class="text-[22rpx] text-[#8a938a]">无图，后续展示图需补图</text>
         </view>

@@ -9,6 +9,7 @@ const BUSINESS_PATH_PREFIXES = [
   '/pages/wardrobe/',
   '/pages/outfit/',
   '/pages/try-on/',
+  '/pages/subscription/',
 ]
 
 export function isEmployeeBusinessPath(path: string): boolean {
@@ -33,8 +34,12 @@ export function getAccessRedirect(path: string, hasLogin: boolean, hasStore: boo
       return '/pages/me/me'
     return ''
   }
-  if (isEmployeeBusinessPath(target) && hasLogin && !hasStore)
-    return MEMBERSHIP_PATH
+  if (isEmployeeBusinessPath(target)) {
+    if (!hasLogin)
+      return LOGIN_PATH
+    if (!hasStore)
+      return MEMBERSHIP_PATH
+  }
   return ''
 }
 

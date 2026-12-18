@@ -4,7 +4,7 @@ import type { CustomerSubject, DefaultCustomerSubject, TryOnInput, TryOnTask } f
 import { IMAGE_PRIVACY_NOTICE, isPublicImagePath, publicImageUrl } from '@/api/customer-image'
 import { getDailyUsage, getOutfit, listOutfits } from '@/api/outfit'
 import { getProducts } from '@/api/styling'
-import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject } from '@/api/try-on'
+import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getCustomerSubject, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject } from '@/api/try-on'
 import { getWardrobePage } from '@/api/wardrobe'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import { useTokenStore } from '@/store/token'
@@ -17,6 +17,7 @@ const session = () => token.hasLogin ? token.validToken : ''
 const personPhoto = reactive({ localPath: '', status: '' as 'empty' | 'choosing' | 'uploading' | 'succeeded' | 'failed', error: '', progress: 0 })
 const subject = ref<CustomerSubject | null>(null)
 const defaultSubject = ref<DefaultCustomerSubject | null>(null)
+const applyDefaultSubject = ref(false)
 const bindingPrompt = ref(false)
 const mode = ref<'outfit' | 'personal' | 'product'>('outfit')
 const selectedOutfit = ref<OutfitDetail | null>(null)
@@ -34,6 +35,7 @@ const current = ref<TryOnTask | null>(null)
 const resultImageFailed = ref(false)
 const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
 const busy = ref(false)
+const generating = ref(false)
 const createUncertain = ref(false)
 const uncertainHistoryChecked = ref(false)
 const error = ref('')
@@ -46,8 +48,13 @@ let selectionRevision = 0
 let historyRevision = 0
 let usageRevision = 0
 let taskTimer: ReturnType<typeof setTimeout> | undefined
+let subjectTimer: ReturnType<typeof setTimeout> | undefined
 let visible = false
 let photoRevision = 0
+let subjectRevision = 0
+const submitLocked = computed(() => busy.value || createUncertain.value
+  || personPhoto.status === 'choosing' || personPhoto.status === 'uploading'
+  || (!!personPhoto.localPath && personPhoto.status !== 'succeeded'))
 
 function message(e: unknown, fallback: string) {
   return e && typeof e === 'object' && 'message' in e && typeof e.message === 'string' ? e.message : fallback
@@ -70,16 +77,24 @@ function stopTaskPolling() {
   taskTimer = undefined
   detailRevision++
 }
+function stopSubjectPolling() {
+  subjectRevision++
+  if (subjectTimer)
+    clearTimeout(subjectTimer)
+  subjectTimer = undefined
+}
 function reset() {
   revision++
   photoRevision++
   stopTaskPolling()
+  stopSubjectPolling()
   selectionRevision++
   historyRevision++
   usageRevision++
   clearChoices()
   Object.assign(personPhoto, { localPath: '', status: 'empty', error: '', progress: 0 })
   subject.value = null
+  applyDefaultSubject.value = false
   defaultSubject.value = null
   bindingPrompt.value = false
   selectedOutfit.value = null
@@ -92,6 +107,7 @@ function reset() {
   resultImageFailed.value = false
   usage.value = null
   busy.value = false
+  generating.value = false
   createUncertain.value = false
   uncertainHistoryChecked.value = false
   error.value = ''
@@ -139,6 +155,7 @@ function choosePersonPhoto() {
       personPhoto.localPath = file.tempFilePath
       personPhoto.status = 'empty'
       subject.value = null
+      void uploadPersonPhoto()
     },
     fail() {
       if (active(start, rev) && photoRequest === photoRevision) {
@@ -147,6 +164,49 @@ function choosePersonPhoto() {
       }
     },
   })
+}
+function handleSubjectResult(result: CustomerSubject, start: string, rev: number, photoRequest: number) {
+  if (!active(start, rev) || photoRequest !== photoRevision || subject.value?.subject_id !== result.subject_id)
+    return
+  subject.value = result
+  if (result.status === 'succeeded') {
+    personPhoto.status = 'succeeded'
+    personPhoto.error = ''
+    void submit()
+  }
+  else if (result.status === 'failed') {
+    personPhoto.status = 'failed'
+    personPhoto.error = result.error_message || '主体分析失败，可重试'
+  }
+  else {
+    personPhoto.status = 'uploading'
+    personPhoto.error = ''
+    void pollSubject(result.subject_id, start, rev, photoRequest)
+  }
+}
+async function pollSubject(subjectId: number, start: string, rev: number, photoRequest: number) {
+  stopSubjectPolling()
+  const request = subjectRevision
+  if (!visible || !active(start, rev) || photoRequest !== photoRevision || subject.value?.subject_id !== subjectId)
+    return
+  try {
+    const result = await getCustomerSubject(subjectId)
+    if (!visible || !active(start, rev) || photoRequest !== photoRevision || request !== subjectRevision || subject.value?.subject_id !== subjectId)
+      return
+    if (result.status === 'pending' || result.status === 'processing') {
+      subject.value = result
+      personPhoto.status = 'uploading'
+      subjectTimer = setTimeout(() => void pollSubject(subjectId, start, rev, photoRequest), 2000)
+      return
+    }
+    handleSubjectResult(result, start, rev, photoRequest)
+  }
+  catch (e) {
+    if (visible && active(start, rev) && photoRequest === photoRevision && request === subjectRevision && subject.value?.subject_id === subjectId) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '主体分析查询失败，请重试')
+    }
+  }
 }
 async function uploadPersonPhoto() {
   if (!personPhoto.localPath || personPhoto.status === 'uploading' || !token.ensureValidSession())
@@ -162,10 +222,7 @@ async function uploadPersonPhoto() {
     if (!active(start, rev) || photoRequest !== photoRevision || personPhoto.localPath !== filePath)
       return
     subject.value = result
-    personPhoto.status = result.status === 'succeeded' ? 'succeeded' : 'failed'
-    personPhoto.error = result.status === 'failed'
-      ? (result.error_message || '主体分析失败，可重试')
-      : ''
+    handleSubjectResult(result, start, rev, photoRequest)
   }
   catch (e) {
     if (active(start, rev) && photoRequest === photoRevision && personPhoto.localPath === filePath) {
@@ -180,14 +237,14 @@ async function retryPersonSubject() {
   const start = session()
   const rev = revision
   const subjectId = subject.value.subject_id
+  const photoRequest = photoRevision
   personPhoto.status = 'uploading'
   try {
     const result = await retryCustomerSubject(subjectId)
     if (!active(start, rev) || subject.value?.subject_id !== subjectId)
       return
     subject.value = result
-    personPhoto.status = result.status === 'succeeded' ? 'succeeded' : 'failed'
-    personPhoto.error = result.status === 'failed' ? (result.error_message || '主体分析失败') : ''
+    handleSubjectResult(result, start, rev, photoRequest)
   }
   catch (e) {
     if (active(start, rev) && subject.value?.subject_id === subjectId) {
@@ -386,7 +443,7 @@ async function loadTask(id: number, start: string, rev: number, request: number)
   }
 }
 async function submit() {
-  if (busy.value || createUncertain.value || !token.ensureValidSession())
+  if (submitLocked.value || !token.ensureValidSession())
     return
   const start = session()
   const rev = revision
@@ -407,11 +464,11 @@ async function submit() {
     error.value = '请选择 1–4 件衣物'
     return
   }
-  const previousDefaultId = defaultSubject.value?.subject_id ?? null
   const input: TryOnInput = mode.value === 'outfit'
-    ? { subject_id: subjectId, outfit_id: selectedOutfit.value.outfit.id }
-    : { subject_id: subjectId, garment_ids: selectedPieces.value.map(piece => piece.id) }
+    ? { subject_id: subjectId, outfit_id: selectedOutfit.value.outfit.id, apply_as_default_subject: applyDefaultSubject.value }
+    : { subject_id: subjectId, garment_ids: selectedPieces.value.map(piece => piece.id), apply_as_default_subject: applyDefaultSubject.value }
   busy.value = true
+  generating.value = true
   try {
     const id = await createTryOnTask(input)
     if (!active(start, rev))
@@ -428,14 +485,6 @@ async function submit() {
     }
     await openTask(id)
     if (active(start, rev)) {
-      if (current.value?.status === 'succeeded') {
-        if (previousDefaultId === null) {
-          defaultSubject.value = { subject_id: subjectId, status: 'succeeded', image_url: subject.value?.image_url ?? null }
-        }
-        else if (subject.value?.status === 'succeeded' && previousDefaultId !== subjectId) {
-          bindingPrompt.value = true
-        }
-      }
       refreshHistory()
       void loadUsage()
     }
@@ -456,8 +505,10 @@ async function submit() {
     }
   }
   finally {
-    if (active(start, rev))
+    if (active(start, rev)) {
       busy.value = false
+      generating.value = false
+    }
   }
 }
 function clearPersonPhoto() {
@@ -469,6 +520,7 @@ function clearPersonPhoto() {
   personPhoto.error = ''
   personPhoto.progress = 0
   subject.value = null
+  applyDefaultSubject.value = false
 }
 async function confirmReplaceDefault() {
   if (busy.value || !token.ensureValidSession())
@@ -600,6 +652,11 @@ onShow(async () => {
   visible = true
   void loadUsage()
   void loadDefaultSubject()
+  if (subject.value && (subject.value.status === 'pending' || subject.value.status === 'processing')) {
+    const start = session()
+    const rev = revision
+    void pollSubject(subject.value.subject_id, start, rev, photoRevision)
+  }
   if (current.value && (current.value.status === 'pending' || current.value.status === 'processing')) {
     stopTaskPolling()
     const start = session()
@@ -619,6 +676,7 @@ onShow(async () => {
 onHide(() => {
   visible = false
   stopTaskPolling()
+  stopSubjectPolling()
 })
 </script>
 
@@ -669,20 +727,20 @@ onHide(() => {
     </view>
     <view class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block font-semibold">主动提供本人照片</text>
-      <text class="block text-[24rpx]">请选择本人照片，上传后用于本次试穿；不会自动读取人像。</text>
+      <text class="block text-[24rpx]">选择本人照片后立即上传并分析；分析成功后自动创建试穿任务。</text>
       <text v-if="defaultSubject?.subject_id" class="mt-2 block text-[24rpx]">已绑定默认主体 #{{ defaultSubject.subject_id }}；不选择新照时可直接复用。</text>
-      <text v-else class="mt-2 block text-[24rpx]">暂无默认主体，首次成功试穿后将自动绑定本次主体。</text>
+      <text v-else class="mt-2 block text-[24rpx]">暂无默认主体；未选择应用为默认主体时，本次主体仅用于本次试穿。</text>
       <image v-if="personPhoto.localPath" class="mt-2 h-[300rpx] w-full" :src="personPhoto.localPath" mode="aspectFit" />
       <text v-if="personPhoto.error" class="block text-[#b54747]">{{ personPhoto.error }}</text>
-      <text v-if="personPhoto.status === 'uploading'" class="block">主体分析中…</text>
+      <view v-if="personPhoto.status === 'uploading'" class="mt-2 flex items-center gap-2" role="status">
+        <view class="loading-spinner" aria-hidden="true" />
+        <text>正在分析您的体型与主体特征</text>
+      </view>
       <text v-if="personPhoto.status === 'succeeded'" class="block">本人照片主体分析已完成，可创建试穿任务</text>
       <text v-if="personPhoto.status === 'succeeded' && subject?.appearance_gender" class="block text-[24rpx]">照片外观候选：{{ subject.appearance_gender === 'male' ? '男' : subject.appearance_gender === 'female' ? '女' : '无法判断' }}</text>
       <view class="mt-2 flex flex-wrap gap-2">
         <button size="mini" :disabled="busy || personPhoto.status === 'uploading' || personPhoto.status === 'choosing'" @click="choosePersonPhoto">
           选择本人照片
-        </button>
-        <button v-if="personPhoto.localPath && personPhoto.status !== 'succeeded'" size="mini" :disabled="personPhoto.status === 'uploading'" @click="uploadPersonPhoto">
-          上传并分析
         </button>
         <button v-if="personPhoto.status === 'failed' && subject" size="mini" @click="retryPersonSubject">
           重试主体分析
@@ -691,6 +749,9 @@ onHide(() => {
           清除照片
         </button>
       </view>
+      <button v-if="personPhoto.localPath" size="mini" :disabled="busy" @click="applyDefaultSubject = !applyDefaultSubject">
+        {{ applyDefaultSubject ? '✓ 已应用为我的默认主体' : '应用为我的默认主体' }}
+      </button>
     </view>
     <view v-if="bindingPrompt" class="mt-4 rounded-[18rpx] bg-white p-4">
       <text class="block">本次试穿成功，但新主体与当前默认主体不同。是否将新主体设为默认？</text>
@@ -703,9 +764,10 @@ onHide(() => {
         </button>
       </view>
     </view>
-    <button class="mt-4" type="primary" :disabled="busy || createUncertain" @click="submit">
+    <button class="mt-4" type="primary" :disabled="submitLocked" @click="submit">
       {{ busy ? '处理中' : '创建试穿任务' }}
     </button>
+    <text v-if="generating" class="mt-2 block">正在为您生成专属试穿效果</text>
     <view v-if="createUncertain" class="mt-2 flex gap-2">
       <button size="mini" :disabled="historyLoading" @click="refreshHistory">
         刷新试穿历史核对
@@ -748,3 +810,21 @@ onHide(() => {
     </view>
   </view>
 </template>
+
+<style scoped>
+.loading-spinner {
+  width: 28rpx;
+  height: 28rpx;
+  flex: 0 0 28rpx;
+  border: 3rpx solid #d7dfd6;
+  border-top-color: #435b49;
+  border-radius: 50%;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

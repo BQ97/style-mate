@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpDelete, httpGet, httpPost } from '@/http/http'
-import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject, validateTryOnInput } from './try-on'
+import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getCustomerSubject, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject, validateTryOnInput } from './try-on'
 import type { TryOnInput } from './try-on'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
@@ -14,6 +14,8 @@ describe('customer try-on contract', () => {
     for (const ids of [[], [1, 1], [1, 2, 3, 4, 5], [0]])
       expect(() => validateTryOnInput({ subject_id: 1, garment_ids: ids })).toThrow('1–4')
     expect(() => validateTryOnInput({ subject_id: 1, garment_ids: [1, 2, 3, 4] })).not.toThrow()
+    expect(() => validateTryOnInput({ subject_id: 1, outfit_id: 1, apply_as_default_subject: true })).not.toThrow()
+    expect(() => validateTryOnInput({ subject_id: 1, outfit_id: 1, apply_as_default_subject: 'true' } as unknown as TryOnInput)).toThrow('默认主体')
     expect(routeId('1')).toBe(1)
     for (const id of ['0', '01', '-1', '1e2', '9007199254740992', undefined])
       expect(routeId(id)).toBeNull()
@@ -31,6 +33,11 @@ describe('customer try-on contract', () => {
     await deleteTryOnTask(7)
     expect(httpDelete).toHaveBeenCalledWith('/customer/try-on/tasks/7', undefined, undefined, { hideErrorToast: true })
     await expect(deleteTryOnTask(7)).rejects.toThrow('无法确认')
+  })
+  it('sends the apply-as-default option only when requested', async () => {
+    vi.mocked(httpPost).mockResolvedValue({ task_id: 7, status: 'pending', is_simulated: false })
+    await createTryOnTask({ subject_id: 4, outfit_id: 3, apply_as_default_subject: true })
+    expect(httpPost).toHaveBeenCalledWith('/customer/try-on/tasks', { subject_id: 4, outfit_id: 3, apply_as_default_subject: true }, undefined, undefined, { hideErrorToast: true })
   })
   it('propagates ownership denials without exposing a task', async () => {
     const denied = { statusCode: 404, message: '试穿任务不存在' }
@@ -75,6 +82,12 @@ describe('customer try-on contract', () => {
       error_message: null,
     })
     await expect(retryCustomerSubject(13)).resolves.toMatchObject({ subject_id: 13, subject_analysis_task_id: 16, appearance_gender: 'unknown' })
+  })
+  it('reads a pending subject for polling', async () => {
+    const subject = { subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'processing', appearance_gender: null, error_code: null, error_message: null }
+    vi.mocked(httpGet).mockResolvedValueOnce(subject)
+    await expect(getCustomerSubject(13)).resolves.toEqual(subject)
+    expect(httpGet).toHaveBeenCalledWith('/customer/subjects/13', undefined, undefined, { hideErrorToast: true })
   })
   it('records a dismissed binding prompt', async () => {
     vi.mocked(httpPost).mockResolvedValueOnce({ task_id: 7, binding_status: 'dismissed' })

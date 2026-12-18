@@ -5,6 +5,8 @@ import type { EmployeeMembershipCurrent } from '@/api/types/membership'
 import type { IAuthLoginRes } from '@/api/types/login'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue' // 修复：导入 computed
+import { clearRecognitionImagesExcept } from '@/api/wardrobe'
+import { clearEmployeeStoreCaches } from '@/utils/employee-store-cache'
 import {
   employeeWechatPhoneLogin as _employeeWechatPhoneLogin,
   login as _login,
@@ -41,6 +43,7 @@ export const useTokenStore = defineStore(
     let employeeContextStatus: 'unknown' | 'loading' | 'ready' | 'failed' = 'unknown'
     let employeeContextPromise: Promise<EmployeeMembershipCurrent> | null = null
     let employeeContextGeneration = 0
+    let lastVerifiedBranch: ReturnType<typeof useBranchStore>['currentBranch'] = null
 
     // 添加一个时间戳 ref 作为响应式依赖
     const nowTime = ref(Date.now())
@@ -81,17 +84,27 @@ export const useTokenStore = defineStore(
       }
     }
 
-    const clearSession = () => {
+    const clearEmployeeContext = () => {
       employeeContextGeneration += 1
       employeeContextPromise = null
       employeeContextStatus = 'failed'
+      const branch = useBranchStore().currentBranch ?? lastVerifiedBranch
+      const employeeId = Number(useUserStore().userInfo.userId)
+      if (branch)
+        clearEmployeeStoreCaches({ employeeId, storeId: Number(branch.id) })
+      lastVerifiedBranch = null
+      clearRecognitionImagesExcept(null)
+      useBranchStore().clearBranch()
+    }
+
+    const clearSession = () => {
+      clearEmployeeContext()
       updateNowTime()
       uni.removeStorageSync('accessTokenExpireTime')
       uni.removeStorageSync('refreshTokenExpireTime')
       tokenInfo.value = { ...tokenInfoState }
       uni.removeStorageSync('token')
       useUserStore().clearUserInfo()
-      useBranchStore().clearBranch()
     }
 
     /**
@@ -145,6 +158,7 @@ export const useTokenStore = defineStore(
 
       const generation = employeeContextGeneration
       employeeContextStatus = 'loading'
+      const previousBranch = useBranchStore().currentBranch
       useBranchStore().clearBranch()
       const request = Promise.resolve().then(async () => {
         try {
@@ -168,6 +182,15 @@ export const useTokenStore = defineStore(
             throw new Error('门店成员关系响应格式无效')
           }
           const role = membership?.role ?? 'employee'
+          if (previousBranch && previousBranch.id !== String(membership?.store.id ?? '')) {
+            clearEmployeeStoreCaches({
+              employeeId: Number(useUserStore().userInfo.userId),
+              storeId: Number(previousBranch.id),
+            })
+          }
+          lastVerifiedBranch = membership
+            ? { id: String(membership.store.id), name: membership.store.name, role: membership.role }
+            : null
           const userStore = useUserStore()
           userStore.setUserInfo({
             ...userStore.userInfo,
@@ -273,10 +296,9 @@ export const useTokenStore = defineStore(
       if (phoneLoginPromise)
         return phoneLoginPromise
 
-      employeeContextGeneration += 1
+      clearEmployeeContext()
       employeeContextPromise = null
       employeeContextStatus = 'unknown'
-      useBranchStore().clearBranch()
       phoneLoginPromise = (async () => {
         try {
           const loginResult = await getWxCode()
@@ -421,6 +443,7 @@ export const useTokenStore = defineStore(
       if (employeeContextStatus === 'ready' && hasValidLogin.value)
         return 'verified'
 
+      lastVerifiedBranch = useBranchStore().currentBranch ?? lastVerifiedBranch
       useBranchStore().clearBranch()
       if (!hasLoginInfo.value)
         return 'guest'
@@ -459,6 +482,7 @@ export const useTokenStore = defineStore(
       getEmployeeContextStatus,
       logout,
       clearSession,
+      clearEmployeeContext,
 
       // 认证状态判断（最常用的）
       hasLogin: hasValidLogin,

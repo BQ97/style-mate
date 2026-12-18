@@ -131,21 +131,16 @@ function openStoreStatus() {
     <view class="hero-card">
       <view class="hero-copy">
         <text class="hero-kicker">门店工作台</text>
-        <text class="hero-title">今日搭配灵感</text>
-        <text class="hero-description">用店内衣物，快速组合一套完整造型。</text>
+        <text class="hero-title">从门店衣橱开始</text>
+        <text class="hero-description">使用当前门店有权衣物生成真实搭配方案。</text>
         <wd-button class="hero-button" type="primary" size="small" round @click="openAction('/pages/outfit/editor')">
           开始搭配 ↗
         </wd-button>
       </view>
-      <view class="hero-visual">
-        <view class="sun-disc" />
-        <view class="hanger">
-          ⌁
-        </view>
-        <view class="coat-shape" />
-        <view class="hero-caption">
-          假人展示图 · 视觉预览
-        </view>
+      <view class="hero-visual" aria-hidden="true">
+        <view class="hero-orbit" />
+        <text class="hero-visual-label">AI 搭配</text>
+        <text class="hero-visual-note">按当前门店素材生成</text>
       </view>
     </view>
 
@@ -294,7 +289,7 @@ function openStoreStatus() {
   overflow: hidden;
   background: linear-gradient(145deg, #d8dfd4, #b4c0b1);
 }
-.sun-disc {
+.hero-orbit {
   position: absolute;
   width: 210rpx;
   height: 210rpx;
@@ -303,32 +298,20 @@ function openStoreStatus() {
   border-radius: 50%;
   background: #e9e5d8;
 }
-.hanger {
+.hero-visual-label,
+.hero-visual-note {
   position: absolute;
-  z-index: 2;
-  top: 8rpx;
-  left: 92rpx;
+  left: 28rpx;
   color: #536653;
-  font-size: 78rpx;
-  transform: rotate(90deg);
 }
-.coat-shape {
-  position: absolute;
-  top: 68rpx;
-  right: 46rpx;
-  width: 150rpx;
-  height: 214rpx;
-  background: linear-gradient(110deg, #f4f1e8, #d8d3c6);
-  clip-path: polygon(34% 0, 66% 0, 100% 25%, 83% 40%, 74% 33%, 78% 100%, 22% 100%, 26% 33%, 17% 40%, 0 25%);
-  filter: drop-shadow(8rpx 10rpx 14rpx #7b877c44);
+.hero-visual-label {
+  top: 98rpx;
+  font-size: 34rpx;
+  font-weight: 650;
 }
-.hero-caption {
-  position: absolute;
-  right: 20rpx;
-  bottom: 18rpx;
-  color: #f5f6f1;
-  font-size: 21rpx;
-  letter-spacing: 1rpx;
+.hero-visual-note {
+  top: 148rpx;
+  font-size: 22rpx;
 }
 .section-heading {
   margin: 42rpx 2rpx 20rpx;
@@ -390,82 +373,6 @@ function openStoreStatus() {
 }
 .recent-heading {
   margin-top: 42rpx;
-}
-.item-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18rpx;
-}
-.item-card {
-  min-width: 0;
-}
-.item-image {
-  height: 260rpx;
-  border-radius: 16rpx;
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.shirt {
-  background: #e8e5dc;
-}
-.trouser {
-  background: #e1e4df;
-}
-.garment {
-  width: 124rpx;
-  height: 170rpx;
-  background: linear-gradient(110deg, #faf8f1, #d4d0c4);
-  clip-path: polygon(30% 0, 70% 0, 100% 20%, 84% 39%, 75% 31%, 78% 100%, 22% 100%, 25% 31%, 16% 39%, 0 20%);
-}
-.trouser .garment {
-  width: 126rpx;
-  height: 175rpx;
-  background: linear-gradient(90deg, #656e68, #929990);
-  clip-path: polygon(17% 0, 83% 0, 78% 42%, 68% 100%, 51% 100%, 49% 47%, 32% 100%, 13% 100%, 22% 42%);
-}
-.mock-label {
-  position: absolute;
-  right: 12rpx;
-  bottom: 10rpx;
-  color: #8a9088;
-  font-size: 21rpx;
-}
-.item-name,
-.item-meta,
-.item-price {
-  display: block;
-}
-.item-name {
-  margin-top: 15rpx;
-  font-size: 27rpx;
-}
-.item-meta {
-  margin-top: 7rpx;
-  color: #8c948c;
-  font-size: 23rpx;
-}
-.item-price {
-  margin-top: 9rpx;
-  color: #506451;
-  font-size: 25rpx;
-  font-weight: 600;
-}
-.sync-line {
-  margin-top: 34rpx;
-  text-align: center;
-  color: #9ba19a;
-  font-size: 22rpx;
-}
-.sync-dot {
-  display: inline-block;
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  margin-right: 8rpx;
-  background: #8ba28b;
 }
 .recent-empty {
   min-height: 220rpx;

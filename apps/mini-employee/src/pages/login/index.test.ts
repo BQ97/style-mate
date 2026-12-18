@@ -19,27 +19,28 @@ beforeEach(() => {
   mocks.loginWithWechatPhone.mockReset()
 })
 
-describe('登录页访客入口', () => {
-  it('允许从登录页返回首页而不登录', async () => {
+describe('员工登录页', () => {
+  it('不提供跳过登录进入业务页面的入口', () => {
     const wrapper = mount(Page)
-    await wrapper.find('.guest-button').trigger('click')
 
-    expect(uni.switchTab).toHaveBeenCalledWith(expect.objectContaining({ url: '/pages/index/index' }))
+    expect(wrapper.find('.guest-button').exists()).toBe(false)
+    expect(uni.switchTab).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('拒绝手机号授权时留在登录页并提示原因', async () => {
+    const wrapper = mount(Page)
+    wrapper.find('[open-type="getPhoneNumber"]').element.dispatchEvent(
+      new CustomEvent('getphonenumber', { detail: { errMsg: 'getPhoneNumber:fail user deny' } }),
+    )
+    await wrapper.vm.$nextTick()
+
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '需要授权手机号才能登录', icon: 'none' })
     expect(mocks.loginWithWechatPhone).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('返回首页失败时提示用户', async () => {
-    const wrapper = mount(Page)
-    await wrapper.find('.guest-button').trigger('click')
-    const options = vi.mocked(uni.switchTab).mock.calls[0][0]
-    options.fail?.({ errMsg: 'switchTab:fail' })
-
-    expect(uni.showToast).toHaveBeenCalledWith({ title: '返回首页失败，请重试', icon: 'none' })
-    wrapper.unmount()
-  })
-
-  it('登录进行中不能返回访客首页', async () => {
+  it('登录进行中禁用手机号授权按钮', async () => {
     mocks.loginWithWechatPhone.mockReturnValue(new Promise(() => {}))
     const wrapper = mount(Page)
     wrapper.find('[open-type="getPhoneNumber"]').element.dispatchEvent(
@@ -47,9 +48,7 @@ describe('登录页访客入口', () => {
     )
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.find('.guest-button').attributes('disabled')).toBeDefined()
-    await wrapper.find('.guest-button').trigger('click')
-    expect(uni.switchTab).not.toHaveBeenCalled()
+    expect(wrapper.find('[open-type="getPhoneNumber"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 })

@@ -1,5 +1,8 @@
 import type { TaxonomySnapshot } from '@/api/taxonomy'
-import { httpDelete, httpGet, httpPost } from '@/http/http'
+import { http, httpGet, httpPost } from '@/http/http'
+
+export { createServiceClaimLink, getServiceDetail, revokeServiceClaimLink } from './service'
+export type { ClaimLink, ClaimLinkCreated, ClaimLinkRevoked, ServiceDetail } from './service'
 
 export type OutfitStatus = 'draft' | 'saved'
 export type OutfitTaskStatus = 'pending' | 'processing' | 'succeeded' | 'failed'
@@ -121,11 +124,181 @@ export function areGarmentsEligibleForOutfit(
 ): boolean {
   return garments.length > 0 && garments.every(garment =>
     garment.store_id === storeId
+    && typeof garment.image_ref === 'string'
+    && garment.image_ref.trim() !== ''
     && filterGarmentsForPlanGender([garment], planGender).length === 1
     && (garment.source !== 'store_product' || garment.sale_status === 'available')
     && (source !== 'store_products' || garment.source === 'store_product')
     && (source !== 'store_wardrobe' || garment.source !== 'store_product'),
   )
+}
+
+const PANTS_SUBCATEGORIES = new Set([
+  'pant',
+  'pants',
+  'trouser',
+  'trousers',
+  'jeans',
+  'shorts',
+  'leggings',
+  'legging',
+  'slacks',
+  'chinos',
+  'joggers',
+  'sweatpants',
+  'culottes',
+  '裤子',
+  '长裤',
+  '短裤',
+  '牛仔裤',
+  '阔腿裤',
+  '运动裤',
+  '休闲裤',
+  '西裤',
+  '打底裤',
+  '紧身裤',
+  '喇叭裤',
+  '铅笔裤',
+  '工装裤',
+  '背带裤',
+  '五分裤',
+  '七分裤',
+  '九分裤',
+  '安全裤',
+  '卫裤',
+  '沙滩裤',
+  '灯笼裤',
+  '哈伦裤',
+  '裤装',
+])
+const SKIRT_SUBCATEGORIES = new Set([
+  'skirt',
+  'skirts',
+  'miniskirt',
+  'midiskirt',
+  'maxiskirt',
+  '半身裙',
+  '半裙',
+  '短裙',
+  '中裙',
+  '长裙',
+  '中长裙',
+  '中长半身裙',
+  '长半身裙',
+  '短半身裙',
+  '迷你裙',
+  '百褶裙',
+  'a字裙',
+  '包臀裙',
+  '伞裙',
+  '直筒裙',
+  '铅笔裙',
+  '牛仔裙',
+  '纱裙',
+  '高腰裙',
+  '开叉裙',
+  '蛋糕裙',
+  '鱼尾裙',
+  '蓬蓬裙',
+])
+const STOCKINGS_SUBCATEGORIES = new Set([
+  'stocking',
+  'stockings',
+  'tights',
+  'pantyhose',
+  'hosiery',
+  '丝袜',
+  '裤袜',
+  '长筒袜',
+  '连裤袜',
+  '打底袜',
+  '长筒丝袜',
+])
+
+function normalizedSubcategory(garment: Garment) {
+  return (garment.subcategory ?? '').trim().toLocaleLowerCase()
+}
+
+function isPants(garment: Garment) {
+  return garment.category === 'bottoms' && PANTS_SUBCATEGORIES.has(normalizedSubcategory(garment))
+}
+
+function isSkirt(garment: Garment) {
+  const category = garment.category
+  return category === 'skirts'
+    || (category === 'bottoms' && SKIRT_SUBCATEGORIES.has(normalizedSubcategory(garment)))
+}
+
+function isStockings(garment: Garment) {
+  return ['accessories', 'bottoms'].includes(garment.category ?? '')
+    && STOCKINGS_SUBCATEGORIES.has(normalizedSubcategory(garment))
+}
+
+function isDress(garment: Garment) {
+  return garment.category === 'dresses'
+}
+
+function isSingleTop(garment: Garment) {
+  return ['tops', 'outerwear'].includes(garment.category ?? '')
+    && ['base', 'inner', 'both'].includes(garment.top_role ?? '')
+}
+
+function isInner(garment: Garment) {
+  return ['tops', 'outerwear'].includes(garment.category ?? '')
+    && ['inner', 'both'].includes(garment.top_role ?? '')
+}
+
+function isOuter(garment: Garment) {
+  return ['tops', 'outerwear'].includes(garment.category ?? '')
+    && ['outer', 'both'].includes(garment.top_role ?? '')
+}
+
+function isValidBottomPart(garments: Garment[], planGender: PlanGender) {
+  if (garments.length === 1)
+    return isPants(garments[0]) || (planGender === 'female' && isSkirt(garments[0]))
+  return planGender === 'female' && garments.length === 2
+    && ((isSkirt(garments[0]) && isStockings(garments[1]))
+      || (isSkirt(garments[1]) && isStockings(garments[0])))
+}
+
+export function isValidOutfitComposition(garments: Garment[], planGender: PlanGender) {
+  if (garments.length === 0 || garments.length > 4
+    || garments.some(garment => filterGarmentsForPlanGender([garment], planGender).length !== 1)
+    || new Set(garments.map(garment => garment.id)).size !== garments.length) {
+    return false
+  }
+
+  if (planGender === 'female' && (garments.length === 1 && isDress(garments[0])))
+    return true
+  if (planGender === 'female' && garments.length === 2
+    && ((isDress(garments[0]) && isStockings(garments[1]))
+      || (isDress(garments[1]) && isStockings(garments[0])))) {
+    return true
+  }
+
+  for (let index = 0; index < garments.length; index++) {
+    const top = garments[index]
+    if (!isSingleTop(top))
+      continue
+    if (isValidBottomPart(garments.filter((_, itemIndex) => itemIndex !== index), planGender))
+      return true
+  }
+
+  for (let innerIndex = 0; innerIndex < garments.length; innerIndex++) {
+    if (!isInner(garments[innerIndex]))
+      continue
+    for (let outerIndex = 0; outerIndex < garments.length; outerIndex++) {
+      if (outerIndex === innerIndex || !isOuter(garments[outerIndex])
+        || garments[outerIndex].id === garments[innerIndex].id) {
+        continue
+      }
+      const bottom = garments.filter((_, index) => index !== innerIndex && index !== outerIndex)
+      if (isValidBottomPart(bottom, planGender))
+        return true
+    }
+  }
+
+  return false
 }
 
 export function filterGarmentsForPlanGender(garments: Garment[], planGender: PlanGender): Garment[] {
@@ -152,38 +325,6 @@ export interface OutfitRenderCreated {
 export interface SavedOutfitResponse {
   outfit_id: number
   status: 'saved'
-}
-
-export interface ClaimLink {
-  id: number
-  expires_at: string
-  revoked_at: string | null
-  created_at: string
-}
-
-export interface ServiceDetail {
-  service: {
-    id: number
-    store_id: number
-    created_by_employee_id: number
-    customer_name: string | null
-    customer_phone: string | null
-    needs: string | null
-    created_at: string
-  }
-  claim_links: ClaimLink[]
-}
-
-export interface ClaimLinkCreated {
-  link_id: number
-  token: string
-  expires_at: string
-  url: string
-}
-
-export interface ClaimLinkRevoked {
-  link_id: number
-  revoked: boolean
 }
 
 export function parseOutfitPlanResult(value: unknown): OutfitPlanResult | null {
@@ -255,6 +396,20 @@ export function createOutfitDraft(input: {
   return httpPost<OutfitDetail>('/employee/outfits', input)
 }
 
+export function updateOutfitDraft(outfitId: number, input: Partial<{
+  title: string | null
+  description: string | null
+  plan_gender: PlanGender
+  conditions: Record<string, unknown>
+  items: Array<{ garment_id: number, position: number }>
+}>) {
+  return http<OutfitDetail>({
+    url: `/employee/outfits/${outfitId}`,
+    method: 'PATCH' as unknown as UniApp.RequestOptions['method'],
+    data: input,
+  })
+}
+
 export function saveOutfit(outfitId: number) {
   return httpPost<SavedOutfitResponse>(`/employee/outfits/${outfitId}/save`, {})
 }
@@ -277,16 +432,4 @@ export function createMannequinRender(outfitId: number) {
 
 export function getMannequinRender(taskId: number) {
   return httpGet<OutfitRenderTask>(`/employee/outfit-renders/${taskId}`)
-}
-
-export function getServiceDetail(serviceId: number) {
-  return httpGet<ServiceDetail>(`/employee/services/${serviceId}`)
-}
-
-export function createServiceClaimLink(serviceId: number, expiresAt: string) {
-  return httpPost<ClaimLinkCreated>(`/employee/services/${serviceId}/claim-links`, { expires_at: expiresAt })
-}
-
-export function revokeServiceClaimLink(serviceId: number, linkId: number) {
-  return httpDelete<ClaimLinkRevoked>(`/employee/services/${serviceId}/claim-links/${linkId}`)
 }

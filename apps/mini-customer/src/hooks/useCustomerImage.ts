@@ -1,6 +1,7 @@
 import { onScopeDispose, reactive, readonly, watch } from 'vue'
 import { useTokenStore } from '@/store/token'
 import { MAX_IMAGE_SIZE, parseCustomerImageUpload } from '@/api/customer-image'
+import { parseRecognitionUpload } from '@/api/recognition'
 
 type ImageStatus = 'empty' | 'choosing' | 'validating' | 'ready' | 'uploading' | 'succeeded' | 'failed' | 'cancelled'
 
@@ -10,6 +11,7 @@ interface ImageState {
   imagePath: string
   progress: number
   error: string
+  recognitionTask: { task_id: number, status: import('@/api/recognition').RecognitionStatus } | null
 }
 
 interface SelectedImage {
@@ -17,8 +19,8 @@ interface SelectedImage {
   size: number
 }
 
-export function createCustomerImageUpload(getSession: () => string, refreshSession = () => {}) {
-  const state = reactive<ImageState>({ status: 'empty', localPath: '', imagePath: '', progress: 0, error: '' })
+export function createCustomerImageUpload(getSession: () => string, refreshSession = () => {}, recognize = () => true) {
+  const state = reactive<ImageState>({ status: 'empty', localPath: '', imagePath: '', progress: 0, error: '', recognitionTask: null })
   let selected: SelectedImage | undefined
   let generation = 0
   let task: UniApp.UploadTask | undefined
@@ -28,7 +30,7 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
     task?.abort()
     task = undefined
     selected = undefined
-    Object.assign(state, { status: 'empty', localPath: '', imagePath: '', progress: 0, error: '' })
+    Object.assign(state, { status: 'empty', localPath: '', imagePath: '', progress: 0, error: '', recognitionTask: null })
   }
 
   const stop = watch(getSession, reset, { flush: 'sync' })
@@ -48,6 +50,7 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
     state.status = 'failed'
     state.error = message
     state.imagePath = ''
+    state.recognitionTask = null
     state.progress = 0
   }
 
@@ -103,6 +106,7 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
       return
     const id = ++generation
     const file = selected
+    const recognitionUpload = recognize()
     state.status = 'validating'
     state.error = ''
     state.imagePath = ''
@@ -123,40 +127,69 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
             fail('图片格式与文件扩展名不匹配')
             return
           }
-          state.status = 'uploading'
           try {
-            task = uni.uploadFile({
-              url: '/customer/system/upload',
-              filePath: file.path,
-              name: 'file',
-              success(response) {
+            uni.compressImage({
+              src: file.path,
+              quality: 80,
+              success(result) {
                 if (id !== generation || getSession() !== session)
                   return
-                task = undefined
-                try {
-                  state.imagePath = parseCustomerImageUpload(response.statusCode, response.data).url
-                  state.status = 'succeeded'
-                  state.progress = 100
+                if (!result.tempFilePath) {
+                  fail('图片压缩失败，请重试')
+                  return
                 }
-                catch (error) {
-                  fail(error instanceof Error ? error.message : '图片上传失败，请重试')
+                state.status = 'uploading'
+                try {
+                  task = uni.uploadFile({
+                    url: recognitionUpload ? '/customer/wardrobe/recognition-tasks' : '/customer/system/upload',
+                    filePath: result.tempFilePath,
+                    name: 'file',
+                    success(response) {
+                      if (id !== generation || getSession() !== session)
+                        return
+                      task = undefined
+                      try {
+                        if (recognitionUpload) {
+                          const taskResult = parseRecognitionUpload(response.statusCode, response.data)
+                          state.imagePath = taskResult.image_ref
+                          state.recognitionTask = { task_id: taskResult.task_id, status: taskResult.status }
+                        }
+                        else {
+                          state.imagePath = parseCustomerImageUpload(response.statusCode, response.data).url
+                        }
+                        state.status = 'succeeded'
+                        state.progress = 100
+                      }
+                      catch (error) {
+                        fail(error instanceof Error ? error.message : '图片上传失败，请重试')
+                      }
+                    },
+                    fail() {
+                      if (id === generation) {
+                        task = undefined
+                        fail('图片上传失败，请检查网络后重试')
+                      }
+                    },
+                  })
+                  task.onProgressUpdate((event) => {
+                    if (id === generation && state.status === 'uploading' && Number.isFinite(event.progress))
+                      state.progress = Math.max(0, Math.min(100, event.progress))
+                  })
+                }
+                catch {
+                  if (id === generation)
+                    fail('图片上传失败，请重试')
                 }
               },
               fail() {
-                if (id === generation) {
-                  task = undefined
-                  fail('图片上传失败，请检查网络后重试')
-                }
+                if (id === generation)
+                  fail('图片压缩失败，请重试')
               },
-            })
-            task.onProgressUpdate((event) => {
-              if (id === generation && state.status === 'uploading' && Number.isFinite(event.progress))
-                state.progress = Math.max(0, Math.min(100, event.progress))
             })
           }
           catch {
             if (id === generation)
-              fail('图片上传失败，请重试')
+              fail('图片压缩失败，请重试')
           }
         },
         fail() {
@@ -179,12 +212,12 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
   return { state: readonly(state), choose, upload, cancel, reset, dispose }
 }
 
-export function useCustomerImage() {
+export function useCustomerImage(recognize = () => true) {
   const tokenStore = useTokenStore()
   tokenStore.updateNowTime()
   const image = createCustomerImageUpload(() => tokenStore.validToken, () => {
     tokenStore.updateNowTime()
-  })
+  }, recognize)
   onScopeDispose(image.dispose)
   return image
 }

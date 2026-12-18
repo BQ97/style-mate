@@ -13,12 +13,11 @@ beforeEach(() => {
   vi.mocked(getEmployeeProfile).mockReset()
 })
 
-describe('访客浏览与业务权限', () => {
-  it('访客可浏览三栏与说明，店长管理页要求登录', () => {
-    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/me/me', '/pages/help/index', '/pages/outfit/editor'])
-      expect(getAccessRedirect(path, false, false)).toBe('')
-    expect(getAccessRedirect('/pages/membership/manage', false, false)).toBe('/pages/login/index')
-    expect(getAccessRedirect('/pages/outfit/editor', false, false)).toBe('')
+describe('员工业务权限', () => {
+  it('访客的业务页和店长管理页都要求登录，说明页仍可公开访问', () => {
+    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/outfit/editor', '/pages/try-on/index', '/pages/subscription/index', '/pages/membership/manage'])
+      expect(getAccessRedirect(path, false, false)).toBe('/pages/login/index')
+    expect(getAccessRedirect('/pages/help/index', false, false)).toBe('')
     expect(getAccessRedirect('/pages/outfit/editor', true, false)).toBe('/pages/membership/index')
     expect(getAccessRedirect('/pages/membership/manage', true, true, 'employee')).toBe('/pages/me/me')
   })
@@ -93,10 +92,10 @@ describe('访客浏览与业务权限', () => {
     expect(useBranchStore().currentBranch).toBeNull()
   })
 
-  it('无令牌访客访问布局页时清掉残留门店状态但仍允许浏览', async () => {
+  it('无令牌访客访问业务布局页时清掉残留门店状态并进入登录页', async () => {
     useBranchStore().setCurrentBranch({ id: 'old-store', name: '旧门店' })
 
-    await expect(resolveAccessRedirect('/pages/wardrobe/index')).resolves.toBe('')
+    await expect(resolveAccessRedirect('/pages/wardrobe/index')).resolves.toBe('/pages/login/index')
 
     expect(useBranchStore().currentBranch).toBeNull()
   })

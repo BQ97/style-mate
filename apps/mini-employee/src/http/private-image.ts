@@ -97,6 +97,27 @@ function readFileSize(path: string) {
   })
 }
 
+export function compressImage(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    try {
+      uni.compressImage({
+        src: path,
+        quality: 80,
+        success: (result) => {
+          if (typeof result.tempFilePath !== 'string' || !result.tempFilePath)
+            reject(new Error('图片压缩失败，请重试'))
+          else
+            resolve(result.tempFilePath)
+        },
+        fail: () => reject(new Error('图片压缩失败，请重试')),
+      })
+    }
+    catch {
+      reject(new Error('图片压缩失败，请重试'))
+    }
+  })
+}
+
 export async function uploadPrivateImage(path: string): Promise<PrivateImageUpload> {
   const session = sessionSnapshot()
   assertSession(session)
@@ -132,7 +153,7 @@ export async function uploadPrivateImage(path: string): Promise<PrivateImageUplo
             || !('mimeType' in data) || (typeof data.mimeType !== 'string' && data.mimeType !== null)
             || !('size' in data) || typeof data.size !== 'number' || data.size <= 0
             || !('lastModified' in data) || typeof data.lastModified !== 'number'
-            || !('visibility' in data) || typeof data.visibility !== 'string') {
+            || !('visibility' in data) || data.visibility !== 'public') {
             throw new Error('图片上传响应格式无效')
           }
           resolve({ url: data.url, mimeType: typeof data.mimeType === 'string' ? data.mimeType : null, size: data.size, lastModified: data.lastModified, visibility: data.visibility })
@@ -230,6 +251,7 @@ export async function retrySubjectPhoto(subjectId: number): Promise<SubjectPhoto
             || ('appearance_gender' in data && !validAppearanceGender(data.appearance_gender))) {
             throw new Error('主体分析重试响应格式无效')
           }
+
           resolve({
             image_url: 'image_url' in data && typeof data.image_url === 'string' ? data.image_url : '',
             subject_id: subjectId,
@@ -245,6 +267,50 @@ export async function retrySubjectPhoto(subjectId: number): Promise<SubjectPhoto
         }
       },
       fail: () => reject(new Error('主体分析重试失败，请检查网络后重试')),
+    })
+  })
+}
+
+export async function getSubjectPhoto(subjectId: number): Promise<SubjectPhotoUpload> {
+  if (!Number.isSafeInteger(subjectId) || subjectId <= 0)
+    throw new Error('人物主体编号无效')
+  const session = sessionSnapshot()
+  assertSession(session)
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: `/employee/subjects/${subjectId}`,
+      method: 'GET',
+      success: (response) => {
+        try {
+          assertSession(session)
+          const envelope = parseEnvelope(typeof response.data === 'string' ? response.data : JSON.stringify(response.data))
+          const code = envelope?.ret ?? envelope?.code
+          if (response.statusCode < 200 || response.statusCode >= 300 || (code !== 0 && code !== 200))
+            throw apiError(response.statusCode, envelope)
+          const data = envelope?.data
+          if (typeof data !== 'object' || data === null
+            || !('subject_id' in data) || data.subject_id !== subjectId
+            || !('subject_analysis_task_id' in data) || !Number.isSafeInteger(data.subject_analysis_task_id)
+            || !('status' in data) || !['pending', 'processing', 'succeeded', 'failed'].includes(String(data.status))
+            || ('appearance_gender' in data && !validAppearanceGender(data.appearance_gender))) {
+            throw new Error('主体分析查询响应格式无效')
+          }
+          resolve({
+            image_url: 'image_url' in data && typeof data.image_url === 'string' ? data.image_url : '',
+            subject_id: subjectId,
+            subject_analysis_task_id: Number(data.subject_analysis_task_id),
+            status: data.status as SubjectPhotoUpload['status'],
+            appearance_gender: 'appearance_gender' in data ? data.appearance_gender as SubjectPhotoUpload['appearance_gender'] : null,
+            error_code: 'error_code' in data && typeof data.error_code === 'string' ? data.error_code : null,
+            error_message: 'error_message' in data && typeof data.error_message === 'string' ? data.error_message : null,
+          })
+        }
+        catch (error) {
+          reject(error)
+        }
+      },
+      fail: () => reject(new Error('主体分析查询失败，请检查网络后重试')),
     })
   })
 }

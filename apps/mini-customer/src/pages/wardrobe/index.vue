@@ -5,6 +5,7 @@ import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import GarmentImage from './components/GarmentImage.vue'
+import { garmentGenderLabels, topRoleLabels } from './garment-form'
 import { createWardrobeState, garmentDetailUrl } from './wardrobe-state'
 
 definePage({ style: { navigationBarTitleText: '我的衣橱', navigationBarBackgroundColor: '#f1f1f1', enablePullDownRefresh: true } })
@@ -116,6 +117,7 @@ onUnmounted(wardrobe.dispose)
         </view>
         <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
         <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>
+        <text class="mt-1 block text-[22rpx] text-[#8d958d]">{{ piece.gender ? garmentGenderLabels[piece.gender] : '适用性别待确认' }}<template v-if="piece.top_role"> · {{ topRoleLabels[piece.top_role] }}</template></text>
       </view>
     </view>
     <view v-if="state.loading" class="py-5 text-center text-[24rpx] text-[#899189]">

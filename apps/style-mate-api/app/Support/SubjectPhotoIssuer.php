@@ -254,6 +254,61 @@ class SubjectPhotoIssuer
     }
 
     /**
+     * Bind an analyzed customer subject directly from the profile photo flow.
+     *
+     * @return array{0: int, 1: string|array{subject_id: int, status: string, image_url: string}}
+     */
+    public function setProfileDefault(Customer $customer, int $subjectId, ?int $expectedDefaultSubjectId): array
+    {
+        $result = DB::transaction(function () use ($customer, $subjectId, $expectedDefaultSubjectId): Subject|string|null {
+            $lockedCustomer = Customer::query()->whereKey($customer->id)->lockForUpdate()->first();
+            $lockedSubject = Subject::query()->whereKey($subjectId)
+                ->where('customer_id', $customer->id)
+                ->whereNull('store_id')
+                ->whereNull('created_by_employee_id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($lockedCustomer === null || $lockedSubject === null) {
+                return null;
+            }
+
+            if ($lockedCustomer->default_subject_id !== $expectedDefaultSubjectId) {
+                return 'conflict';
+            }
+
+            $analysisSucceeded = $lockedSubject->status === 'succeeded'
+                && $lockedSubject->subjectAnalysisTask()->where('status', 'succeeded')->exists();
+
+            if (! $analysisSucceeded || ! $this->images->exists($lockedSubject->image_ref)) {
+                return 'analysis_not_ready';
+            }
+
+            $lockedCustomer->update(['default_subject_id' => $lockedSubject->id]);
+
+            return $lockedSubject;
+        });
+
+        if ($result === 'conflict') {
+            return [409, '默认主体已在其他设备或页面更改，请刷新后重试。'];
+        }
+
+        if ($result === null) {
+            return [404, '人物主体不存在。'];
+        }
+
+        if ($result === 'analysis_not_ready') {
+            return [422, '人物主体分析尚未成功或照片已失效，暂时不能设为默认主体。'];
+        }
+
+        return [200, [
+            'subject_id' => $result->id,
+            'status' => 'succeeded',
+            'image_url' => $result->image_ref,
+        ]];
+    }
+
+    /**
      * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}|array{subject_id: int, status: string}
      */
     public function presentPublic(Subject $subject): array

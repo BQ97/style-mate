@@ -49,7 +49,7 @@ function validSaved(value: unknown): value is SavedTask {
 }
 
 export function createRecognitionState(getIdentity: () => { token: string, owner: number }, onResult: (result: RecognitionResult, imageRef: string) => void) {
-  const state = reactive({ taskId: 0, imageRef: '', status: '' as RecognitionStatus | '', creating: false, error: '', storageWarning: '', result: null as RecognitionResult | null })
+  const state = reactive({ taskId: 0, imageRef: '', status: '' as RecognitionStatus | '', creating: false, queryPaused: false, error: '', storageWarning: '', result: null as RecognitionResult | null })
   let generation = 0
   let pollGeneration = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -79,7 +79,7 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
     stopPolling()
     removeSaved()
     appliedTask = 0
-    Object.assign(state, { taskId: 0, imageRef: '', status: '', creating: false, error: '', result: null })
+    Object.assign(state, { taskId: 0, imageRef: '', status: '', creating: false, queryPaused: false, error: '', result: null })
   }
   function persist(owner: number) {
     try {
@@ -103,6 +103,7 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
       if (pollId !== pollGeneration || !visible || !same(identity) || taskId !== state.taskId)
         return
       state.status = task.status
+      state.queryPaused = false
       state.error = task.status === 'failed' ? (task.error_message || '识别失败，请重试或手动录入') : ''
       if (task.status === 'succeeded' && task.result && appliedTask !== taskId) {
         appliedTask = taskId
@@ -112,15 +113,18 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
       if (task.status === 'pending' || task.status === 'processing') {
         attempts++
         if (attempts >= 60) {
-          state.error = '等待时间较长，请稍后继续查询或转手动录入'
+          state.queryPaused = true
+          state.error = '等待时间较长，自动查询已暂停；可继续查询当前任务'
           return
         }
         timer = setTimeout(() => void poll(), 2000)
       }
     }
     catch (error) {
-      if (pollId === pollGeneration && visible && same(identity))
-        state.error = `${recognitionError(error)}，请继续查询或转手动录入`
+      if (pollId === pollGeneration && visible && same(identity)) {
+        state.queryPaused = true
+        state.error = `${recognitionError(error)}，自动查询已暂停；可继续查询当前任务`
+      }
     }
   }
   async function start(imageRef: string) {
@@ -138,6 +142,7 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
     const current = ++generation
     stopPolling()
     state.creating = true
+    state.queryPaused = false
     state.error = ''
     try {
       const task = await createRecognitionTask(imageRef)
@@ -158,6 +163,21 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
       if (current === generation)
         state.creating = false
     }
+  }
+  function attach(task: { task_id: number, status: RecognitionStatus }, imageRef: string) {
+    const identity = { ...getIdentity() }
+    if (!same(identity) || !isPublicImagePath(imageRef)) {
+      state.error = '任务创建结果无法确认，请重试'
+      return
+    }
+    generation++
+    stopPolling()
+    Object.assign(state, { taskId: task.task_id, imageRef, status: task.status, creating: false, queryPaused: false, error: '', result: null })
+    appliedTask = 0
+    attempts = 0
+    persist(identity.owner)
+    if (visible)
+      void poll()
   }
   function show() {
     visible = true
@@ -189,8 +209,9 @@ export function createRecognitionState(getIdentity: () => { token: string, owner
   }
   function resume() {
     attempts = 0
+    state.queryPaused = false
     state.error = ''
     void poll()
   }
-  return { state, start, show, hide, resume, clear }
+  return { state, start, attach, show, hide, resume, clear }
 }

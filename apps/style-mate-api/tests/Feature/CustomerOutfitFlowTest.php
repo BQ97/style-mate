@@ -20,9 +20,13 @@ test('a customer saves their selected draft before mannequin rendering and can r
     $this->actingAs($other, 'sanctum')->postJson("/api/customer/outfits/{$outfitId}/save")
         ->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($customer, 'sanctum')->postJson("/api/customer/outfits/{$outfitId}/save")
-        ->assertOk()->assertJsonPath('data.status', 'saved');
+        ->assertOk()->assertJsonPath('data.outfit_id', $outfitId)
+        ->assertJsonPath('data.summary', '')
+        ->assertJsonPath('data.status', 'saved');
     $this->actingAs($customer, 'sanctum')->postJson("/api/customer/outfits/{$outfitId}/save")
-        ->assertOk()->assertJsonPath('data.status', 'saved');
+        ->assertOk()->assertJsonPath('data.outfit_id', $outfitId)
+        ->assertJsonPath('data.summary', '')
+        ->assertJsonPath('data.status', 'saved');
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfits?status=saved')
         ->assertOk()->assertJsonPath('data.total', 1);
     $this->actingAs($customer, 'sanctum')->deleteJson("/api/customer/outfits/{$outfitId}")

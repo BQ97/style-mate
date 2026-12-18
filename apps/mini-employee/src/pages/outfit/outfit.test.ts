@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Garment } from '@/api/outfit'
-import { areGarmentsEligibleForOutfit, filterGarmentsForPlanGender, parseOutfitPlanResult } from '@/api/outfit'
+import { areGarmentsEligibleForOutfit, filterGarmentsForPlanGender, isValidOutfitComposition, parseOutfitPlanResult } from '@/api/outfit'
 
 function garment(overrides: Partial<Garment> = {}): Garment {
   return {
     id: 1,
     store_id: 7,
     customer_id: null,
-    image_ref: null,
+    image_ref: 'garments/item.png',
     category: 'tops',
     category_id: 1,
     category_label: '上衣',
@@ -90,6 +90,8 @@ describe('parseOutfitPlanResult', () => {
         garment({ source: 'store_product', sale_status: 'unavailable' }),
       ], 'mixed', 7, 'male')).toBe(false)
       expect(areGarmentsEligibleForOutfit([garment({ store_id: 8 })], 'mixed', 7, 'male')).toBe(false)
+      expect(areGarmentsEligibleForOutfit([garment({ image_ref: null })], 'mixed', 7, 'male')).toBe(false)
+      expect(areGarmentsEligibleForOutfit([garment({ image_ref: '  ' })], 'mixed', 7, 'male')).toBe(false)
     })
     it('rejects garments whose gender does not match the selected plan', () => {
       expect(areGarmentsEligibleForOutfit([garment({ gender: 'male' })], 'mixed', 7, 'male')).toBe(true)
@@ -106,6 +108,64 @@ describe('parseOutfitPlanResult', () => {
       ]
       expect(filterGarmentsForPlanGender(selected, 'female').map(item => item.id)).toEqual([2, 3])
       expect(filterGarmentsForPlanGender(selected, 'male').map(item => item.id)).toEqual([1, 3])
+    })
+  })
+
+  describe('isValidOutfitComposition', () => {
+    it('validates explicit male and female combinations without using labels', () => {
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: 'base', gender: 'male' }),
+        garment({ id: 2, category: 'bottoms', subcategory: 'pants', gender: 'male' }),
+      ], 'male')).toBe(true)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: 'base', gender: 'female' }),
+        garment({ id: 2, category: 'bottoms', subcategory: 'skirt', gender: 'female' }),
+        garment({ id: 3, category: 'accessories', subcategory: 'stockings', gender: 'female' }),
+      ], 'female')).toBe(true)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'dresses', gender: 'female' }),
+      ], 'female')).toBe(true)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'dresses', gender: 'female' }),
+        garment({ id: 2, category: 'accessories', subcategory: 'stockings', gender: 'female' }),
+      ], 'female')).toBe(true)
+    })
+
+    it('requires explicit top roles and gender-appropriate bottoms', () => {
+      const pants = garment({ id: 2, category: 'bottoms', subcategory: 'pants', gender: 'male' })
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: 'outer', gender: 'male' }),
+        pants,
+      ], 'male')).toBe(false)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: 'inner', gender: 'male' }),
+        garment({ id: 3, category: 'outerwear', top_role: 'outer', gender: 'male' }),
+        pants,
+      ], 'male')).toBe(true)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: null, category_label: '上衣', gender: 'male' }),
+        pants,
+      ], 'male')).toBe(false)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'tops', top_role: 'base', gender: 'male' }),
+        garment({ id: 4, category: 'bottoms', subcategory: 'skirt', gender: 'male' }),
+      ], 'male')).toBe(false)
+      expect(isValidOutfitComposition([
+        garment({ id: 1, category: 'dresses', gender: 'male' }),
+      ], 'male')).toBe(false)
+    })
+
+    it('rejects duplicate IDs and more than four garments', () => {
+      const top = garment({ id: 1, category: 'tops', top_role: 'base', gender: 'male' })
+      const pants = garment({ id: 2, category: 'bottoms', subcategory: 'pants', gender: 'male' })
+      expect(isValidOutfitComposition([top, { ...top }, pants], 'male')).toBe(false)
+      expect(isValidOutfitComposition([
+        top,
+        garment({ id: 2, category: 'outerwear', top_role: 'outer', gender: 'male' }),
+        pants,
+        garment({ id: 3, category: 'accessories', subcategory: 'belt', gender: 'male' }),
+        garment({ id: 4, category: 'accessories', subcategory: 'hat', gender: 'male' }),
+      ], 'male')).toBe(false)
     })
   })
 

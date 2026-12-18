@@ -1,57 +1,62 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import Me from './me.vue'
 
 const mocks = vi.hoisted(() => ({
-  update: vi.fn(),
-  token: { hasLogin: false, validToken: '', ensureValidSession: (): boolean => false },
-  user: {
-    userInfo: { id: 0, name: '', nickname: '', mobile: '' },
-    fetchUserInfo: vi.fn(),
-    getProfileRevision: (): number => 0,
-    setUserInfoIfCurrent: vi.fn(),
-  },
+  token: { hasLogin: false, validToken: '', ensureValidSession: (): boolean => false, logout: vi.fn() },
+  user: { userInfo: null as null | { id: number, name: string, nickname: string, mobile: string }, fetchUserInfo: vi.fn() },
+  navigateTo: vi.fn(),
 }))
-vi.mock('@/api/customer', () => ({ updateCustomerProfile: mocks.update }))
 vi.mock('@/store', () => ({ useTokenStore: () => mocks.token, useUserStore: () => mocks.user }))
 let show: () => void
+
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.token = reactive({ hasLogin: true, validToken: 'one', ensureValidSession: () => true })
+  mocks.token = reactive({ hasLogin: true, validToken: 'one', ensureValidSession: () => true, logout: vi.fn() })
   mocks.user = reactive({
     userInfo: { id: 1, name: '姓名', nickname: '昵称', mobile: '123' },
     fetchUserInfo: vi.fn().mockResolvedValue({ id: 1, name: '姓名', nickname: '昵称', mobile: '123' }),
-    getProfileRevision: () => 1,
-    setUserInfoIfCurrent: vi.fn().mockReturnValue(true),
   })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
-  vi.stubGlobal('watch', watch)
   vi.stubGlobal('definePage', vi.fn())
   vi.stubGlobal('onShow', (fn: typeof show) => {
     show = fn
   })
-  vi.stubGlobal('uni', { navigateTo: vi.fn(), showToast: vi.fn() })
+  vi.stubGlobal('uni', { navigateTo: mocks.navigateTo })
 })
 
-it('保留资料编辑，并提供已保存方案、本人试穿及公开图片隐私提示', async () => {
-  mocks.update.mockResolvedValue({ customer: { name: '姓名', nickname: '昵称' } })
+it('shows a concise overview and opens each relevant destination', async () => {
   const wrapper = mount(Me, { global: { stubs: {
     'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-    'wd-input': true,
-    'wd-cell': { props: ['title', 'value'], template: '<div @click="$emit(\'click\')">{{ title }} {{ value }}</div>' },
+    'wd-cell': { props: ['title'], template: '<div @click="$emit(\'click\')">{{ title }}</div>' },
   } } })
   show()
   await flushPromises()
+  expect(wrapper.text()).toContain('昵称')
   expect(wrapper.text()).toContain('123')
-  expect(wrapper.text()).toContain('持有图片直链的人无需登录即可访问')
-  await wrapper.findAll('button').find(button => button.text() === '保存资料')!.trigger('click')
-  await flushPromises()
-  expect(mocks.update).toHaveBeenCalledWith({ name: '姓名', nickname: '昵称', gender: null })
-  await wrapper.findAll('div').find(element => element.text().includes('我的搭配与收藏'))!.trigger('click')
-  expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-list' })
-  await wrapper.findAll('div').find(element => element.text().includes('本人试穿与历史'))!.trigger('click')
-  expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/try-on/index' })
-  wrapper.unmount()
+  expect(wrapper.find('wd-input').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('图片保存在公开存储')
+
+  await wrapper.findAll('div').find(element => element.text().includes('我的衣橱'))!.trigger('click')
+  expect(mocks.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/wardrobe/index' })
+  await wrapper.findAll('div').find(element => element.text().includes('我的搭配'))!.trigger('click')
+  expect(mocks.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-list' })
+  await wrapper.findAll('div').find(element => element.text().includes('试穿记录'))!.trigger('click')
+  expect(mocks.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/try-on/index' })
+  await wrapper.findAll('div').find(element => element.text().includes('穿搭偏好'))!.trigger('click')
+  expect(mocks.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/preferences' })
+  await wrapper.find('.mb-4.flex')!.trigger('click')
+  expect(mocks.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/me/profile' })
+})
+
+it('offers login instead of account controls when signed out', () => {
+  mocks.token = reactive({ hasLogin: false, validToken: '', ensureValidSession: () => false, logout: vi.fn() })
+  const wrapper = mount(Me, { global: { stubs: {
+    'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+    'wd-cell': true,
+  } } })
+  expect(wrapper.text()).toContain('登录后管理你的穿搭')
+  expect(wrapper.text()).not.toContain('退出登录')
 })

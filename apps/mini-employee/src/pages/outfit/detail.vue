@@ -124,6 +124,11 @@ function openRender() {
     uni.navigateTo({ url: `/pages/outfit/render?id=${detail.value.outfit.id}` })
 }
 
+function editDraft() {
+  if (requireBusinessAccess() && detail.value?.outfit.status === 'draft')
+    uni.navigateTo({ url: `/pages/outfit/editor?draftId=${detail.value.outfit.id}` })
+}
+
 async function saveDraft() {
   if (!requireBusinessAccess() || !detail.value || saving.value)
     return
@@ -272,6 +277,9 @@ function revokeLink(linkId: number) {
       <view v-if="detail.outfit.status === 'draft'" class="card">
         <text class="card-title">保存草稿</text>
         <text class="card-note">保存后可进入假人图与既有分享流程；顾客资料为可选项，本页不会要求提供。</text>
+        <wd-button class="card-action" size="small" variant="plain" @click="editDraft">
+          调整单品与条件
+        </wd-button>
         <wd-button class="card-action" size="small" type="primary" :loading="saving" :disabled="saving" @click="saveDraft">
           确认保存
         </wd-button>

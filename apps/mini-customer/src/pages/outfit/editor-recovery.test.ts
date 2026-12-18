@@ -40,7 +40,7 @@ describe('editor session recovery', () => {
     })
     vi.stubGlobal('onUnload', vi.fn())
     const local = useOutfitTaskStore()
-    local.taskId = 4
+    local.setTaskId(4)
     const result = { task_id: 4, status: 'succeeded', result: { description: '私密说明', items: [{ garment_id: 1, position: 1, reason: '私密理由' }] }, error_code: null, error_message: null }
     mocks.getPlan.mockReset().mockResolvedValue(result)
     mocks.resolve.mockResolvedValue([{ id: 1, kind: 'personal', category: 'tops', color: null, image_ref: null }])

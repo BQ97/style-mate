@@ -41,10 +41,14 @@ async function invoke(url: string, authenticated = false, member = false) {
 }
 
 describe('员工端页面访问', () => {
-  it('访客可浏览工作台和门店衣橱页面布局', async () => {
-    expect(await invoke('/pages/index/index')).not.toBe(false)
-    expect(await invoke('/pages/wardrobe/index')).not.toBe(false)
-    expect(uni.reLaunch).not.toHaveBeenCalled()
+  it('访客直达工作台时转到登录页', async () => {
+    expect(await invoke('/pages/index/index')).toBe(false)
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  })
+
+  it('访客直达门店衣橱时转到登录页', async () => {
+    expect(await invoke('/pages/wardrobe/index')).toBe(false)
+    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 
   it('登录页允许未登录访问', async () => {
@@ -52,9 +56,7 @@ describe('员工端页面访问', () => {
     expect(uni.reLaunch).not.toHaveBeenCalled()
   })
 
-  it('访客可浏览搭配、试穿和说明页', async () => {
-    expect(await invoke('/pages/outfit/editor')).not.toBe(false)
-    expect(await invoke('/pages/try-on/index')).not.toBe(false)
+  it('访客可访问说明页', async () => {
     expect(await invoke('/pages/help/index')).not.toBe(false)
     expect(uni.reLaunch).not.toHaveBeenCalled()
   })

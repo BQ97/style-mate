@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Garment, OutfitGenerationInput, OutfitPlanResult } from '@/api/outfit'
-import { createOutfitDraft, getOutfitGeneration, getStoreGarment, parseOutfitPlanResult, saveOutfit as saveOutfitAPI } from '@/api/outfit'
+import { createOutfitDraft, getOutfitGeneration, getStoreGarment, isValidOutfitComposition, parseOutfitPlanResult, saveOutfit as saveOutfitAPI } from '@/api/outfit'
 import GarmentImage from '@/components/GarmentImage.vue'
 import { requireBusinessAccess } from '@/router/access'
 import {
@@ -105,6 +105,10 @@ async function loadTask(
       }))
       if (!isPollingCurrent(generation, session))
         return
+      if (!isValidOutfitComposition(details.map(item => item.garment), parsed.plan_gender)) {
+        errorMessage.value = '方案衣物不符合当前男装/女装组合规则，不能保存。'
+        return
+      }
       plan.value = parsed
       verifiedItems.value = details
       errorMessage.value = ''

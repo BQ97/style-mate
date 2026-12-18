@@ -62,6 +62,8 @@ test('an employee creates an outfit draft with a persistent garment snapshot and
     $this->actingAs($employee, 'sanctum')
         ->postJson("/api/employee/outfits/{$outfitId}/save", [])
         ->assertOk()
+        ->assertJsonPath('data.outfit_id', $outfitId)
+        ->assertJsonPath('data.summary', '')
         ->assertJsonPath('data.status', 'saved');
 
     $this->actingAs($employee, 'sanctum')

@@ -32,6 +32,12 @@ async function loadImage(path: string | null) {
   }
 }
 
+function previewImage() {
+  if (!source.value)
+    return
+  uni.previewImage({ urls: [source.value] })
+}
+
 watch(() => props.path, (path) => {
   void loadImage(path)
 }, { immediate: true })
@@ -44,6 +50,7 @@ watch(() => props.path, (path) => {
       class="garment-image__content"
       :src="source"
       mode="aspectFill"
+      @click="previewImage"
       @error="failed = true"
     />
     <text v-else class="garment-image__placeholder">

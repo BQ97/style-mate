@@ -16,7 +16,16 @@ const mocks = vi.hoisted(() => ({
   taxonomy: vi.fn(),
   token: { hasLogin: true, validToken: 'token', ensureValidSession: () => true },
   user: { userInfo: { id: 8 }, fetchUserInfo: vi.fn() },
-  local: { ownerId: 8, taskId: 0, outfitId: 0, createUncertain: false, bind: vi.fn() },
+  local: {
+    ownerId: 8,
+    taskId: 0,
+    outfitId: 0,
+    createUncertain: false,
+    bind: vi.fn(),
+    setTaskId: vi.fn((value: number) => { mocks.local.taskId = value }),
+    setOutfitId: vi.fn((value: number) => { mocks.local.outfitId = value }),
+    setCreateUncertain: vi.fn((value: boolean) => { mocks.local.createUncertain = value }),
+  },
 }))
 vi.mock('@/api/outfit', () => ({ createPlan: mocks.createPlan, getPlan: mocks.getPlan, getDailyUsage: mocks.usage, createOutfit: mocks.createOutfit, saveOutfit: mocks.save }))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
@@ -27,7 +36,7 @@ vi.mock('./plan', async importOriginal => ({ ...await importOriginal<typeof impo
 vi.mock('./draft', async importOriginal => ({ ...await importOriginal<typeof import('./draft')>(), validateSelection: mocks.validate }))
 let show: () => void
 let hide: () => void
-const result = { description: '通勤', plan_gender: 'male', items: [{ garment_id: 1, position: 1, reason: '简洁' }] }
+const result = { description: '通勤', plan_gender: 'male', items: [{ garment_id: 1, position: 1, reason: '简洁' }, { garment_id: 2, position: 2, reason: '协调' }] }
 const pending = { task_id: 3, status: 'pending', result: null, error_code: null, error_message: null }
 const succeeded = { ...pending, status: 'succeeded', result }
 const options = { global: { stubs: {
@@ -43,7 +52,10 @@ beforeEach(() => {
   Object.assign(mocks.user, { userInfo: { id: 8, gender: 'male' } })
   mocks.local.bind.mockReturnValue(true)
   mocks.validate.mockResolvedValue(0)
-  mocks.resolve.mockResolvedValue([{ id: 1, kind: 'personal', category: 'tops', color: null, image_ref: null }])
+  mocks.resolve.mockResolvedValue([
+    { id: 1, kind: 'personal', category: 'tops', top_role: 'inner', gender: 'male', color: null, image_ref: null },
+    { id: 2, kind: 'personal', category: 'bottoms', subcategory: 'pants', gender: 'male', color: null, image_ref: null },
+  ])
   mocks.taxonomy.mockReset().mockResolvedValue(taxonomyFixture)
   mocks.usage.mockResolvedValue({ limit: 10, used: 1, remaining: 9, resets_at: '2026-12-13T16:00:00Z' })
   vi.stubGlobal('ref', ref)
@@ -175,5 +187,49 @@ describe('outfit editor task workflow', () => {
     await button(wrapper, '确认并保存方案').trigger('click')
     expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+  })
+  it('allows a complete four-piece female outfit and blocks an invalid outerwear-only result', async () => {
+    const fourPieceResult = {
+      description: '完整叠穿',
+      plan_gender: 'female',
+      items: [1, 2, 3, 4].map((garment_id, index) => ({ garment_id, position: index + 1, reason: '搭配' })),
+    }
+    const fourPieces = [
+      { id: 1, kind: 'personal', category: 'tops', top_role: 'inner', gender: 'female', color: null, image_ref: null },
+      { id: 2, kind: 'personal', category: 'outerwear', top_role: 'outer', gender: 'female', color: null, image_ref: null },
+      { id: 3, kind: 'personal', category: 'bottoms', subcategory: 'skirt', gender: 'female', color: null, image_ref: null },
+      { id: 4, kind: 'personal', category: 'accessories', subcategory: 'hosiery', gender: 'female', color: null, image_ref: null },
+    ]
+    mocks.local.taskId = 3
+    mocks.getPlan.mockResolvedValue({ ...pending, status: 'succeeded', result: fourPieceResult })
+    mocks.resolve.mockResolvedValue(fourPieces)
+    mocks.createOutfit.mockResolvedValue({ outfit: { id: 5 } })
+    mocks.save.mockResolvedValue(undefined)
+    const wrapper = mount(Editor, options)
+    show()
+    await flushPromises()
+    expect(button(wrapper, '确认并保存方案').attributes('disabled')).toBeUndefined()
+    await button(wrapper, '确认并保存方案').trigger('click')
+    await flushPromises()
+    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    vi.clearAllMocks()
+    Object.assign(mocks.local, { ownerId: 8, taskId: 3, outfitId: 0, createUncertain: false })
+    mocks.local.bind.mockReturnValue(true)
+    mocks.getPlan.mockResolvedValue({ ...pending, status: 'succeeded', result })
+    mocks.resolve.mockResolvedValue([
+      { id: 1, kind: 'personal', category: 'outerwear', top_role: 'outer', gender: 'male', color: null, image_ref: null },
+      { id: 2, kind: 'personal', category: 'bottoms', subcategory: 'pants', gender: 'male', color: null, image_ref: null },
+    ])
+    const invalid = mount(Editor, options)
+    show()
+    await flushPromises()
+    expect(invalid.text()).toContain('外套不能单独成套')
+    expect(button(invalid, '确认并保存方案').attributes('disabled')).toBeDefined()
+    await button(invalid, '确认并保存方案').trigger('click')
+    await flushPromises()
+    expect(mocks.createOutfit).not.toHaveBeenCalled()
+    invalid.unmount()
   })
 })

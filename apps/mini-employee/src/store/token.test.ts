@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getRememberedRecognitionImage, rememberRecognitionImage } from '@/api/wardrobe'
 import {
   logout as apiLogout,
   employeeWechatPhoneLogin,
@@ -46,6 +47,16 @@ describe('员工退出登录', () => {
     expect(useBranchStore().currentBranch).toBeNull()
     expect(useUserStore().userInfo.userId).toBe(-1)
     expect(uni.removeStorageSync).toHaveBeenCalledWith('token')
+  })
+
+  it('会话失效时同步清除员工和门店作用域的私有识别图片引用', () => {
+    const tokenStore = prepareSession()
+    const scope = { employeeId: 7, branchId: '10' }
+    rememberRecognitionImage(22, 'private/image-ref', scope)
+
+    tokenStore.clearSession()
+
+    expect(getRememberedRecognitionImage(22, scope)).toBeUndefined()
   })
 
   it('网络失败时保留会话，允许重试撤销', async () => {

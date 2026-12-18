@@ -158,6 +158,32 @@ class OutfitController extends Controller
     }
 
     /**
+     * 查询当前员工创建的方案假人图和试穿结果，按生成顺序分页。
+     *
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
+     */
+    #[Get('outfits/{outfitId}/results', name: 'employee.outfit.results')]
+    public function results(int $outfitId, PaginatedRequest $request, CurrentStore $currentStore, OutfitStore $outfits, VisualTaskIssuer $visuals): array
+    {
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
+
+        if ($storeId === null) {
+            return [403, '当前没有可用门店。'];
+        }
+
+        $outfit = $outfits->visible($employee, $storeId)->find($outfitId);
+
+        if ($outfit === null) {
+            return [404, '方案不存在。'];
+        }
+
+        Gate::authorize('view', $outfit);
+
+        return [200, $visuals->resultsForOutfit($employee, $storeId, $outfit->id, $request->validated())];
+    }
+
+    /**
      * 修改尚未保存的搭配草稿。
      *
      * @param  int  $outfitId  要修改的搭配方案编号。

@@ -9,6 +9,42 @@ use Overtrue\LaravelWeChat\EasyWeChat;
 class WechatMiniProgramAuthenticator
 {
     /**
+     * Resolve a phone number from a WeChat phone authorization code.
+     */
+    public function authorizedMobile(string $miniApp, string $phoneCode): string
+    {
+        $miniAppConfig = config("easywechat.mini_app.{$miniApp}");
+        $appId = $miniAppConfig['app_id'] ?? null;
+        $secret = $miniAppConfig['secret'] ?? null;
+
+        if (! is_string($appId) || $appId === '' || ! is_string($secret) || $secret === '') {
+            Log::error('WeChat mini-program credentials are not configured.', [
+                'mini_app' => $miniApp,
+            ]);
+
+            abort(503, '微信手机号服务暂不可用。');
+        }
+
+        try {
+            $phone = EasyWeChat::miniApp($miniApp)->getUtils()->getPhoneNumber($phoneCode);
+        } catch (HttpException) {
+            Log::warning('WeChat phone authorization failed.', [
+                'mini_app' => $miniApp,
+            ]);
+
+            abort(401, '微信手机号授权无效或已过期。');
+        }
+
+        $mobile = $phone['phone_info']['phoneNumber'] ?? null;
+
+        if (! is_string($mobile) || preg_match('/^\+?[0-9]{7,20}$/', $mobile) !== 1) {
+            abort(401, '微信手机号授权无效或已过期。');
+        }
+
+        return $mobile;
+    }
+
+    /**
      * Exchange WeChat authorization codes for an application identity and phone number.
      *
      * @return array{app_id: string, openid: string, unionid: string|null, mobile: string}

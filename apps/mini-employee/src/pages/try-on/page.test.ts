@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   deleteTryOnTask: vi.fn(),
   fetchPrivateImage: vi.fn(),
   uploadSubjectPhoto: vi.fn(),
+  getSubjectPhoto: vi.fn(),
   retrySubjectPhoto: vi.fn(),
   requireBusinessAccess: vi.fn(),
 }))
@@ -69,6 +70,21 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('try-on creation and history', () => {
+  it('shows photo consent, provider, visibility, and deletion notice before photo selection', async () => {
+    const wrapper = openPage()
+    await flushPromises()
+    const privacyCard = wrapper.findAll('.card').find(card => card.text().includes('本人照片与隐私'))
+
+    expect(privacyCard).toBeDefined()
+    expect(privacyCard!.text()).toContain('主动提供本人照片并明确授权后使用')
+    expect(privacyCard!.text()).toContain('发送给图片供应商')
+    expect(privacyCard!.text()).toContain('持有图片直链的人无需登录即可访问')
+    expect(privacyCard!.text()).toContain('删除任务不会自动删除上传原图')
+    expect(privacyCard!.element.innerHTML.indexOf('删除任务不会自动删除上传原图'))
+      .toBeLessThan(privacyCard!.element.innerHTML.indexOf('选择本人照片'))
+    wrapper.unmount()
+  })
+
   it('uploads the selected photo and creates a real task for the chosen outfit', async () => {
     mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
     mocks.getOutfit.mockResolvedValue({
@@ -91,19 +107,139 @@ describe('try-on creation and history', () => {
     await wrapper.find('.item').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('✓ 真实方案')
-    const buttons = wrapper.findAll('button')
-    await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
-    expect(wrapper.text()).toContain('请选择试穿对象和本人照片')
-    await buttons.find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
     const choose = vi.mocked(uni.chooseImage).mock.calls[0][0]
     choose.success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
-    await nextTick()
-    await buttons.find(item => item.text().includes('开始试穿'))!.trigger('click')
     await flushPromises()
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledWith('/tmp/person.png')
     expect(wrapper.text()).toContain('照片外观候选：男')
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
     expect(mocks.getTryOnTask).toHaveBeenCalledWith(8)
+    wrapper.unmount()
+  })
+
+  it('submits exactly one current-photo subject analysis and a garment-only try-on payload', async () => {
+    mocks.listStoreGarments.mockResolvedValue({
+      ...page,
+      data: [{ id: 15, store_id: 2, category: 'tops', image_ref: 'private/top.png' }],
+    })
+    mocks.fetchPrivateImage.mockResolvedValue('data:image/png;base64,garment')
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person-current.png',
+      subject_id: 41,
+      subject_analysis_task_id: 42,
+      status: 'succeeded',
+      appearance_gender: 'unknown',
+      error_code: null,
+      error_message: null,
+    })
+    mocks.createTryOnTask.mockResolvedValue(8)
+    mocks.getTryOnTask.mockResolvedValue(pending)
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.findAll('.mode-row text')[1].trigger('click')
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls.at(-1)?.[0].success?.({
+      tempFilePaths: ['/tmp/current-consumer-photo.png'],
+      tempFiles: [],
+      errMsg: '',
+    })
+    await flushPromises()
+
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(1)
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledWith('/tmp/current-consumer-photo.png')
+    expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
+    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 41, garment_ids: [15] })
+    expect(mocks.createTryOnTask.mock.calls[0][0]).not.toHaveProperty('outfit_id')
+    wrapper.unmount()
+  })
+
+  it('locks the successful subject against duplicate try-on submissions', async () => {
+    mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
+    mocks.getOutfit.mockResolvedValue({
+      outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
+      items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
+    })
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'succeeded',
+      appearance_gender: 'male',
+      error_code: null,
+      error_message: null,
+    })
+    let finishCreate: (id: number) => void = () => {}
+    mocks.createTryOnTask.mockImplementation(() => new Promise(resolve => finishCreate = resolve))
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls.at(-1)?.[0].success?.({
+      tempFilePaths: ['/tmp/person.png'],
+      tempFiles: [],
+      errMsg: '',
+    })
+    await flushPromises()
+
+    const submit = wrapper.findAll('button').find(item => item.text().includes('正在创建试穿任务'))!
+    expect((submit.element as HTMLButtonElement).disabled).toBe(true)
+    await submit.trigger('click')
+    expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
+    finishCreate(8)
+    mocks.getTryOnTask.mockResolvedValue(pending)
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('queries a pending subject analysis and submits the try-on only after success', async () => {
+    vi.useFakeTimers()
+    mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
+    mocks.getOutfit.mockResolvedValue({
+      outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
+      items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
+    })
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'pending',
+      appearance_gender: null,
+      error_code: null,
+      error_message: null,
+    })
+    mocks.getSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'succeeded',
+      appearance_gender: 'female',
+      error_code: null,
+      error_message: null,
+    })
+    mocks.createTryOnTask.mockResolvedValue(8)
+    mocks.getTryOnTask.mockResolvedValue(pending)
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await flushPromises()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+    expect(wrapper.find('.loading-spinner').exists()).toBe(true)
+    expect((wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.element as HTMLButtonElement).disabled).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    expect(mocks.getSubjectPhoto).toHaveBeenCalledWith(21)
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
+    expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
+    expect((wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.element as HTMLButtonElement).disabled).toBe(true)
     wrapper.unmount()
   })
 
@@ -138,14 +274,12 @@ describe('try-on creation and history', () => {
     await flushPromises()
     await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
     vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
-    await nextTick()
-    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
     await flushPromises()
     expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect((wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.element as HTMLButtonElement).disabled).toBe(true)
 
     await wrapper.findAll('button').find(item => item.text().includes('重试主体分析'))!.trigger('click')
-    await flushPromises()
-    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
     await flushPromises()
 
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(1)
@@ -153,6 +287,48 @@ describe('try-on creation and history', () => {
     expect(wrapper.text()).toContain('照片外观候选：无法判断')
     expect(mocks.createTryOnTask).toHaveBeenCalledTimes(1)
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 21, outfit_id: 4 })
+    wrapper.unmount()
+  })
+
+  it('ends subject loading and blocks submission when analysis times out', async () => {
+    vi.useFakeTimers()
+    mocks.listOutfits.mockResolvedValue({ ...page, data: [{ id: 4, title: '真实方案', status: 'saved', store_id: 2 }] })
+    mocks.getOutfit.mockResolvedValue({
+      outfit: { id: 4, title: '真实方案', status: 'saved', store_id: 2 },
+      items: [{ garment_id: 9, item_snapshot: { image_ref: 'private' } }],
+    })
+    mocks.uploadSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'pending',
+      appearance_gender: null,
+      error_code: null,
+      error_message: null,
+    })
+    mocks.getSubjectPhoto.mockResolvedValue({
+      image_url: 'uploads/person.png',
+      subject_id: 21,
+      subject_analysis_task_id: 22,
+      status: 'pending',
+      appearance_gender: null,
+      error_code: null,
+      error_message: null,
+    })
+    const wrapper = openPage()
+    await flushPromises()
+    await wrapper.find('.item').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
+    await flushPromises()
+
+    await vi.advanceTimersByTimeAsync(366000)
+    await flushPromises()
+    expect(wrapper.text()).toContain('主体分析等待超时')
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect((wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.element as HTMLButtonElement).disabled).toBe(true)
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -181,11 +357,9 @@ describe('try-on creation and history', () => {
     await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
     vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
     await nextTick()
-    const submit = () => wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
-
-    await submit()
     await flushPromises()
-    await submit()
+    await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[1][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
     await flushPromises()
 
     expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(2)
@@ -206,7 +380,6 @@ describe('try-on creation and history', () => {
     await wrapper.find('.item').trigger('click')
     await wrapper.findAll('button').find(item => item.text().includes('选择本人照片'))!.trigger('click')
     vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/person.png'], tempFiles: [], errMsg: '' })
-    await wrapper.findAll('button').find(item => item.text().includes('开始试穿'))!.trigger('click')
     mocks.scope!.value = { employeeId: 1, storeId: 3, accessToken: 'token' }
     resolve({
       image_url: 'uploads/person.png',

@@ -9,7 +9,7 @@ import { useOutfitTaskStore } from '@/store/outfit-task'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
 import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
-import { clearOutfitDraft, outfitDraft, planGenderLabels, setPlanGender, setSource, toggleSelection, validateSelection } from './draft'
+import { clearOutfitDraft, outfitDraft, planGenderLabels, selectionComposition, setPlanGender, setSource, toggleSelection, validateSelection } from './draft'
 import { outfitError } from './errors'
 import { planInput, resolvePlanItems } from './plan'
 
@@ -27,6 +27,7 @@ const error = ref('')
 const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
 const task = ref<PlanTask | null>(null)
 const pieces = ref<SelectedPiece[]>([])
+const composition = ref<{ complete: boolean, message: string } | null>(null)
 const isTryOn = ref(false)
 const visible = ref(false)
 let revision = 0
@@ -49,6 +50,7 @@ watch(session, (value) => {
   outfitDraft(value)
   task.value = null
   pieces.value = []
+  composition.value = null
   usage.value = null
   error.value = ''
   busy.value = false
@@ -90,12 +92,14 @@ async function poll() {
       return
     task.value = result
     pieces.value = []
+    composition.value = null
     error.value = ''
     if (result.status === 'succeeded' && result.result) {
       const resolved = await resolvePlanItems(result.result.items)
       if (current !== revision || session() !== start || local.taskId !== id)
         return
       pieces.value = resolved
+      composition.value = selectionComposition(resolved, result.result.plan_gender)
     }
     if (result.status === 'pending' || result.status === 'processing')
       timer = setTimeout(poll, 3000)
@@ -176,9 +180,9 @@ async function submit() {
     const id = await createPlan(input)
     if (session() !== start)
       return
-    local.taskId = id
-    local.outfitId = 0
-    local.createUncertain = false
+    local.setTaskId(id)
+    local.setOutfitId(0)
+    local.setCreateUncertain(false)
     task.value = { task_id: id, status: 'pending', result: null, error_code: null, error_message: null }
     pieces.value = []
     if (visible.value) {
@@ -204,7 +208,7 @@ async function submit() {
   }
 }
 async function save() {
-  if (busy.value || local.createUncertain || !task.value?.result || pieces.value.length !== task.value.result.items.length)
+  if (busy.value || local.createUncertain || !task.value?.result || pieces.value.length !== task.value.result.items.length || !composition.value?.complete)
     return
   busy.value = true
   const start = session()
@@ -214,9 +218,14 @@ async function save() {
     if (!await identity() || !start || session() !== start || !task.value?.result)
       return
     if (!local.outfitId) {
-      await resolvePlanItems(task.value.result.items)
+      const resolved = await resolvePlanItems(task.value.result.items)
       if (current !== revision || session() !== start)
         return
+      const latestComposition = selectionComposition(resolved, task.value.result.plan_gender)
+      composition.value = latestComposition
+      pieces.value = resolved
+      if (!latestComposition.complete)
+        throw new Error(`当前搭配不完整，不能保存：${latestComposition.message}`)
       let result: Awaited<ReturnType<typeof createOutfit>>
       try {
         result = await createOutfit(task.value.result)
@@ -224,12 +233,12 @@ async function save() {
       catch (e) {
         const code = e as { code?: number, statusCode?: number }
         if (session() === start && ![401, 403, 404, 422, 429].includes(code?.code || code?.statusCode || 0))
-          local.createUncertain = true
+          local.setCreateUncertain(true)
         throw e
       }
       if (session() !== start)
         return
-      local.outfitId = result.outfit.id
+      local.setOutfitId(result.outfit.id)
     }
     await saveOutfit(local.outfitId)
     if (current !== revision || session() !== start)
@@ -256,18 +265,19 @@ function forgetTask() {
     if (!result.confirm)
       return
     invalidate()
-    local.taskId = 0
-    local.outfitId = 0
-    local.createUncertain = false
+    local.setTaskId(0)
+    local.setOutfitId(0)
+    local.setCreateUncertain(false)
     task.value = null
     pieces.value = []
+    composition.value = null
     error.value = ''
   } })
 }
 function retryCreate() {
   uni.showModal({ title: '确认重新创建', content: '请先在“我的搭配”检查草稿。若之前已创建，重新创建会产生重复草稿。', success: (result) => {
     if (result.confirm)
-      local.createUncertain = false
+      local.setCreateUncertain(false)
   } })
 }
 </script>
@@ -341,6 +351,7 @@ function retryCreate() {
         <template v-if="task?.result && pieces.length === task.result.items.length">
           <text class="mt-3 block text-[23rpx] text-[#68756a]">本次方案类型：{{ planGenderLabels[task.result.plan_gender] }}</text>
           <text class="mt-3 block">{{ task.result.description }}</text>
+          <text v-if="composition && !composition.complete" class="mt-3 block text-[23rpx] text-[#b54747]">{{ composition.message }} 当前组合不能保存，请返回调整条件或选品。</text>
           <view v-for="(item, index) in task.result.items" :key="item.garment_id" class="flex gap-3 border-b border-[#f0f1ec] py-3">
             <view class="h-[80rpx] w-[80rpx]">
               <GarmentImage :path="pieces[index].image_ref" />
@@ -349,7 +360,7 @@ function retryCreate() {
               <text class="block">{{ item.position }} · {{ pieces[index].category_label }} · {{ pieces[index].color_label || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ item.reason }}</text>
             </view>
           </view>
-          <wd-button class="mt-3 w-full" :disabled="busy || local.createUncertain" :loading="busy" @click="save">
+          <wd-button class="mt-3 w-full" :disabled="busy || local.createUncertain || !composition?.complete" :loading="busy" @click="save">
             确认并保存方案
           </wd-button>
           <wd-button v-if="local.createUncertain" class="mt-3" size="small" variant="plain" @click="retryCreate">

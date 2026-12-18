@@ -70,6 +70,25 @@ export async function createRecognitionTask(imageRef: string): Promise<{ task_id
     throw new Error('任务创建结果无法确认，请重试')
   return { task_id: value.task_id, status: value.status as RecognitionStatus }
 }
+export function parseRecognitionUpload(statusCode: number, body: string): { task_id: number, status: RecognitionStatus, image_ref: string } {
+  if (statusCode === 401)
+    throw new Error('登录已失效，请重新登录后重试')
+  let envelope: unknown
+  try {
+    envelope = JSON.parse(body)
+  }
+  catch { throw new Error('识别任务响应格式无效') }
+  if (!record(envelope) || envelope.ret !== 200 || !record(envelope.data)) {
+    throw new Error('衣物上传并识别失败，请重试')
+  }
+  const value = envelope.data
+  if (statusCode < 200 || statusCode >= 300 || !positiveId(value.task_id)
+    || !statuses.includes(value.status as string) || value.is_simulated !== false
+    || !isPublicImagePath(value.image_url)) {
+    throw new Error('识别任务响应格式无效')
+  }
+  return { task_id: value.task_id, status: value.status as RecognitionStatus, image_ref: value.image_url }
+}
 export async function getRecognitionTask(id: number): Promise<RecognitionTask> {
   if (!positiveId(id))
     throw new Error('任务编号无效')

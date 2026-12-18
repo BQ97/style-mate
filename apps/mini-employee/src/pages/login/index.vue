@@ -75,15 +75,6 @@ async function handlePhoneAuthorization(event: PhoneAuthorizationEvent) {
 function showWechatOnlyMessage() {
   uni.showToast({ title: '请在微信小程序中使用手机号授权登录', icon: 'none' })
 }
-
-function continueAsGuest() {
-  if (loading.value)
-    return
-  uni.switchTab({
-    url: '/pages/index/index',
-    fail: () => uni.showToast({ title: '返回首页失败，请重试', icon: 'none' }),
-  })
-}
 </script>
 
 <template>
@@ -109,9 +100,6 @@ function continueAsGuest() {
         微信手机号一键登录
       </button>
       <!-- #endif -->
-      <button class="guest-button" :disabled="loading" @click="continueAsGuest">
-        暂不登录
-      </button>
     </view>
 
     <text class="version-tip">v{{ version }}</text>
@@ -174,22 +162,6 @@ function continueAsGuest() {
   border: 0;
 }
 .phone-login-button[disabled] {
-  opacity: 0.72;
-}
-.guest-button {
-  width: 100%;
-  height: 96rpx;
-  margin: 0;
-  border-radius: 50rpx;
-  color: #435b49;
-  background: #e5e9df;
-  font-size: 29rpx;
-  line-height: 96rpx;
-}
-.guest-button::after {
-  border: 0;
-}
-.guest-button[disabled] {
   opacity: 0.72;
 }
 .version-tip {

@@ -45,7 +45,7 @@ function fakeOutfitSelection(array $indices): void
             ];
         }
 
-        return ['items' => $items, 'description' => '合规搭配方案'];
+        return ['items' => $items, 'description' => '合规搭配方案', 'summary' => '合规搭配'];
     });
 }
 
@@ -61,6 +61,7 @@ function fakeAllOutfitCandidates(): void
                 'reason' => '适合当前方案',
             ])->all(),
             'description' => '合规搭配方案',
+            'summary' => '合规搭配',
         ];
     });
 }
@@ -570,6 +571,7 @@ test('an outfit plan rejects repeated garments in the model result', function ()
                 ['candidate_key' => $keys[0], 'position' => 2, 'reason' => '重复'],
             ],
             'description' => '重复衣物',
+            'summary' => '重复搭配',
         ];
     });
 

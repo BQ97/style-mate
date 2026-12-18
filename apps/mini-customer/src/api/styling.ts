@@ -1,4 +1,5 @@
 import type { TaxonomySnapshot } from './taxonomy'
+import type { TopRole } from './wardrobe'
 import { httpGet, httpPatch } from '@/http/http'
 import { parseTaxonomySnapshot } from './taxonomy'
 
@@ -34,6 +35,7 @@ export interface StoreProduct extends TaxonomySnapshot {
   sale_status: 'available'
   image_ref: string | null
   gender: 'male' | 'female' | 'unisex' | null
+  top_role: TopRole | null
   price: string | number | null
 }
 
@@ -113,7 +115,8 @@ export async function getProducts(page: number, filters: ProductFilters = {}) {
     if (!record(item) || !positiveInteger(item.id) || !positiveInteger(item.store_id) || item.customer_id !== null
       || item.source !== 'store_product' || item.sale_status !== 'available'
       || !nullableString(item.image_ref) || !money(item.price)
-      || !(item.gender === null || item.gender === undefined || ['male', 'female', 'unisex'].includes(item.gender as string))) {
+      || !(item.gender === null || item.gender === undefined || ['male', 'female', 'unisex'].includes(item.gender as string))
+      || !(item.top_role === null || item.top_role === undefined || ['base', 'inner', 'outer', 'both'].includes(item.top_role as string))) {
       throw new Error('门店商品数据格式无效')
     }
     let snapshot: TaxonomySnapshot
@@ -132,6 +135,7 @@ export async function getProducts(page: number, filters: ProductFilters = {}) {
       sale_status: 'available',
       image_ref: item.image_ref,
       gender: (item.gender ?? null) as StoreProduct['gender'],
+      top_role: (item.top_role ?? null) as TopRole | null,
       price: item.price,
     }
   })

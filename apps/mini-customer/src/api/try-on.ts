@@ -12,7 +12,7 @@ export interface TryOnTask {
   error_code: string | null
   error_message: string | null
 }
-export type TryOnInput = { subject_id: number } & (
+export type TryOnInput = { subject_id: number, apply_as_default_subject?: boolean } & (
   { outfit_id: number, garment_ids?: never } | { garment_ids: number[], outfit_id?: never }
 )
 
@@ -106,6 +106,15 @@ export async function retryCustomerSubject(subjectId: number): Promise<CustomerS
   return parseSubject(v)
 }
 
+export async function getCustomerSubject(subjectId: number): Promise<CustomerSubject> {
+  if (!validId(subjectId))
+    throw new Error('人物主体编号无效')
+  const v = await httpGet<unknown>(`/customer/subjects/${subjectId}`, undefined, undefined, { hideErrorToast: true })
+  if (!record(v))
+    throw new Error('主体分析结果格式无效')
+  return parseSubject(v)
+}
+
 export async function getDefaultCustomerSubject(): Promise<DefaultCustomerSubject> {
   const v = await httpGet<unknown>('/customer/subjects/default', undefined, undefined, { hideErrorToast: true })
   if (!record(v))
@@ -143,6 +152,8 @@ function nullable(v: unknown): v is string | null {
 export function validateTryOnInput(input: TryOnInput): void {
   if (!validId(input.subject_id))
     throw new Error('请先上传并完成本人照片主体分析')
+  if (input.apply_as_default_subject !== undefined && typeof input.apply_as_default_subject !== 'boolean')
+    throw new Error('应用为默认主体选项格式无效')
   const outfit = input.outfit_id !== undefined
   const garments = input.garment_ids !== undefined
   if (outfit === garments)

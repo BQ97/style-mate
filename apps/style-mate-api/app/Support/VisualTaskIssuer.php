@@ -222,6 +222,43 @@ class VisualTaskIssuer
     }
 
     /**
+     * Paginate image generation and try-on results for an outfit, limited to tasks created by this actor.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, array<string, mixed>>
+     */
+    public function resultsForOutfit(Employee|Customer $actor, ?int $storeId, int $outfitId, array $filters): LengthAwarePaginator
+    {
+        $query = AiTask::query()
+            ->where('store_id', $storeId)
+            ->where('is_simulated', false)
+            ->where('outfit_id', $outfitId)
+            ->whereIn('task_type', ['outfit', 'try_on'])
+            ->whereIn('input->operation', ['mannequin_render', 'try_on']);
+
+        if ($actor instanceof Employee) {
+            $query->where('created_by_employee_id', $actor->id);
+        } else {
+            $query->where('created_by_customer_id', $actor->id);
+        }
+
+        $results = $query->orderBy('id')->paginate(
+            perPage: $filters['per_page'],
+            page: $filters['current_page'] ?? 1,
+        );
+        $firstPosition = $results->firstItem() ?? 1;
+
+        return $results->through(fn (AiTask $task, int $index): array => [
+            'task_id' => $task->id,
+            'operation' => $task->input['operation'],
+            'status' => $task->status,
+            'image_ref' => $task->status === 'succeeded' ? ($task->result['image_ref'] ?? null) : null,
+            'position' => $firstPosition + $index,
+            'created_at' => $task->created_at,
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function present(AiTask $task): array

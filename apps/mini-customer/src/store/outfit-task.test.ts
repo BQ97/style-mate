@@ -28,22 +28,22 @@ describe('local outfit task recovery', () => {
     const storage = new Map<string, string>()
     const state = install(storage)
     login(state, 12, 'first-token')
-    state.task.taskId = 4
-    state.task.outfitId = 9
-    state.task.createUncertain = true
+    state.task.setTaskId(4)
+    state.task.setOutfitId(9)
+    state.task.setCreateUncertain(true)
     state.task.$persist()
 
     expect(handleAuthenticationExpired({ statusCode: 401, requestToken: 'first-token', showToast: false })).toBe(true)
     expect([state.task.ownerId, state.task.taskId, state.task.outfitId, state.task.createUncertain]).toEqual([0, 0, 0, false])
     expect(state.task.bind(0)).toBe(false)
-    state.task.taskId = 99
+    state.task.setTaskId(99)
     state.task.$persist()
 
     const restored = install(storage)
     expect([restored.task.ownerId, restored.task.taskId]).toEqual([0, 0])
     login(restored, 13, 'other-token')
     expect([restored.task.ownerId, restored.task.taskId, restored.task.outfitId]).toEqual([13, 0, 0])
-    restored.task.taskId = 7
+    restored.task.setTaskId(7)
     restored.task.$persist()
     login(restored, 12, 'new-token')
     expect([restored.task.ownerId, restored.task.taskId, restored.task.outfitId, restored.task.createUncertain]).toEqual([12, 4, 9, true])

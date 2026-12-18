@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPrivateImage, retrySubjectPhoto, uploadPrivateImage, uploadSubjectPhoto } from './private-image'
+import { compressImage, fetchPrivateImage, getSubjectPhoto, retrySubjectPhoto, uploadPrivateImage, uploadSubjectPhoto } from './private-image'
 
 const state = vi.hoisted(() => ({
   token: 'token',
@@ -25,6 +25,7 @@ const uniMock = {
   getFileInfo: vi.fn(),
   uploadFile: vi.fn(),
   request: vi.fn(),
+  compressImage: vi.fn(),
   arrayBufferToBase64: vi.fn(() => 'AQ=='),
 }
 
@@ -38,12 +39,20 @@ beforeEach(() => {
 })
 
 describe('私有图片', () => {
+  it('返回压缩后的图片路径并拒绝压缩失败', async () => {
+    uniMock.compressImage.mockImplementation(options => options.success({ tempFilePath: '/tmp/compressed.png' }))
+    await expect(compressImage('/tmp/original.png')).resolves.toBe('/tmp/compressed.png')
+    uniMock.compressImage.mockImplementation(options => options.fail({ errMsg: 'compress failed' }))
+    await expect(compressImage('/tmp/original.png')).rejects.toThrow('图片压缩失败')
+  })
+
   it('解析主体照片外观候选并拒绝非法候选', async () => {
     const subject = { image_url: 'subjects/person.png', subject_id: 12, subject_analysis_task_id: 13, status: 'succeeded', appearance_gender: 'male', error_code: null, error_message: null }
     uniMock.uploadFile.mockImplementation(options => options.success({ statusCode: 200, data: JSON.stringify({ ret: 200, data: subject }) }))
     await expect(uploadSubjectPhoto('/tmp/person.png')).resolves.toEqual(subject)
     uniMock.request.mockImplementation(options => options.success({ statusCode: 200, data: { ret: 200, data: { ...subject, appearance_gender: 'unknown' } } }))
     await expect(retrySubjectPhoto(12)).resolves.toMatchObject({ appearance_gender: 'unknown' })
+    await expect(getSubjectPhoto(12)).resolves.toMatchObject({ subject_id: 12, status: 'succeeded', appearance_gender: 'unknown' })
     uniMock.uploadFile.mockImplementation(options => options.success({ statusCode: 200, data: JSON.stringify({ ret: 200, data: { ...subject, appearance_gender: 'invalid' } }) }))
     await expect(uploadSubjectPhoto('/tmp/person.png')).rejects.toThrow('响应格式无效')
   })
@@ -66,6 +75,15 @@ describe('私有图片', () => {
       visibility: 'public',
     })
     expect(uniMock.uploadFile.mock.calls[0][0].url).toBe('/employee/system/upload')
+  })
+
+  it('拒绝非 public 磁盘的上传结果', async () => {
+    uniMock.uploadFile.mockImplementation(options => options.success({
+      statusCode: 200,
+      data: JSON.stringify({ ret: 200, data: { url: '20261212/image.png', mimeType: 'image/png', size: 100, lastModified: 1, visibility: 'private' } }),
+    }))
+
+    await expect(uploadPrivateImage('/tmp/image.png')).rejects.toThrow('响应格式无效')
   })
 
   it('拒绝后端错误而不伪造上传成功', async () => {

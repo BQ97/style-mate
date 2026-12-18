@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { OutfitGenerationInput, OutfitSource, PlanGender } from '@/api/outfit'
 import type { GarmentTaxonomy } from '@/api/taxonomy'
-import { areGarmentsEligibleForOutfit, createOutfitGeneration, filterGarmentsForPlanGender, getStoreGarment } from '@/api/outfit'
+import { areGarmentsEligibleForOutfit, createOutfitGeneration, filterGarmentsForPlanGender, getOutfit, getStoreGarment, isValidOutfitComposition, updateOutfitDraft } from '@/api/outfit'
 import { getGarmentTaxonomy } from '@/api/taxonomy'
 import { requireBusinessAccess } from '@/router/access'
 import {
@@ -33,6 +33,10 @@ const budget = ref('')
 const excludedColorIds = ref<number[]>([])
 const selectedIds = ref<number[]>([])
 const isGenerating = ref(false)
+const draftId = ref<number | null>(null)
+const draftDescription = ref('')
+const draftReady = ref(false)
+const draftLoadError = ref('')
 
 async function loadTaxonomy() {
   if (taxonomyState.value === 'loading')
@@ -82,9 +86,57 @@ function loadSelectedIds() {
 }
 
 onShow(loadSelectedIds)
-onLoad(() => {
+async function restoreDraft(outfitId: number) {
+  const session = getOutfitSessionSnapshot()
+  if (!session)
+    return
+  isGenerating.value = true
+  try {
+    const response = await getOutfit(outfitId)
+    if (!isSameOutfitSession(session))
+      return
+    if (response.outfit.status !== 'draft')
+      throw new Error('只有草稿方案可以调整。')
+    draftId.value = response.outfit.id
+    draftDescription.value = response.outfit.description || ''
+    selectedPlanGender.value = response.outfit.plan_gender || ''
+    const conditions = response.outfit.conditions || {}
+    if (['store_wardrobe', 'store_products', 'mixed'].includes(String(conditions.source)))
+      selectedSource.value = conditions.source as OutfitSource
+    if (typeof conditions.occasion_id === 'number' && Number.isSafeInteger(conditions.occasion_id))
+      selectedOccasionId.value = conditions.occasion_id
+    if (Array.isArray(conditions.season_ids))
+      selectedSeasonIds.value = conditions.season_ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
+    if (Array.isArray(conditions.excluded_color_ids))
+      excludedColorIds.value = conditions.excluded_color_ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
+    if (typeof conditions.budget_max === 'number' && Number.isFinite(conditions.budget_max))
+      budget.value = String(conditions.budget_max)
+    selectedIds.value = response.items.slice().sort((a, b) => a.position - b.position).map(item => item.garment_id)
+    const key = selectionStorageKey()
+    if (key)
+      uni.setStorageSync(key, selectedIds.value)
+    draftReady.value = true
+    draftLoadError.value = ''
+  }
+  catch (error) {
+    if (isSameOutfitSession(session)) {
+      draftLoadError.value = error instanceof Error ? error.message : '草稿加载失败'
+      uni.showToast({ title: error instanceof Error ? error.message : '草稿加载失败', icon: 'none' })
+    }
+  }
+  finally {
+    isGenerating.value = false
+  }
+}
+
+onLoad((query) => {
   if (requireBusinessAccess())
     void loadTaxonomy()
+  const requestedDraftId = Number(query?.draftId)
+  if (Number.isSafeInteger(requestedDraftId) && requestedDraftId > 0) {
+    draftId.value = requestedDraftId
+    void restoreDraft(requestedDraftId)
+  }
 })
 
 let observedIdentity = getOutfitIdentityKey()
@@ -143,6 +195,8 @@ function removeSelected(id: number) {
 }
 
 async function generateLook() {
+  if (draftId.value !== null)
+    return
   if (!requireBusinessAccess())
     return
   const session = getOutfitSessionSnapshot()
@@ -219,13 +273,65 @@ async function generateLook() {
     isGenerating.value = false
   }
 }
+
+async function updateDraftSelection() {
+  if (!requireBusinessAccess() || !draftId.value || !draftReady.value || isGenerating.value)
+    return
+  const session = getOutfitSessionSnapshot()
+  const planGender = selectedPlanGender.value
+  if (!session || !planGender || !selectedIds.value.length) {
+    uni.showToast({ title: '请选择有效的方案类型和衣物', icon: 'none' })
+    return
+  }
+  isGenerating.value = true
+  try {
+    const garments = await Promise.all(selectedIds.value.map(async id => (await getStoreGarment(id)).garment))
+    if (!isSameOutfitSession(session))
+      return
+    if (!areGarmentsEligibleForOutfit(garments, selectedSource.value, session.storeId, planGender)
+      || !isValidOutfitComposition(garments, planGender)) {
+      uni.showToast({ title: '所选衣物已失效或组合不符合方案规则，请重新选择', icon: 'none' })
+      return
+    }
+    const input: OutfitGenerationInput = {
+      source: selectedSource.value,
+      occasion_id: selectedOccasionId.value || 0,
+      plan_gender: planGender,
+      ...(budget.value.trim() ? { budget_max: Number(budget.value) } : {}),
+      ...(selectedSeasonIds.value.length ? { season_ids: [...selectedSeasonIds.value] } : {}),
+      ...(excludedColorIds.value.length ? { excluded_color_ids: [...excludedColorIds.value] } : {}),
+    }
+    if (!Number.isSafeInteger(input.occasion_id) || input.occasion_id < 1
+      || (input.budget_max !== undefined && (!Number.isFinite(input.budget_max) || input.budget_max < 0))) {
+      uni.showToast({ title: '请检查场景和预算条件', icon: 'none' })
+      return
+    }
+    const response = await updateOutfitDraft(draftId.value, {
+      description: draftDescription.value,
+      plan_gender: planGender,
+      conditions: { ...input },
+      items: selectedIds.value.map((garment_id, position) => ({ garment_id, position })),
+    })
+    if (!isSameOutfitSession(session))
+      return
+    uni.showToast({ title: '草稿已更新，旧假人图已失效', icon: 'success' })
+    uni.redirectTo({ url: `/pages/outfit/detail?id=${response.outfit.id}` })
+  }
+  catch (error) {
+    if (isSameOutfitSession(session))
+      uni.showToast({ title: error instanceof Error ? error.message : '草稿更新失败，可重试', icon: 'none' })
+  }
+  finally {
+    isGenerating.value = false
+  }
+}
 </script>
 
 <template>
   <view class="outfit-page">
     <view class="intro">
       <text class="eyebrow">AI STYLING</text>
-      <text class="title">为顾客搭一套合适的造型</text>
+      <text class="title">{{ draftId ? '调整搭配草稿' : '为顾客搭一套合适的造型' }}</text>
       <text class="desc">选择场景和店内衣物，快速得到一套搭配建议。</text>
     </view>
 
@@ -236,6 +342,11 @@ async function generateLook() {
       <view class="scene-list">
         <text v-for="gender in planGenders" :key="gender.value" class="scene" :class="{ active: selectedPlanGender === gender.value }" @click="choosePlanGender(gender.value)">{{ gender.label }}</text>
       </view>
+    </view>
+
+    <view v-if="draftLoadError" class="panel">
+      <text class="panel-note">{{ draftLoadError }} 草稿无法读取，因此不会创建新方案。</text>
+      <text class="scene" @click="draftId && restoreDraft(draftId)">重新加载草稿</text>
     </view>
 
     <view class="panel">
@@ -301,8 +412,11 @@ async function generateLook() {
       </view>
     </view>
 
-    <wd-button class="generate-button" type="primary" size="large" round :loading="isGenerating" :disabled="isGenerating" @click="generateLook">
+    <wd-button v-if="!draftId" class="generate-button" type="primary" size="large" round :loading="isGenerating" :disabled="isGenerating" @click="generateLook">
       {{ isGenerating ? '正在创建任务…' : '生成搭配方案 ↗' }}
+    </wd-button>
+    <wd-button v-if="draftId" class="update-draft-button" type="primary" size="large" round :loading="isGenerating" :disabled="isGenerating || !draftReady" @click="updateDraftSelection">
+      {{ isGenerating ? '正在校验并更新…' : draftReady ? '确认更新草稿 ↗' : '正在读取草稿…' }}
     </wd-button>
   </view>
 </template>

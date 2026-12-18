@@ -87,7 +87,7 @@ async function refresh() {
       const record = saved as Record<string, unknown>
       if (record.owner === owner && Number.isSafeInteger(record.taskId) && Number(record.taskId) > 0 && isPublicImagePath(record.imageRef)) {
         checks.push(getRecognitionTask(Number(record.taskId)).then(task => ({
-          title: '衣物识别',
+          title: '添加衣物',
           status: task.status,
           path: '/pages/wardrobe/add',
         })))
@@ -224,7 +224,7 @@ function openWardrobe() {
       <text class="text-[31rpx] font-semibold">本机任务</text>
     </view>
     <view class="rounded-[18rpx] bg-white p-4 text-[24rpx] text-[#68756a]">
-      <text class="block">暂无法获取任务列表，仅查询本机留存的识别和搭配任务。</text>
+      <text class="block">暂无法获取任务列表，仅查询本机留存的添加衣物和搭配任务。</text>
       <text v-if="!session()" class="mt-2 block">登录后查看本机任务。</text>
       <text v-else-if="taskState === 'loading'" class="mt-2 block">正在查询…</text>
       <view v-for="task in tasks" :key="task.title" class="mt-3" @click="openPage(task.path)">

@@ -58,10 +58,11 @@
 **请求参数**
 - Request 校验：`RecognitionTaskRequest`
 - 字段：
+  - `file`：可选 multipart 图片文件（与 `image_ref` 二选一）；支持 JPG、JPEG、PNG、WebP，最大 10 MB。直接上传时由该接口保存图片并创建识别任务。
   - `image_ref`：`'required' 'string' 'max:2048'`
 
 **响应结果**
-- 控制器声明：`array{0: int, 1: string}|array{0: int, 1: array{task_id: int, status: string, is_simulated: false}}`
+- 控制器声明：引用创建返回 `task_id`、`status`、`is_simulated`；文件上传创建还返回 `image_url`（识别使用的图片引用）。
 - 成功外层：`ret=200`，`data` 为上述业务结果，`msg="ok"`。
 - 失败外层：`ret` 为业务错误码，`msg` 为错误说明；具体字段以实际错误分支为准。
 

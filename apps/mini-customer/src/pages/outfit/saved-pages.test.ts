@@ -27,6 +27,7 @@ vi.mock('@/store/user', () => ({ useUserStore: () => mocks.user }))
 let show: () => void
 let hide: () => void
 let load: (query: { id: string }) => void
+let reachBottom: () => void
 let storage: Record<string, unknown>
 function detail() {
   return {
@@ -52,7 +53,9 @@ beforeEach(() => {
   vi.stubGlobal('onLoad', (callback: typeof load) => {
     load = callback
   })
-  vi.stubGlobal('onReachBottom', vi.fn())
+  vi.stubGlobal('onReachBottom', (callback: typeof reachBottom) => {
+    reachBottom = callback
+  })
   vi.stubGlobal('uni', {
     getStorageSync: (key: string) => storage[key],
     setStorageSync: (key: string, value: unknown) => { storage[key] = value },
@@ -77,6 +80,26 @@ describe('saved pages', () => {
     await wrapper.findAll('button')[1].trigger('click')
     await flushPromises()
     expect(mocks.list).toHaveBeenLastCalledWith(1, true)
+    wrapper.unmount()
+  })
+  it('loads the next saved page when the list reaches its end', async () => {
+    mocks.list.mockResolvedValueOnce({ data: [detail().outfit], lastPage: 2 }).mockResolvedValueOnce({ data: [], lastPage: 2 })
+    const wrapper = mount(List, options)
+    show()
+    await flushPromises()
+    reachBottom()
+    await flushPromises()
+    expect(mocks.list).toHaveBeenNthCalledWith(1, 1, false)
+    expect(mocks.list).toHaveBeenNthCalledWith(2, 2, false)
+    wrapper.unmount()
+  })
+  it('shows a pending render state in the saved outfit list', async () => {
+    mocks.task.mockResolvedValue({ ...failed, status: 'processing', error_code: null, error_message: null })
+    storage['saved-outfit-render:1:8'] = 12
+    const wrapper = mount(List, options)
+    show()
+    await flushPromises()
+    expect(wrapper.text()).toContain('展示图生成中')
     wrapper.unmount()
   })
   it('restores a failed task, retains snapshots and retries independently', async () => {
@@ -105,6 +128,29 @@ describe('saved pages', () => {
     expect(wrapper.text()).toContain('当前方案没有有效展示图')
     expect(wrapper.findComponent({ name: 'GarmentImage' }).props('path')).toBeNull()
     hide()
+    wrapper.unmount()
+  })
+  it('displays only the current mannequin image reference after a render succeeds', async () => {
+    storage['saved-outfit-render:1:8'] = 12
+    const current = detail()
+    current.outfit.mannequin_image_ref = 'renders/current.png'
+    mocks.detail.mockResolvedValueOnce(detail()).mockResolvedValueOnce(current)
+    mocks.task.mockResolvedValue({ ...failed, status: 'succeeded', error_code: null, error_message: null, result: { image_ref: 'renders/task-response.png' } })
+    const wrapper = mount(Detail, {
+      ...options,
+      global: {
+        ...options.global,
+        stubs: {
+          ...options.global.stubs,
+          MannequinImage: { props: ['path'], template: '<view>{{ path }}</view>' },
+        },
+      },
+    })
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    expect(wrapper.text()).toContain('renders/current.png')
+    expect(wrapper.text()).not.toContain('renders/task-response.png')
     wrapper.unmount()
   })
   it('saves a submitted task for recovery even if the page was hidden before the response', async () => {

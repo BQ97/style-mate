@@ -93,6 +93,7 @@ test('outfit agent sends its constructor inputs in its own instructions', functi
     OutfitPlanAgent::fake([[
         'items' => [['candidate_key' => 'candidate_ephemeral', 'position' => 1, 'reason' => 'Suitable']],
         'description' => 'A complete outfit',
+        'summary' => 'Complete outfit',
     ]]);
     $agent = new OutfitPlanAgent(
         ['candidate_ephemeral' => ['color' => 'blue']],

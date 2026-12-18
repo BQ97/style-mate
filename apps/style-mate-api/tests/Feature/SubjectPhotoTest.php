@@ -477,6 +477,112 @@ test('a customer can explicitly bind a first subject by confirming a null defaul
     ]);
 });
 
+test('a customer can bind a successfully analyzed profile subject without a try-on task', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('profile-subject.png'));
+    $task = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'task_type' => 'recognition',
+        'operation' => 'subject_recognition',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'subject_recognition'],
+        'result' => ['pose' => 'standing'],
+    ]);
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => $imageRef,
+        'subject_analysis_task_id' => $task->id,
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subject->id}/profile-default", [
+            'expected_default_subject_id' => null,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.subject_id', $subject->id)
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.image_url', $imageRef);
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $subject->id,
+    ]);
+    $this->assertDatabaseCount('ai_tasks', 1);
+});
+
+test('a failed profile subject analysis cannot replace the default and a stale request conflicts', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $current = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('current-subject.png')),
+    ]);
+    $customer->update(['default_subject_id' => $current->id]);
+    $failedTask = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'task_type' => 'recognition',
+        'operation' => 'subject_recognition',
+        'status' => 'failed',
+        'input' => ['operation' => 'subject_recognition'],
+    ]);
+    $failedSubject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'failed',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('failed-subject.png')),
+        'subject_analysis_task_id' => $failedTask->id,
+    ]);
+    $successfulTask = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'task_type' => 'recognition',
+        'operation' => 'subject_recognition',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'subject_recognition'],
+        'result' => ['pose' => 'standing'],
+    ]);
+    $staleSubject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('stale-subject.png')),
+        'subject_analysis_task_id' => $successfulTask->id,
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$failedSubject->id}/profile-default", [
+            'expected_default_subject_id' => $current->id,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $current->id,
+    ]);
+
+    $otherCustomer = Customer::factory()->create();
+    $this->actingAs($otherCustomer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$staleSubject->id}/profile-default", [
+            'expected_default_subject_id' => null,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$staleSubject->id}/profile-default", [
+            'expected_default_subject_id' => null,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 409);
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $current->id,
+    ]);
+});
+
 test('retrying a pending subject task does not enqueue duplicate analysis', function () {
     Storage::fake('public');
     Queue::fake();

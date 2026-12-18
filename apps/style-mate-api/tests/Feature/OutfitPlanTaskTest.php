@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\CustomerStylePreference;
 use App\Models\Employee;
 use App\Models\Garment;
+use App\Models\Outfit;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\StoreSubscription;
@@ -132,6 +133,7 @@ test('an outfit task rejects a candidate key not included in the agent input', f
     OutfitPlanAgent::fake([[
         'items' => [['candidate_key' => 'candidate_not_in_this_call', 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
+        'summary' => '简洁日常搭配',
     ]]);
 
     $created = $this->actingAs($customer, 'sanctum')
@@ -166,6 +168,7 @@ test('an outfit task rejects database ID fields returned instead of a call-local
     OutfitPlanAgent::fake([[
         'items' => [['garment_id' => $garment->id, 'position' => 1, 'reason' => 'Looks good']],
         'description' => 'A simple look',
+        'summary' => '简洁日常搭配',
     ]]);
 
     $created = $this->actingAs($customer, 'sanctum')
@@ -194,6 +197,7 @@ test('an outfit task returns only validated items in wearing order', function ()
                 ['candidate_key' => $topKey, 'position' => 1, 'reason' => 'Simple base'],
             ],
             'description' => 'Casual office look',
+            'summary' => '轻松通勤搭配',
         ];
     });
 
@@ -228,6 +232,7 @@ test('an outfit task rejects a result when a candidate is deleted during model p
                 ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => 'Looks good'],
             ],
             'description' => 'A simple look',
+            'summary' => '简洁日常搭配',
         ];
     });
 
@@ -257,6 +262,7 @@ test('an outfit task uses the AI SDK default provider and model', function () {
                 ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => '适合通勤'],
             ],
             'description' => '通勤穿搭',
+            'summary' => '清爽通勤搭配',
         ];
     });
 
@@ -299,6 +305,7 @@ test('saved customer budget and avoided colors constrain the candidate set and f
                 ['candidate_key' => $bottomKey, 'position' => 2, 'reason' => 'Pair'],
             ],
             'description' => 'A two-piece look',
+            'summary' => '简约两件套',
         ];
     });
 
@@ -344,6 +351,7 @@ test('outfit planning includes every authorized candidate instead of a fixed fir
                 ['candidate_key' => $candidateKeys[1], 'position' => 2, 'reason' => 'Selected from full set'],
             ],
             'description' => 'A plan',
+            'summary' => '简洁穿搭',
         ];
     });
 
@@ -379,6 +387,7 @@ test('outfit candidate keys change for each model invocation', function () {
                 ['candidate_key' => $keys[1], 'position' => 2, 'reason' => 'A plan'],
             ],
             'description' => 'A plan',
+            'summary' => '简洁穿搭',
         ];
     });
 
@@ -429,4 +438,236 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
         ->assertJsonPath('data.error_code', 'candidate_set_too_large');
 
     OutfitPlanAgent::assertPromptedTimes(0);
+});
+
+test('a successful customer outfit plan is saved with snapshots and idempotent replays', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'garments/plan-top.png']);
+    $bottom = Garment::factory()->create([
+        'customer_id' => $customer->id,
+        'category' => 'bottoms',
+        'image_ref' => 'garments/plan-bottom.png',
+    ]);
+    OutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return [
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => '清爽基础上衣'],
+                ['candidate_key' => $bottomKey, 'position' => 2, 'reason' => '简洁下装'],
+            ],
+            'description' => '适合日常通勤的完整搭配。',
+            'summary' => '清爽通勤搭配',
+        ];
+    });
+    $input = [
+        'plan_gender' => 'male',
+        'source' => 'personal_wardrobe',
+        'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $bottom->id],
+        'idempotency_key' => 'customer-action-170-001',
+    ];
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+    $taskId = $created->json('data.task_id');
+
+    $task = $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/outfit-generations/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.summary', '清爽通勤搭配')
+        ->assertJsonPath('data.result.summary', '清爽通勤搭配');
+    $outfitId = $task->json('data.outfit_id');
+    expect($outfitId)->toBeInt();
+
+    $this->assertDatabaseHas('outfits', [
+        'id' => $outfitId,
+        'customer_id' => $customer->id,
+        'status' => 'saved',
+        'summary' => '清爽通勤搭配',
+        'description' => '适合日常通勤的完整搭配。',
+    ]);
+    $this->assertDatabaseCount('outfit_items', 2);
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/outfits/{$outfitId}")
+        ->assertOk()
+        ->assertJsonPath('data.outfit.id', $outfitId)
+        ->assertJsonPath('data.outfit.summary', '清爽通勤搭配')
+        ->assertJsonPath('data.items.0.item_snapshot.reason', '清爽基础上衣');
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()
+        ->assertJsonPath('data.task_id', $taskId);
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', [...$input, 'style' => 'formal'])
+        ->assertOk()
+        ->assertJsonPath('ret', 409);
+
+    OutfitPlanAgent::assertPromptedTimes(1);
+    $this->assertDatabaseCount('ai_tasks', 1);
+    $this->assertDatabaseCount('outfits', 1);
+});
+
+test('a later identical customer generation without an idempotency key creates a fresh outfit', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'garments/repeat-top.png']);
+    $bottom = Garment::factory()->create([
+        'customer_id' => $customer->id,
+        'category' => 'bottoms',
+        'image_ref' => 'garments/repeat-bottom.png',
+    ]);
+    OutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return [
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => '基础上衣'],
+                ['candidate_key' => $bottomKey, 'position' => 2, 'reason' => '日常下装'],
+            ],
+            'description' => '简单日常搭配。',
+            'summary' => '简单日常搭配',
+        ];
+    });
+    $input = [
+        'plan_gender' => 'male',
+        'source' => 'personal_wardrobe',
+        'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $bottom->id],
+    ];
+
+    $firstTask = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()
+        ->json('data.task_id');
+    $secondTask = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()
+        ->json('data.task_id');
+
+    expect($secondTask)->not->toBe($firstTask);
+    $this->assertDatabaseCount('outfits', 2);
+});
+
+test('a successful employee outfit plan is saved as a draft with its snapshots and ID', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create([
+        'employee_id' => $employee->id,
+        'store_id' => $store->id,
+        'status' => 'active',
+    ]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
+    $top = Garment::factory()->create([
+        'store_id' => $store->id,
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'image_ref' => 'garments/employee-top.png',
+    ]);
+    $bottom = Garment::factory()->create([
+        'store_id' => $store->id,
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'category' => 'bottoms',
+        'image_ref' => 'garments/employee-bottom.png',
+    ]);
+    OutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return [
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => '员工方案上衣'],
+                ['candidate_key' => $bottomKey, 'position' => 2, 'reason' => '员工方案下装'],
+            ],
+            'description' => '适合门店服务的完整搭配。',
+            'summary' => '门店通勤搭配',
+        ];
+    });
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/outfit-generations', [
+            'plan_gender' => 'male',
+            'source' => 'store_wardrobe',
+            'occasion_id' => taxonomyOptionId('occasion', 'work'),
+            'garment_ids' => [$top->id, $bottom->id],
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+    $task = $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/outfit-generations/'.$created->json('data.task_id'))
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.summary', '门店通勤搭配');
+    $outfitId = $task->json('data.outfit_id');
+
+    expect($outfitId)->toBeInt();
+    $this->assertDatabaseHas('outfits', [
+        'id' => $outfitId,
+        'store_id' => $store->id,
+        'created_by_employee_id' => $employee->id,
+        'status' => 'draft',
+        'summary' => '门店通勤搭配',
+    ]);
+    $this->assertDatabaseCount('outfit_items', 2);
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/outfits/{$outfitId}")
+        ->assertOk()
+        ->assertJsonPath('data.outfit.summary', '门店通勤搭配');
+});
+
+test('outfit results are ordered, paginated and visible only to their creator', function () {
+    $customer = Customer::factory()->create();
+    $otherCustomer = Customer::factory()->create();
+    $outfit = Outfit::factory()->create([
+        'customer_id' => $customer->id,
+        'created_by_customer_id' => $customer->id,
+        'status' => 'saved',
+    ]);
+    $firstResult = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'outfit_id' => $outfit->id,
+        'task_type' => 'outfit',
+        'operation' => 'mannequin_render',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'mannequin_render'],
+        'result' => ['image_ref' => 'generated/mannequin.png'],
+    ]);
+    $secondResult = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'outfit_id' => $outfit->id,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'pending',
+        'input' => ['operation' => 'try_on'],
+    ]);
+    AiTask::factory()->create([
+        'created_by_customer_id' => $otherCustomer->id,
+        'outfit_id' => $outfit->id,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'try_on'],
+        'result' => ['image_ref' => 'generated/foreign.png'],
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/outfits/{$outfit->id}/results?per_page=1&current_page=2")
+        ->assertOk()
+        ->assertJsonPath('data.total', 2)
+        ->assertJsonPath('data.current_page', 2)
+        ->assertJsonPath('data.data.0.task_id', $secondResult->id)
+        ->assertJsonPath('data.data.0.operation', 'try_on')
+        ->assertJsonPath('data.data.0.status', 'pending')
+        ->assertJsonPath('data.data.0.image_ref', null)
+        ->assertJsonPath('data.data.0.position', 2);
+
+    $this->actingAs($otherCustomer, 'sanctum')
+        ->getJson("/api/customer/outfits/{$outfit->id}/results?per_page=20")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
+
+    expect($firstResult->id)->toBeLessThan($secondResult->id);
 });

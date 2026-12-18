@@ -76,6 +76,72 @@ beforeEach(() => {
 })
 
 describe('saved outfit detail presentation', () => {
+  it('shows service endpoint failure without claiming that a share link exists', async () => {
+    mocks.getOutfit.mockResolvedValue({
+      outfit: {
+        id: 4,
+        store_id: 2,
+        status: 'saved',
+        title: '已保存方案',
+        plan_gender: 'female',
+        description: '文字方案仍可查看',
+        service_id: 77,
+        mannequin_image_ref: null,
+      },
+      items: [],
+    })
+    mocks.getServiceDetail.mockRejectedValueOnce({ statusCode: 501, message: '服务端暂未实现该接口' })
+
+    const wrapper = openPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('文字方案仍可查看')
+    expect(wrapper.text()).toContain('关联服务暂不可用')
+    expect(wrapper.text()).not.toContain('创建并复制领取链接')
+    expect(wrapper.text()).not.toContain('链接已复制')
+    wrapper.unmount()
+  })
+
+  it('offers draft-only editing and keeps saved item snapshots as the displayed source', async () => {
+    mocks.getOutfit.mockResolvedValue({
+      outfit: {
+        id: 4,
+        store_id: 2,
+        status: 'draft',
+        title: '草稿方案',
+        plan_gender: 'female',
+        description: '草稿说明',
+        conditions: null,
+        service_id: null,
+        mannequin_image_ref: 'private/old-render.png',
+      },
+      items: [{
+        garment_id: 11,
+        position: 0,
+        item_snapshot: {
+          id: 11,
+          image_ref: 'private/snapshot.png',
+          category: 'dresses',
+          subcategory: 'dress',
+          subcategory_label: '连衣裙快照',
+          gender: 'female',
+          top_role: null,
+        },
+      }],
+    })
+    const wrapper = openPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('连衣裙快照')
+    expect(wrapper.text()).toContain('方案类型：女装')
+    const image = wrapper.findComponent(GarmentImageStub)
+    expect(image.props('path')).toBe('private/snapshot.png')
+    expect(wrapper.text()).toContain('调整单品与条件')
+    await wrapper.findAll('button').find(button => button.text().includes('调整单品与条件'))!.trigger('click')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/outfit/editor?draftId=4' })
+    wrapper.unmount()
+  })
+
   it('shows snapshot original images and the actual wearing role', async () => {
     mocks.getOutfit.mockResolvedValue({
       outfit: {

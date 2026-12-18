@@ -18,7 +18,8 @@ definePage({ style: { navigationBarTitleText: '记录衣物', navigationBarBackg
 const tokenStore = useTokenStore()
 const userStore = useUserStore()
 const session = computed(() => tokenStore.hasLogin ? tokenStore.validToken : '')
-const image = useCustomerImage()
+const isEditing = ref(false)
+const image = useCustomerImage(() => !isEditing.value)
 const form = reactive(garmentForm())
 const taxonomy = useTaxonomy(() => session.value)
 const taxonomyState = taxonomy.state
@@ -31,7 +32,6 @@ const source = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
-const isEditing = ref(false)
 const ready = ref(false)
 let id = 0
 let revision = 0
@@ -59,6 +59,10 @@ const recognition = createRecognitionState(
 ensureRecognitionSessionCleanup(() => ({ token: tokenStore.hasLogin ? tokenStore.validToken : '', owner: userStore.userInfo?.id ?? 0 }))
 const formLocked = computed(() => saving.value || recognition.state.creating
   || (!!recognition.state.taskId && recognition.state.status !== 'succeeded'))
+const submitLocked = computed(() => formLocked.value
+  || ['choosing', 'validating', 'ready', 'uploading'].includes(image.state.status))
+const hasRetainedImage = computed(() => image.state.status === 'succeeded'
+  || !!recognition.state.imageRef || !!imageRef.value)
 function syncCategory() {
   if (!taxonomyState.data)
     return
@@ -149,16 +153,25 @@ async function load() {
   }
 }
 
-function restoreImage() {
-  image.reset()
+function chooseImage() {
+  if (saving.value || recognition.state.creating)
+    return
+  recognition.clear()
+  source.value = ''
+  imageRef.value = null
+  image.choose()
 }
 
 function removeImage() {
   image.reset()
   imageRef.value = null
+  recognition.clear()
+  source.value = ''
 }
 
 function manualEntry() {
+  if (recognition.state.status !== 'failed')
+    return
   if (recognition.state.imageRef)
     imageRef.value = recognition.state.imageRef
   image.reset()
@@ -226,6 +239,16 @@ async function save() {
       saving.value = false
   }
 }
+watch(() => image.state.status, (status) => {
+  if (isEditing.value)
+    return
+  if (status === 'ready')
+    image.upload()
+  else if (status === 'succeeded' && image.state.recognitionTask && image.state.imagePath)
+    recognition.attach(image.state.recognitionTask, image.state.imagePath)
+  else if (status === 'succeeded' && !recognition.state.taskId && image.state.imagePath)
+    void recognition.start(image.state.imagePath)
+})
 onUnmounted(() => {
   revision++
   recognition.hide()
@@ -259,28 +282,26 @@ onUnmounted(() => {
       </view>
       <text class="mt-2 block text-[22rpx] text-[#818a81]">{{ IMAGE_PRIVACY_NOTICE }}</text>
       <view class="mt-3 flex flex-wrap gap-2">
-        <wd-button size="small" plain :disabled="saving || !!recognition.state.taskId || recognition.state.creating" @click="image.choose">
+        <wd-button size="small" plain :disabled="saving || recognition.state.creating" @click="chooseImage">
           选择照片
         </wd-button>
-        <wd-button v-if="!recognition.state.taskId && ['ready', 'failed', 'cancelled'].includes(image.state.status) && image.state.localPath" size="small" plain :disabled="saving || recognition.state.creating" @click="image.upload">
-          上传 / 重试
-        </wd-button>
-        <wd-button v-if="['choosing', 'validating', 'uploading'].includes(image.state.status)" size="small" plain @click="image.cancel">
-          取消上传
-        </wd-button>
-        <wd-button v-if="!recognition.state.taskId && image.state.status !== 'empty'" size="small" plain :disabled="saving || recognition.state.creating" @click="restoreImage">
-          取消选择
-        </wd-button>
-        <wd-button size="small" plain :disabled="saving || !!recognition.state.taskId || recognition.state.creating" @click="removeImage">
+        <wd-button v-if="hasRetainedImage" size="small" plain :disabled="saving || recognition.state.creating" @click="removeImage">
           移除照片
         </wd-button>
       </view>
-      <text v-if="image.state.status === 'uploading'" class="mt-2 block text-[23rpx]">上传中 {{ image.state.progress }}%</text>
+      <view v-if="image.state.status === 'uploading'" class="mt-2 flex items-center gap-2 text-[23rpx]">
+        <view class="loading-spinner" aria-hidden="true" />
+        <text>上传中 {{ image.state.progress }}%</text>
+      </view>
       <text v-else-if="image.state.status === 'succeeded'" class="mt-2 block text-[23rpx]">图片已上传，保存后生效</text>
       <text v-else-if="image.state.error" class="mt-2 block text-[23rpx] text-red-600">{{ image.state.error }}</text>
       <view v-if="!isEditing" class="mt-5 rounded-[18rpx] bg-white p-4">
         <text class="block text-[26rpx] font-semibold">单件衣物识别</text>
         <text class="mt-2 block text-[23rpx]">请先选择并上传一张单件衣物照片。结果仅为候选，确认前不会入橱。</text>
+        <view v-if="recognition.state.creating || (!recognition.state.queryPaused && (recognition.state.status === 'pending' || recognition.state.status === 'processing'))" class="mt-2 flex items-center gap-2 text-[23rpx]" role="status">
+          <view class="loading-spinner" aria-hidden="true" />
+          <text>{{ recognition.state.creating ? '正在创建识别任务…' : recognition.state.status === 'pending' ? '识别任务排队中…' : '正在识别衣物属性…' }}</text>
+        </view>
         <text v-if="recognition.state.status" class="mt-2 block text-[23rpx]">
           任务状态：{{ { pending: '等待中', processing: '识别中', succeeded: '已完成，待确认', failed: '识别失败' }[recognition.state.status] }}
         </text>
@@ -298,14 +319,14 @@ onUnmounted(() => {
         <text v-if="recognition.state.error" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.error }}</text>
         <text v-if="recognition.state.storageWarning" class="mt-2 block text-[23rpx] text-red-600">{{ recognition.state.storageWarning }}</text>
         <view class="mt-3 flex flex-wrap gap-2">
-          <wd-button v-if="!recognition.state.taskId || recognition.state.status === 'failed'" size="small" plain :disabled="saving || recognition.state.creating" @click="recognition.start(recognition.state.imageRef || image.state.imagePath)">
-            {{ recognition.state.creating ? '创建中…' : recognition.state.taskId ? '重试识别' : '开始识别' }}
-          </wd-button>
-          <wd-button v-if="recognition.state.taskId && recognition.state.status !== 'succeeded'" size="small" plain :disabled="saving || recognition.state.creating" @click="recognition.resume">
+          <wd-button v-if="recognition.state.queryPaused && recognition.state.taskId" size="small" plain :disabled="saving" @click="recognition.resume">
             继续查询
           </wd-button>
-          <wd-button v-if="recognition.state.taskId" size="small" plain :disabled="saving || recognition.state.creating" @click="manualEntry">
-            放弃识别，手动录入
+          <wd-button v-if="recognition.state.status === 'failed'" size="small" plain :disabled="saving || recognition.state.creating" @click="recognition.start(recognition.state.imageRef || image.state.imagePath)">
+            {{ recognition.state.creating ? '创建中…' : '重试识别' }}
+          </wd-button>
+          <wd-button v-if="recognition.state.status === 'failed'" size="small" plain :disabled="saving || recognition.state.creating" @click="manualEntry">
+            转手动录入
           </wd-button>
         </view>
       </view>
@@ -390,9 +411,27 @@ onUnmounted(() => {
         </view>
       </view>
       <text v-if="error" class="mt-4 block text-[24rpx] text-red-600">{{ error }}</text>
-      <wd-button class="mt-6 w-full" type="primary" size="large" round :loading="saving" :disabled="saving" @click="save">
+      <wd-button class="mt-6 w-full" type="primary" size="large" round :loading="saving" :disabled="submitLocked" @click="save">
         {{ saving ? '保存中…' : recognition.state.status === 'succeeded' ? '确认并入橱' : '保存衣物' }}
       </wd-button>
     </template>
   </view>
 </template>
+
+<style scoped>
+.loading-spinner {
+  width: 28rpx;
+  height: 28rpx;
+  flex: 0 0 28rpx;
+  border: 3rpx solid #d7dfd6;
+  border-top-color: #435b49;
+  border-radius: 50%;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>

@@ -56,8 +56,17 @@ export const useOutfitTaskStore = defineStore('outfit-task', () => {
   const taskId = computed({ get: () => current.value.taskId, set: (value: number) => update({ taskId: validId(value) ? value : 0 }) })
   const outfitId = computed({ get: () => current.value.outfitId, set: (value: number) => update({ outfitId: validId(value) ? value : 0 }) })
   const createUncertain = computed({ get: () => current.value.createUncertain, set: (value: boolean) => update({ createUncertain: value === true }) })
+  function setTaskId(value: number) {
+    update({ taskId: validId(value) ? value : 0 })
+  }
+  function setOutfitId(value: number) {
+    update({ outfitId: validId(value) ? value : 0 })
+  }
+  function setCreateUncertain(value: boolean) {
+    update({ createUncertain: value === true })
+  }
   function bind(owner: number) {
     return validOwner(owner) && owner === ownerId.value
   }
-  return { records, ownerId, taskId, outfitId, createUncertain, bind }
+  return { records, ownerId, taskId, outfitId, createUncertain, setTaskId, setOutfitId, setCreateUncertain, bind }
 }, { persist: { paths: ['records'], serializer: { serialize: JSON.stringify, deserialize: restore } } })

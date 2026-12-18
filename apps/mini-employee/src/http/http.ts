@@ -10,6 +10,19 @@ import { createHttpError, getResponseMessage, HttpErrorType, isSuccessResultCode
 let refreshing = false // 防止重复刷新 token 标识
 let taskQueue: (() => void)[] = [] // 刷新 token 请求队列
 
+function handleEmployeeForbidden(url: string) {
+  // 登录请求的 403 表示员工账号停用，由登录页展示具体原因。
+  if (!url.startsWith('/employee/') || url.startsWith('/employee/auth/'))
+    return
+
+  useTokenStore().clearEmployeeContext()
+  const pages = getCurrentPages()
+  const currentRoute = pages[pages.length - 1]?.route?.replace(/^\/+/, '')
+  if (currentRoute !== 'pages/membership/index' && currentRoute !== 'pages/login/index') {
+    uni.reLaunch({ url: '/pages/membership/index' })
+  }
+}
+
 export function http<T>(options: CustomRequestOptions) {
   // 1. 返回 Promise 对象
   return new Promise<T>((resolve, reject) => {
@@ -32,7 +45,7 @@ export function http<T>(options: CustomRequestOptions) {
           if (!isDoubleTokenMode) {
             // 未启用双token策略，清理用户信息，跳转到登录页
             tokenStore.clearSession()
-            toLoginPage()
+            toLoginPage({ mode: 'reLaunch' })
             return reject(createHttpError({
               type: HttpErrorType.Auth,
               code,
@@ -74,6 +87,8 @@ export function http<T>(options: CustomRequestOptions) {
             catch (refreshErr) {
               console.error('刷新 token 失败:', refreshErr)
               refreshing = false
+              // 已过期会话不可继续使用；同步清理身份与门店上下文。
+              tokenStore.clearSession()
               // 刷新 token 失败，跳转到登录页
               nextTick(() => {
                 // 关闭其他弹窗
@@ -83,11 +98,9 @@ export function http<T>(options: CustomRequestOptions) {
                   icon: 'none',
                 })
               })
-              // 清除用户信息
-              await tokenStore.logout()
               // 跳转到登录页
               setTimeout(() => {
-                toLoginPage()
+                toLoginPage({ mode: 'reLaunch' })
               }, 2000)
             }
             finally {
@@ -110,6 +123,8 @@ export function http<T>(options: CustomRequestOptions) {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           // 处理业务逻辑错误
           if (!isSuccessResultCode(code as number)) {
+            if (code === 403 || res.statusCode === 403)
+              handleEmployeeForbidden(options.url)
             const httpError = createHttpError({
               type: HttpErrorType.Business,
               code,
@@ -131,6 +146,8 @@ export function http<T>(options: CustomRequestOptions) {
         }
 
         // 处理其他错误
+        if (res.statusCode === 403 || code === 403)
+          handleEmployeeForbidden(options.url)
         const httpError = createHttpError({
           type: HttpErrorType.Http,
           code,

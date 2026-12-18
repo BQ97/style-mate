@@ -136,7 +136,9 @@ export function getEnvBaseUrl() {
     baseUrl = weixinBaseUrlMap[envVersion] || baseUrl
   }
 
-  return baseUrl
+  // API roots may be configured with a trailing slash; request paths already
+  // start with `/employee`, so normalize once to avoid `/api//employee`.
+  return baseUrl?.replace(/\/+$/, '')
 }
 
 /**

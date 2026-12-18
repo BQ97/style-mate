@@ -1,9 +1,24 @@
 <script setup lang="ts">
 import type { GarmentTaxonomy, TaxonomyOption, TaxonomySnapshot } from '@/api/taxonomy'
-import type { RecognitionSessionScope, WardrobeItem, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
+import type { RecognitionSessionScope, RecognitionTask, WardrobeItem, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
 import { getGarmentTaxonomy } from '@/api/taxonomy'
-import { clearRecognitionImagesExcept, createWardrobeItem, getRecognitionTask, getRememberedRecognitionImage, getWardrobeItem, hasRequiredGarmentImage, isSameRecognitionScope, updateWardrobeItem } from '@/api/wardrobe'
-import { fetchPrivateImage, uploadPrivateImage } from '@/api/images'
+import {
+  clearRecognitionImagesExcept,
+  createRecognitionRecoveryRecord,
+  createRecognitionTask,
+  createWardrobeItem,
+  forgetRecognitionImage,
+  getRecognitionTask,
+  getRememberedRecognitionImage,
+  getWardrobeItem,
+  hasRequiredGarmentImage,
+  isRecognitionRecoveryRecord,
+  isSameRecognitionScope,
+  matchesRecognitionRecoveryScope,
+  rememberRecognitionImage,
+  updateWardrobeItem,
+} from '@/api/wardrobe'
+import { compressImage, fetchPrivateImage, uploadPrivateImage } from '@/api/images'
 import { getErrorMessage } from '@/http/tools/enum'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
 import { requireBusinessAccess } from '@/router/access'
@@ -14,15 +29,25 @@ definePage({ style: { navigationBarTitleText: '门店衣物' } })
 const branchStore = useBranchStore()
 const tokenStore = useTokenStore()
 const userStore = useUserStore()
+const taskStorageKey = 'employeeWardrobeRecognitionTask'
 const taxonomy = ref<GarmentTaxonomy | null>(null)
 const taxonomyState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const garmentId = ref<number | null>(null)
 const recognitionTaskId = ref<number | null>(null)
 const imageRef = ref<string | null>(null)
+const compressedImage = ref('')
 const pageState = ref<'ready' | 'loading' | 'error'>('ready')
 const saving = ref(false)
 const saveError = ref('')
 const firstShow = ref(true)
+const recognitionStatus = ref<'idle' | 'uploading' | 'pending' | 'processing' | 'succeeded' | 'failed' | 'timeout' | 'error'>('idle')
+const recognitionTaskError = ref('')
+const candidate = ref<RecognitionTask['result']>(null)
+const confidence = ref<Record<string, number>>({})
+const needsReview = ref(false)
+const pollCount = ref(0)
+let pageVisible = true
+let pollTimer: ReturnType<typeof setTimeout> | null = null
 let pageScope: RecognitionSessionScope | null = null
 const form = reactive({
   categoryId: null as number | null,
@@ -54,6 +79,30 @@ const pickerVisible = computed({
 })
 const canSubmitImage = computed(() => hasRequiredGarmentImage(imageRef.value, form.localImage))
 const topRoleApplicable = computed(() => form.categoryCode === 'tops' || form.categoryCode === 'outerwear')
+const recognitionStatusText = computed(() => ({
+  idle: '',
+  uploading: '正在上传图片并创建识别任务…',
+  pending: '识别任务排队中…',
+  processing: '正在识别衣物属性…',
+  succeeded: '识别完成，请检查并修改候选信息。',
+  failed: recognitionTaskError.value || '识别失败，可重试。',
+  timeout: '等待识别超时，可重新查询。',
+  error: recognitionTaskError.value || '暂时无法读取任务，请检查网络后重试。',
+}[recognitionStatus.value]))
+const confidenceLabels: Record<string, string> = {
+  category: '一级分类',
+  subcategory: '二级分类',
+  color: '主色',
+  secondary_color: '辅色',
+  pattern: '图案',
+  gender: '适用性别',
+  top_role: '上身角色',
+  seasons: '季节',
+  occasions: '场合',
+}
+const confidenceEntries = computed(() => Object.entries(confidence.value)
+  .filter(([key, value]) => confidenceLabels[key] && Number.isFinite(value))
+  .map(([key, value]) => ({ label: confidenceLabels[key], value: Math.round(value * 100) })))
 
 function taxonomyOptions(options: TaxonomyOption[] | undefined) {
   return (options ?? []).map(option => ({ label: option.label, value: String(option.id) }))
@@ -221,10 +270,13 @@ function currentPageScope(): RecognitionSessionScope | null {
 }
 
 function resetFormForSessionChange() {
+  clearPollTimer()
   clearRecognitionImagesExcept(currentPageScope())
+  uni.removeStorageSync(taskStorageKey)
   garmentId.value = null
   recognitionTaskId.value = null
   imageRef.value = null
+  compressedImage.value = ''
   form.categoryId = null
   form.categoryCode = ''
   form.subcategoryId = null
@@ -242,6 +294,12 @@ function resetFormForSessionChange() {
   form.saleStatus = 'unknown'
   form.notes = ''
   form.localImage = ''
+  recognitionStatus.value = 'idle'
+  recognitionTaskError.value = ''
+  candidate.value = null
+  confidence.value = {}
+  needsReview.value = false
+  pollCount.value = 0
   saveError.value = '登录账号或门店已切换，已清除旧会话衣物与图片引用。'
   pageState.value = 'ready'
 }
@@ -256,27 +314,289 @@ function guardPageScope() {
   return true
 }
 
+function clearPollTimer() {
+  if (pollTimer) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
+}
+
+function clearRecoverableTask() {
+  if (recognitionTaskId.value && pageScope)
+    forgetRecognitionImage(recognitionTaskId.value, pageScope)
+  recognitionTaskId.value = null
+  uni.removeStorageSync(taskStorageKey)
+}
+
+function saveRecoverableTask() {
+  const scope = pageScope
+  if (!recognitionTaskId.value || !scope || !isSameRecognitionScope(scope, currentPageScope())) {
+    uni.removeStorageSync(taskStorageKey)
+    return
+  }
+  const record = createRecognitionRecoveryRecord(recognitionTaskId.value, scope)
+  if (record)
+    uni.setStorageSync(taskStorageKey, record)
+}
+
+function applyRecognitionTask(task: RecognitionTask) {
+  if (task.status === 'failed') {
+    recognitionStatus.value = 'failed'
+    recognitionTaskError.value = task.error_message || '识别失败，可重试。'
+    candidate.value = null
+    clearPollTimer()
+    return
+  }
+  if (task.status === 'succeeded' && task.result) {
+    candidate.value = task.result
+    const attributes = task.result.attributes
+    applyTaxonomyFields(attributes)
+    form.gender = attributes.gender || ''
+    form.topRole = attributes.top_role || ''
+    form.source = 'recognition'
+    form.brand = attributes.brand || ''
+    form.size = attributes.size || ''
+    form.price = attributes.price == null ? '' : String(attributes.price)
+    form.saleStatus = 'unknown'
+    form.notes = ''
+    confidence.value = task.result.confidence
+    needsReview.value = task.result.needs_review
+    recognitionStatus.value = 'succeeded'
+    recognitionTaskError.value = imageRef.value ? '' : '已恢复任务结果，但原图引用不可恢复，请重新选择图片。'
+    clearPollTimer()
+    return
+  }
+  recognitionStatus.value = task.status
+}
+
+async function loadRecognitionTask(id: number, ref: string | undefined, scope: RecognitionSessionScope) {
+  if (!isSameRecognitionScope(scope, currentPageScope())) {
+    guardPageScope()
+    return
+  }
+  recognitionTaskId.value = id
+  if (ref) {
+    imageRef.value = ref
+    try {
+      form.localImage = await fetchPrivateImage(ref)
+    }
+    catch {
+      form.localImage = ''
+    }
+  }
+  try {
+    const task = await getRecognitionTask(id)
+    if (!isSameRecognitionScope(scope, currentPageScope())) {
+      guardPageScope()
+      return
+    }
+    if (task.is_simulated) {
+      recognitionStatus.value = 'error'
+      recognitionTaskError.value = '服务端返回了非真实识别任务，此结果不会用于入橱。'
+      return
+    }
+    applyRecognitionTask(task)
+    saveRecoverableTask()
+    if (task.status === 'pending' || task.status === 'processing')
+      startRecognitionPolling()
+  }
+  catch {
+    recognitionStatus.value = 'error'
+    recognitionTaskError.value = '无法读取识别任务，请确认任务仍属于当前账号和门店。'
+  }
+}
+
+function startRecognitionPolling() {
+  if (!pageVisible || !recognitionTaskId.value || pollTimer
+    || (recognitionStatus.value !== 'pending' && recognitionStatus.value !== 'processing')) {
+    return
+  }
+  const scope = pageScope
+  const pollingTaskId = recognitionTaskId.value
+  if (!scope || !isSameRecognitionScope(scope, currentPageScope())) {
+    guardPageScope()
+    return
+  }
+  pollTimer = setTimeout(async () => {
+    pollTimer = null
+    if (!pageVisible || !isSameRecognitionScope(scope, currentPageScope()) || recognitionTaskId.value !== pollingTaskId) {
+      guardPageScope()
+      return
+    }
+    try {
+      const task = await getRecognitionTask(pollingTaskId)
+      if (!pageVisible || !isSameRecognitionScope(scope, currentPageScope()) || recognitionTaskId.value !== pollingTaskId) {
+        guardPageScope()
+        return
+      }
+      if (task.is_simulated) {
+        recognitionStatus.value = 'error'
+        recognitionTaskError.value = '服务端返回了非真实识别任务，此结果不会用于入橱。'
+        return
+      }
+      applyRecognitionTask(task)
+      if (task.status === 'pending' || task.status === 'processing') {
+        pollCount.value += 1
+        if (pollCount.value >= 20) {
+          recognitionStatus.value = 'timeout'
+          clearPollTimer()
+        }
+        else {
+          startRecognitionPolling()
+        }
+      }
+    }
+    catch {
+      recognitionStatus.value = 'error'
+      recognitionTaskError.value = '读取识别进度失败；重新进入页面可恢复任务。'
+      clearPollTimer()
+    }
+  }, 3000)
+}
+
 function chooseImage() {
-  if (!requireBusinessAccess())
+  if (saving.value || pageState.value !== 'ready' || !requireBusinessAccess())
     return
   uni.chooseImage({
     count: 1,
-    sizeType: ['compressed'],
+    sizeType: ['original'],
     sourceType: ['album', 'camera'],
     success: (result) => {
+      clearPollTimer()
+      clearRecoverableTask()
       form.localImage = result.tempFilePaths[0] || ''
       imageRef.value = null
+      compressedImage.value = ''
+      form.source = 'recognition'
+      candidate.value = null
+      recognitionStatus.value = 'idle'
+      recognitionTaskError.value = ''
+      pollCount.value = 0
+      void beginRecognition()
     },
   })
 }
 
-function chooseSource(source: 'manual' | 'store_product') {
-  if (!saving.value && !garmentId.value)
-    form.source = source
+async function beginRecognition() {
+  if (saving.value || !requireBusinessAccess())
+    return
+  const scope = pageScope
+  if (!scope || !isSameRecognitionScope(scope, currentPageScope())) {
+    guardPageScope()
+    return
+  }
+  if (!form.localImage && !imageRef.value) {
+    uni.showToast({ title: '请先拍摄或选择单件衣物图片', icon: 'none' })
+    return
+  }
+  if (recognitionTaskId.value)
+    forgetRecognitionImage(recognitionTaskId.value, scope)
+  recognitionTaskId.value = null
+  uni.removeStorageSync(taskStorageKey)
+  saving.value = true
+  recognitionStatus.value = 'uploading'
+  recognitionTaskError.value = ''
+  try {
+    if (!imageRef.value) {
+      if (!compressedImage.value)
+        compressedImage.value = await compressImage(form.localImage)
+      const uploaded = await uploadPrivateImage(compressedImage.value)
+      if (!isSameRecognitionScope(scope, currentPageScope())) {
+        guardPageScope()
+        return
+      }
+      imageRef.value = uploaded.url
+    }
+    const created = await createRecognitionTask(imageRef.value)
+    if (!isSameRecognitionScope(scope, currentPageScope())) {
+      guardPageScope()
+      return
+    }
+    if (created.is_simulated) {
+      recognitionStatus.value = 'error'
+      recognitionTaskError.value = '服务端未创建真实识别任务。'
+      return
+    }
+    recognitionTaskId.value = created.task_id
+    rememberRecognitionImage(created.task_id, imageRef.value, scope)
+    saveRecoverableTask()
+    recognitionStatus.value = created.status
+    candidate.value = null
+    pollCount.value = 0
+    if (created.status === 'pending' || created.status === 'processing')
+      startRecognitionPolling()
+    else
+      await loadRecognitionTask(created.task_id, imageRef.value, scope)
+  }
+  catch (error) {
+    recognitionStatus.value = 'error'
+    recognitionTaskError.value = getErrorMessage(error, '上传或创建识别任务失败，已保留图片，可重试。')
+  }
+  finally {
+    saving.value = false
+  }
 }
 
-function openManualEntry() {
-  uni.redirectTo({ url: '/pages/wardrobe/add' })
+async function queryOrRetryRecognition() {
+  if (recognitionTaskId.value && (recognitionStatus.value === 'timeout' || recognitionStatus.value === 'error')) {
+    const scope = pageScope
+    if (!scope || !isSameRecognitionScope(scope, currentPageScope())) {
+      guardPageScope()
+      return
+    }
+    const existingTaskId = recognitionTaskId.value
+    saving.value = true
+    recognitionStatus.value = 'pending'
+    recognitionTaskError.value = ''
+    try {
+      await loadRecognitionTask(existingTaskId, getRememberedRecognitionImage(existingTaskId, scope), scope)
+    }
+    finally {
+      saving.value = false
+    }
+    return
+  }
+  await beginRecognition()
+}
+
+function switchToManualEntry() {
+  clearPollTimer()
+  clearRecoverableTask()
+  form.source = 'manual'
+  recognitionStatus.value = 'idle'
+  recognitionTaskError.value = ''
+  candidate.value = null
+  confidence.value = {}
+  needsReview.value = false
+  saveError.value = ''
+}
+
+function removePhoto() {
+  if (saving.value)
+    return
+  clearPollTimer()
+  clearRecoverableTask()
+  form.localImage = ''
+  compressedImage.value = ''
+  imageRef.value = null
+  form.source = 'manual'
+  recognitionStatus.value = 'idle'
+  recognitionTaskError.value = ''
+  candidate.value = null
+  confidence.value = {}
+  needsReview.value = false
+  saveError.value = ''
+}
+
+function chooseSource(source: 'manual' | 'store_product') {
+  if (!saving.value && !garmentId.value) {
+    form.source = source
+    if (recognitionTaskId.value) {
+      clearRecoverableTask()
+      recognitionStatus.value = 'idle'
+      candidate.value = null
+    }
+  }
 }
 
 function applyTaxonomyFields(item: TaxonomySnapshot) {
@@ -353,70 +673,6 @@ async function loadEditItem(id: number) {
   }
 }
 
-async function loadRecognitionCandidate(taskId: number) {
-  const scope = pageScope
-  if (!scope)
-    return
-  pageState.value = 'loading'
-  recognitionTaskId.value = taskId
-  try {
-    const task = await getRecognitionTask(taskId)
-    if (!isSameRecognitionScope(scope, currentPageScope())) {
-      resetFormForSessionChange()
-      pageScope = currentPageScope()
-      return
-    }
-    if (task.is_simulated) {
-      pageState.value = 'error'
-      saveError.value = '服务端返回了非真实识别任务，此结果不会用于入橱。'
-      return
-    }
-    if (task.status !== 'succeeded' || !task.result) {
-      pageState.value = 'error'
-      saveError.value = task.status === 'failed' ? task.error_message || '识别未成功，请重试或手动录入。' : '识别仍在处理中，请返回识别页查看进度。'
-      return
-    }
-    const attributes = task.result.attributes
-    applyTaxonomyFields(attributes)
-    form.gender = attributes.gender || ''
-    form.topRole = attributes.top_role || ''
-    form.source = 'recognition'
-    form.brand = attributes.brand || ''
-    form.size = attributes.size || ''
-    form.price = attributes.price == null ? '' : String(attributes.price)
-    form.saleStatus = 'unknown'
-    form.notes = ''
-    imageRef.value = getRememberedRecognitionImage(taskId, scope) || null
-    if (imageRef.value) {
-      try {
-        form.localImage = await fetchPrivateImage(imageRef.value)
-        saveError.value = ''
-      }
-      catch {
-        saveError.value = '原图片暂时无法读取，确认保存仍会保留已授权的原图引用。'
-      }
-      if (!isSameRecognitionScope(scope, currentPageScope())) {
-        resetFormForSessionChange()
-        pageScope = currentPageScope()
-        return
-      }
-    }
-    else {
-      saveError.value = '此任务的原图引用不可恢复；请从识别页确认，或重新手动录入。'
-    }
-    pageState.value = 'ready'
-  }
-  catch {
-    if (!isSameRecognitionScope(scope, currentPageScope())) {
-      resetFormForSessionChange()
-      pageScope = currentPageScope()
-      return
-    }
-    pageState.value = 'error'
-    saveError.value = '无法读取识别任务，请确认任务仍属于当前账号和门店。'
-  }
-}
-
 onLoad((options) => {
   if (!requireBusinessAccess())
     return
@@ -429,11 +685,18 @@ onLoad((options) => {
   }
   const id = Number(options?.id)
   const taskId = Number(options?.taskId)
+  const savedValue: unknown = uni.getStorageSync(taskStorageKey)
+  const saved = isRecognitionRecoveryRecord(savedValue) && matchesRecognitionRecoveryScope(savedValue, pageScope)
+    ? savedValue
+    : null
   if (Number.isSafeInteger(id) && id > 0) {
     void loadEditItem(id)
   }
   else if (Number.isSafeInteger(taskId) && taskId > 0) {
-    void loadRecognitionCandidate(taskId)
+    void loadRecognitionTask(taskId, getRememberedRecognitionImage(taskId, pageScope), pageScope)
+  }
+  else if (saved) {
+    void loadRecognitionTask(saved.taskId, getRememberedRecognitionImage(saved.taskId, pageScope), pageScope)
   }
   else if (typeof options?.imageRef === 'string' && options.imageRef) {
     try {
@@ -452,16 +715,31 @@ onLoad((options) => {
 })
 
 onShow(() => {
+  pageVisible = true
   guardPageScope()
   if (firstShow.value) {
     firstShow.value = false
     return
   }
   guardPageScope()
+  if (recognitionTaskId.value
+    && (recognitionStatus.value === 'pending' || recognitionStatus.value === 'processing'
+      || recognitionStatus.value === 'timeout' || recognitionStatus.value === 'error')) {
+    pollCount.value = 0
+    recognitionStatus.value = 'pending'
+    startRecognitionPolling()
+  }
 })
 
 onHide(() => {
+  pageVisible = false
+  clearPollTimer()
   guardPageScope()
+})
+
+onUnload(() => {
+  pageVisible = false
+  clearPollTimer()
 })
 
 async function savePiece() {
@@ -492,7 +770,8 @@ async function savePiece() {
     uni.showToast({ title: '请填写有效的非负价格', icon: 'none' })
     return
   }
-  if (form.source === 'recognition' && (!recognitionTaskId.value || !imageRef.value)) {
+  if (form.source === 'recognition'
+    && (recognitionStatus.value !== 'succeeded' || !recognitionTaskId.value || !imageRef.value)) {
     uni.showToast({ title: '无法恢复识别原图，请重新识别或手动录入', icon: 'none' })
     return
   }
@@ -575,6 +854,8 @@ async function savePiece() {
       pageScope = currentPageScope()
       return
     }
+    if (form.source === 'recognition')
+      clearRecoverableTask()
     uni.showToast({ title: garmentId.value ? '衣物已更新' : '衣物已添加', icon: 'success' })
     setTimeout(() => uni.navigateBack(), 300)
   }
@@ -606,16 +887,42 @@ async function savePiece() {
         <text class="photo-icon">＋</text><text class="photo-title">添加衣物照片</text><text class="photo-note">拍照或从相册选择</text>
       </view>
     </view>
+    <wd-button v-if="imageRef && form.localImage" block variant="plain" :disabled="saving" @click="removePhoto">
+      移除照片
+    </wd-button>
+
+    <view v-if="recognitionStatusText" class="task-status" :class="`status-${recognitionStatus}`">
+      <view v-if="recognitionStatus === 'uploading' || recognitionStatus === 'pending' || recognitionStatus === 'processing'" class="loading-indicator" role="status">
+        <view class="loading-spinner" aria-hidden="true" />
+        <text>{{ recognitionStatusText }}</text>
+      </view>
+      <text v-else>{{ recognitionStatusText }}</text>
+      <text v-if="recognitionTaskId" class="task-id">任务编号：{{ recognitionTaskId }}</text>
+    </view>
+    <view v-if="recognitionStatus === 'failed' || recognitionStatus === 'timeout' || recognitionStatus === 'error'" class="recognition-actions">
+      <wd-button block type="primary" :loading="saving" :disabled="saving || (!recognitionTaskId && !form.localImage && !imageRef)" @click="queryOrRetryRecognition">
+        {{ recognitionStatus === 'failed' ? '重试识别' : '重新查询 / 重试识别' }}
+      </wd-button>
+      <wd-button v-if="recognitionStatus === 'failed'" block variant="plain" :disabled="saving" @click="switchToManualEntry">
+        改为手动录入
+      </wd-button>
+    </view>
+    <view v-if="candidate" class="candidate-summary">
+      <view class="candidate-heading">
+        <text class="candidate-title">检查识别建议</text>
+        <text v-if="needsReview" class="review-tag">建议复核</text>
+      </view>
+      <view v-if="confidenceEntries.length" class="confidence-list">
+        <text v-for="entry in confidenceEntries" :key="entry.label" class="confidence-pill">{{ entry.label }} {{ entry.value }}%</text>
+      </view>
+    </view>
 
     <view v-if="pageState === 'loading'" class="form-card status-card">
       正在读取衣物信息…
     </view>
     <view v-else-if="pageState === 'error'" class="form-card status-card">
       <text>{{ saveError || '衣物信息加载失败。' }}</text>
-      <wd-button v-if="recognitionTaskId" class="manual-button" size="small" @click="openManualEntry">
-        改为手动录入
-      </wd-button>
-      <wd-button v-else class="manual-button" size="small" @click="loadEditItem(garmentId || 0)">
+      <wd-button v-if="!recognitionTaskId" class="manual-button" size="small" @click="loadEditItem(garmentId || 0)">
         重试
       </wd-button>
     </view>
@@ -685,7 +992,7 @@ async function savePiece() {
       size="large"
       round
       :loading="saving"
-      :disabled="saving || !canSubmitImage || (form.source === 'recognition' && !imageRef)"
+      :disabled="saving || !canSubmitImage || (form.source === 'recognition' && (recognitionStatus !== 'succeeded' || !imageRef))"
       @click="savePiece"
     >
       {{ saving ? '正在保存…' : '保存衣物 ↗' }}
@@ -838,5 +1145,87 @@ async function savePiece() {
 }
 .photo-card.disabled {
   opacity: 0.6;
+}
+.task-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  margin-top: 22rpx;
+  padding: 22rpx;
+  border-radius: 14rpx;
+  background: #e9eee9;
+  color: #526554;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+.loading-indicator {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.loading-spinner {
+  width: 28rpx;
+  height: 28rpx;
+  flex: 0 0 28rpx;
+  border: 3rpx solid #d7dfd6;
+  border-top-color: #435b49;
+  border-radius: 50%;
+  animation: loading-spin 0.8s linear infinite;
+}
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.status-failed,
+.status-error,
+.status-timeout {
+  color: #8e493f;
+  background: #f6e8e5;
+}
+.task-id {
+  color: #8b948b;
+  font-size: 21rpx;
+}
+.recognition-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-top: 24rpx;
+}
+.candidate-summary {
+  margin-top: 28rpx;
+  padding: 24rpx;
+  border-radius: 18rpx;
+  background: #fff;
+}
+.candidate-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.candidate-title {
+  font-size: 29rpx;
+  font-weight: 650;
+}
+.review-tag {
+  padding: 8rpx 14rpx;
+  border-radius: 24rpx;
+  color: #90513d;
+  background: #faeee8;
+  font-size: 21rpx;
+}
+.confidence-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+.confidence-pill {
+  padding: 8rpx 12rpx;
+  border-radius: 22rpx;
+  color: #536751;
+  background: #edf2eb;
+  font-size: 20rpx;
 }
 </style>

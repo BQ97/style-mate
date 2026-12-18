@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
   delete: vi.fn(),
   defaultSubject: vi.fn(),
+  getSubject: vi.fn(),
   uploadSubject: vi.fn(),
   retrySubject: vi.fn(),
   setDefault: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('@/api/try-on', async (importOriginal) => {
     listTryOnTasks: mocks.history,
     deleteTryOnTask: mocks.delete,
     getDefaultCustomerSubject: mocks.defaultSubject,
+    getCustomerSubject: mocks.getSubject,
     uploadCustomerSubject: mocks.uploadSubject,
     retryCustomerSubject: mocks.retrySubject,
     setDefaultCustomerSubject: mocks.setDefault,
@@ -81,6 +83,7 @@ beforeEach(() => {
   mocks.history.mockReset().mockResolvedValue({ data: [task], lastPage: 1 })
   mocks.delete.mockReset().mockResolvedValue(undefined)
   mocks.defaultSubject.mockReset().mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })
+  mocks.getSubject.mockReset()
   mocks.uploadSubject.mockReset()
   mocks.retrySubject.mockReset()
   mocks.setDefault.mockReset().mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })
@@ -120,7 +123,9 @@ describe('try-on page', () => {
     await wrapper.findAll('view').find(item => item.text().includes('外套 ·') && item.classes().includes('items-center'))!.trigger('click')
     await button(wrapper, '创建试穿任务').trigger('click')
     await flushPromises()
-    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 12, garment_ids: [4, 5] })
+    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 12, garment_ids: [4, 5], apply_as_default_subject: false })
+    expect(mocks.uploadSubject).not.toHaveBeenCalled()
+    expect(mocks.getSubject).not.toHaveBeenCalled()
     mocks.token.validToken = 'b'
     await flushPromises()
     expect(wrapper.text()).not.toContain('任务 #7')
@@ -160,12 +165,10 @@ describe('try-on page', () => {
         errMsg: 'chooseMedia:ok',
       })
     })
-    await button(wrapper, '选择本人照片').trigger('click')
     mocks.uploadSubject.mockRejectedValueOnce(new Error('主体分析失败'))
-    await button(wrapper, '上传并分析').trigger('click')
+    await button(wrapper, '选择本人照片').trigger('click')
     await flushPromises()
-    await button(wrapper, '创建试穿任务').trigger('click')
-    expect(wrapper.text()).toContain('请先上传并完成本人照片主体分析')
+    expect(button(wrapper, '创建试穿任务').attributes('disabled')).toBeDefined()
     expect(mocks.create).not.toHaveBeenCalled()
     unload()
     wrapper.unmount()
@@ -184,7 +187,6 @@ describe('try-on page', () => {
       })
     })
     await button(wrapper, '选择本人照片').trigger('click')
-    await button(wrapper, '上传并分析').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('照片外观候选：女')
     unload()
@@ -225,12 +227,94 @@ describe('try-on page', () => {
       })
     })
     await button(wrapper, '选择本人照片').trigger('click')
-    await button(wrapper, '上传并分析').trigger('click')
     mocks.token.validToken = 'other-account'
     resolve({ subject_id: 99, subject_analysis_task_id: 101, image_url: 'subjects/private.jpg', status: 'succeeded', error_code: null, error_message: null })
     await flushPromises()
     expect(wrapper.text()).not.toContain('主体分析已完成')
     expect(wrapper.text()).not.toContain('subjects/private.jpg')
+    unload()
+    wrapper.unmount()
+  })
+  it('polls a pending subject analysis and submits the try-on once', async () => {
+    vi.useFakeTimers()
+    mocks.uploadSubject.mockResolvedValue({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'pending', appearance_gender: null, error_code: null, error_message: null })
+    mocks.getSubject.mockResolvedValueOnce({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'processing', appearance_gender: null, error_code: null, error_message: null })
+      .mockResolvedValueOnce({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null })
+    const wrapper = mount(Page, options)
+    load({ outfit_id: '3' })
+    show()
+    await flushPromises()
+    vi.mocked(uni.chooseMedia).mockImplementation((options) => {
+      options.success?.({
+        tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 10, fileType: 'image', duration: 0, height: 1, width: 1, thumbTempFilePath: '' }],
+        type: 'image',
+        errMsg: 'chooseMedia:ok',
+      })
+    })
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('正在分析您的体型与主体特征')
+    expect(wrapper.find('.loading-spinner').exists()).toBe(true)
+    expect(button(wrapper, '创建试穿任务').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect(mocks.create).toHaveBeenCalledOnce()
+    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 13, outfit_id: 3, apply_as_default_subject: false })
+    unload()
+    wrapper.unmount()
+  })
+  it('keeps failed subject analysis out of try-on creation and resumes after retry', async () => {
+    mocks.uploadSubject.mockResolvedValue({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'failed', appearance_gender: null, error_code: 'analysis_failed', error_message: '分析未完成' })
+    mocks.retrySubject.mockResolvedValue({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'processing', appearance_gender: null, error_code: null, error_message: null })
+    mocks.getSubject.mockResolvedValue({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null })
+    const wrapper = mount(Page, options)
+    load({ outfit_id: '3' })
+    show()
+    await flushPromises()
+    vi.mocked(uni.chooseMedia).mockImplementation((options) => {
+      options.success?.({
+        tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 10, fileType: 'image', duration: 0, height: 1, width: 1, thumbTempFilePath: '' }],
+        type: 'image',
+        errMsg: 'chooseMedia:ok',
+      })
+    })
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('分析未完成')
+    expect(button(wrapper, '创建试穿任务').attributes('disabled')).toBeDefined()
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    await button(wrapper, '重试主体分析').trigger('click')
+    await flushPromises()
+    expect(mocks.retrySubject).toHaveBeenCalledWith(13)
+    expect(mocks.getSubject).toHaveBeenCalledWith(13)
+    expect(mocks.create).toHaveBeenCalledOnce()
+    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 13, outfit_id: 3, apply_as_default_subject: false })
+    unload()
+    wrapper.unmount()
+  })
+  it('applies a successful new subject as the default only when requested', async () => {
+    let resolve!: (value: { subject_id: number, subject_analysis_task_id: number, image_url: string, status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null }) => void
+    mocks.uploadSubject.mockReturnValue(new Promise((done) => {
+      resolve = done
+    }))
+    const wrapper = mount(Page, options)
+    load({ outfit_id: '3' })
+    show()
+    await flushPromises()
+    vi.mocked(uni.chooseMedia).mockImplementation((options) => {
+      options.success?.({
+        tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 10, fileType: 'image', duration: 0, height: 1, width: 1, thumbTempFilePath: '' }],
+        type: 'image',
+        errMsg: 'chooseMedia:ok',
+      })
+    })
+    await button(wrapper, '选择本人照片').trigger('click')
+    await button(wrapper, '应用为我的默认主体').trigger('click')
+    resolve({ subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null })
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith({ subject_id: 13, outfit_id: 3, apply_as_default_subject: true })
     unload()
     wrapper.unmount()
   })
@@ -256,6 +340,7 @@ describe('try-on page', () => {
     const modal = vi.mocked(uni.showModal).mock.calls.at(-1)![0]!
     modal.success?.({ confirm: true, cancel: false, errMsg: '' })
     await flushPromises()
+    expect(button(wrapper, '创建试穿任务').attributes('disabled')).toBeUndefined()
     await button(wrapper, '创建试穿任务').trigger('click')
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledTimes(2)

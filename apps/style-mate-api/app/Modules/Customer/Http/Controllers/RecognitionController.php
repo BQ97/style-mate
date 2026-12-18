@@ -3,6 +3,7 @@
 namespace App\Modules\Customer\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Customer\SetProfileDefaultSubjectRequest;
 use App\Http\Requests\Shared\RecognitionTaskRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
 use App\Http\Requests\Shared\SubjectPhotoRequest;
@@ -72,6 +73,19 @@ class RecognitionController extends Controller
                 $subject,
                 $validated['expected_default_subject_id'],
             );
+    }
+
+    #[Post('subjects/{subjectId}/profile-default', name: 'customer.subject.set-profile-default')]
+    public function setProfileDefaultSubject(
+        int $subjectId,
+        SetProfileDefaultSubjectRequest $request,
+        SubjectPhotoIssuer $subjects,
+    ): array {
+        return $subjects->setProfileDefault(
+            $request->user(),
+            $subjectId,
+            $request->validated('expected_default_subject_id'),
+        );
     }
 
     /**

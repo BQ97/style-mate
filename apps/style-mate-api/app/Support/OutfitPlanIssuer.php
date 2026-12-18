@@ -63,6 +63,8 @@ class OutfitPlanIssuer
 
         [$task, $created, $entitlementError] = DB::transaction(function () use ($actor, $storeId, $input, $garments, $taxonomyVersionId): array {
             $actor->newQuery()->whereKey($actor->id)->lockForUpdate()->first();
+            $idempotencyKey = $input['idempotency_key'] ?? null;
+            unset($input['idempotency_key']);
             $taskInput = [
                 ...$input,
                 ...$this->taxonomy->conditionCodes($input, $taxonomyVersionId),
@@ -70,10 +72,12 @@ class OutfitPlanIssuer
                 'taxonomy_version_id' => $taxonomyVersionId,
                 'candidate_ids' => $garments->pluck('id')->all(),
             ];
+            $requestFingerprint = hash('sha256', json_encode($taskInput, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            $taskInput['request_fingerprint'] = $requestFingerprint;
+
             $tasks = AiTask::query()->where('task_type', 'outfit')
                 ->where('store_id', $storeId)
-                ->where('input->operation', 'plan')
-                ->whereIn('status', ['pending', 'processing']);
+                ->where('input->operation', 'plan');
 
             if ($actor instanceof Employee) {
                 $tasks->where('created_by_employee_id', $actor->id);
@@ -81,10 +85,25 @@ class OutfitPlanIssuer
                 $tasks->where('created_by_customer_id', $actor->id);
             }
 
-            $existing = $tasks->latest('id')->limit(20)->get()->first(fn (AiTask $task): bool => $task->input === $taskInput);
+            if ($idempotencyKey !== null) {
+                $tasks->where('input->idempotency_key', $idempotencyKey);
+            } else {
+                $tasks->whereIn('status', ['pending', 'processing'])
+                    ->where('input->request_fingerprint', $requestFingerprint);
+            }
+
+            $existing = $tasks->latest('id')->first();
 
             if ($existing !== null) {
+                if ($idempotencyKey !== null && ($existing->input['request_fingerprint'] ?? null) !== $requestFingerprint) {
+                    return [null, false, [409, '相同幂等编号已用于不同的穿搭条件。']];
+                }
+
                 return [$existing, false, null];
+            }
+
+            if ($idempotencyKey !== null) {
+                $taskInput['idempotency_key'] = $idempotencyKey;
             }
 
             if (($entitlementError = $this->entitlement->creationError($actor, $storeId, 'plan')) !== null) {
@@ -216,6 +235,8 @@ class OutfitPlanIssuer
             'status' => $task->status,
             'is_simulated' => false,
             'plan_gender' => $task->input['plan_gender'] ?? null,
+            'outfit_id' => $task->result['outfit_id'] ?? null,
+            'summary' => $task->result['summary'] ?? '',
             'result' => $task->status === 'succeeded' ? $task->result : null,
             'error_code' => $task->status === 'failed' ? $task->error_code : null,
             'error_message' => $task->status === 'failed' ? $task->error_message : null,

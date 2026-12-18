@@ -7,6 +7,7 @@ use App\Http\Requests\Customer\OutfitGenerationRequest;
 use App\Http\Requests\Customer\OutfitIndexRequest;
 use App\Http\Requests\Customer\OutfitStoreRequest;
 use App\Http\Requests\Customer\OutfitUpdateRequest;
+use App\Http\Requests\Shared\PaginatedRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
@@ -117,6 +118,26 @@ class OutfitController extends Controller
         }
 
         return $outfit === null ? [404, '方案不存在。'] : [200, $outfits->present($outfit)];
+    }
+
+    /**
+     * 查询本人创建的方案假人图和试穿结果，按生成顺序分页。
+     *
+     * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
+     */
+    #[Get('outfits/{outfitId}/results', name: 'customer.outfit.results')]
+    public function results(int $outfitId, PaginatedRequest $request, OutfitStore $outfits, VisualTaskIssuer $visuals): array
+    {
+        $customer = $request->user();
+        $outfit = $outfits->visible($customer, null)->find($outfitId);
+
+        if ($outfit === null) {
+            return [404, '方案不存在。'];
+        }
+
+        Gate::authorize('view', $outfit);
+
+        return [200, $visuals->resultsForOutfit($customer, null, $outfit->id, $request->validated())];
     }
 
     /**

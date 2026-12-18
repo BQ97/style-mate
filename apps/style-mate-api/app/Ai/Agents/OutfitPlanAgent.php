@@ -54,6 +54,7 @@ class OutfitPlanAgent implements Agent, HasStructuredOutput
                 'reason' => $schema->string()->max(500)->required(),
             ]))->required(),
             'description' => $schema->string()->max(2000)->required(),
+            'summary' => $schema->string()->max(240)->required(),
         ];
     }
 }

@@ -17,6 +17,7 @@ class OutfitGenerationRequest extends BasicRequest
         return array_merge($this->routeParameterRules(), [
             'source' => ['required', 'in:personal_wardrobe,store_wardrobe,store_products,mixed'],
             'plan_gender' => ['required', 'in:male,female'],
+            'idempotency_key' => ['sometimes', 'string', 'min:8', 'max:100'],
             'occasion_id' => ['required', ...$taxonomy->validationRule('occasion')],
             'style' => ['nullable', 'string', 'max:100'],
             'budget_max' => ['nullable', 'numeric', 'min:0'],

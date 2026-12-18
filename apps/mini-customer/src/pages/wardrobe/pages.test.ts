@@ -12,7 +12,7 @@ vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 
 let show: () => void
 let load: (query: { id: string }) => void
-const item = garmentFixture({ notes: '备注' })
+const item = garmentFixture({ notes: '备注', gender: 'female', top_role: 'inner' })
 const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' }, 'wd-empty': true, 'wd-cell': { props: ['title', 'value'], template: '<div>{{ title }}: {{ value }}</div>' } } } }
 const button = (wrapper: ReturnType<typeof mount>, text: string) => wrapper.findAll('button').find(item => item.text() === text)!
 
@@ -55,6 +55,7 @@ describe('wardrobe pages', () => {
     expect(mocks.page).toHaveBeenLastCalledWith(1, 20, { category_id: 1, color_id: 2, season_id: 3, occasion_id: 5, source: 'manual' })
     expect(wrapper.text()).toContain('上衣')
     expect(wrapper.text()).toContain('黑色 · 春季')
+    expect(wrapper.text()).toContain('女装 · 可作内搭')
     const card = wrapper.findComponent({ name: 'GarmentImage' }).element.parentElement?.parentElement
     expect(card).toBeTruthy()
     card!.click()

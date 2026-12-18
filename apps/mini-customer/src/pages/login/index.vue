@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import packageInfo from '../../../package.json'
 import { onLoad } from '@dcloudio/uni-app'
 import { useTokenStore } from '@/store/token'
 import { tabbarList } from '@/tabbar/config'
@@ -22,6 +23,7 @@ const tokenStore = useTokenStore()
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 const returnTarget = ref('')
+const version = packageInfo.version
 
 onLoad((query) => {
   returnTarget.value = typeof query?.redirect === 'string'
@@ -69,8 +71,14 @@ function navigateAfterLogin() {
   uni.reLaunch({ url: target })
 }
 
-function backHome() {
-  uni.switchTab({ url: '/pages/index/index' })
+function continueAsGuest() {
+  if (isSubmitting.value) {
+    return
+  }
+  uni.switchTab({
+    url: '/pages/index/index',
+    fail: () => uni.showToast({ title: '返回首页失败，请重试', icon: 'none' }),
+  })
 }
 
 async function handlePhoneNumber(event: PhoneNumberEvent) {
@@ -118,7 +126,7 @@ async function handlePhoneNumber(event: PhoneNumberEvent) {
 </script>
 
 <template>
-  <view class="login-page min-h-screen flex flex-col bg-[#f1f1f1] px-6 pt-18 text-[#252b25] pb-safe">
+  <view class="login-page flex flex-col bg-[#f1f1f1] px-6 pt-18 text-[#252b25] pb-safe">
     <view class="mt-14">
       <text class="block text-[23rpx] text-[#8a938a] tracking-wide">STYLE MATE</text>
       <text class="mt-3 block text-[48rpx] font-semibold">欢迎回来</text>
@@ -127,7 +135,7 @@ async function handlePhoneNumber(event: PhoneNumberEvent) {
       </text>
     </view>
 
-    <view class="mt-12 rounded-[22rpx] bg-white p-5">
+    <view class="mt-12">
       <!-- #ifdef MP-WEIXIN -->
       <button
         class="phone-login-button"
@@ -138,24 +146,21 @@ async function handlePhoneNumber(event: PhoneNumberEvent) {
       >
         {{ isSubmitting ? '正在登录…' : '微信手机号一键登录' }}
       </button>
+      <text v-if="errorMessage" class="mt-4 block text-center text-[24rpx] text-[#b54747] leading-relaxed">
+        {{ errorMessage }}
+      </text>
+      <button class="guest-button mt-4" :disabled="isSubmitting" @click="continueAsGuest">
+        暂不登录
+      </button>
       <!-- #endif -->
       <!-- #ifndef MP-WEIXIN -->
       <text class="block text-center text-[26rpx] text-[#68756a] leading-relaxed">
         微信手机号登录仅支持微信小程序，请在微信小程序中继续。
       </text>
       <!-- #endif -->
-      <text v-if="errorMessage" class="mt-4 block text-center text-[24rpx] text-[#b54747] leading-relaxed">
-        {{ errorMessage }}
+      <text class="version-tip mt-6 block text-center text-[22rpx] text-[#899189] leading-relaxed">
+        v{{ version }}
       </text>
-      <text class="mt-4 block text-center text-[22rpx] text-[#899189] leading-relaxed">
-        登录即表示你授权使用微信手机号识别顾客账号。
-      </text>
-    </view>
-
-    <view class="mt-auto pt-12">
-      <wd-button variant="plain" block @click="backHome">
-        返回首页
-      </wd-button>
     </view>
   </view>
 </template>
@@ -180,6 +185,27 @@ async function handlePhoneNumber(event: PhoneNumberEvent) {
 
 .phone-login-button.is-loading,
 .phone-login-button[disabled] {
+  opacity: 0.6;
+}
+
+.guest-button {
+  width: 100%;
+  min-height: 92rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid #435b49;
+  border-radius: 48rpx;
+  background: transparent;
+  color: #435b49;
+  font-size: 30rpx;
+  font-weight: 600;
+  line-height: 88rpx;
+}
+
+.guest-button::after {
+  border: 0;
+}
+
+.guest-button[disabled] {
   opacity: 0.6;
 }
 </style>

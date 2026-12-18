@@ -4,12 +4,16 @@ namespace App\Jobs;
 
 use App\Ai\Agents\OutfitPlanAgent;
 use App\Models\AiTask;
+use App\Models\Customer;
+use App\Models\Employee;
 use App\Support\AiTaskAttemptRecorder;
 use App\Support\CurrentStore;
 use App\Support\OutfitComposition;
 use App\Support\OutfitPlanIssuer;
+use App\Support\OutfitStore;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Ai\Responses\AgentResponse;
 use Throwable;
@@ -37,7 +41,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(OutfitPlanIssuer $issuer, CurrentStore $currentStore): void
+    public function handle(OutfitPlanIssuer $issuer, CurrentStore $currentStore, OutfitStore $outfits): void
     {
         $task = AiTask::query()->find($this->taskId);
 
@@ -46,10 +50,10 @@ class ProcessOutfitPlanTask implements ShouldQueue
             return;
         }
 
-        app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $issuer, $currentStore));
+        app(AiTaskAttemptRecorder::class)->record($task, fn () => $this->process($task, $issuer, $currentStore, $outfits));
     }
 
-    private function process(AiTask $task, OutfitPlanIssuer $issuer, CurrentStore $currentStore): ?AgentResponse
+    private function process(AiTask $task, OutfitPlanIssuer $issuer, CurrentStore $currentStore, OutfitStore $outfits): ?AgentResponse
     {
         $task->update(['status' => 'processing', 'error_code' => null, 'error_message' => null]);
         $actor = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
@@ -171,8 +175,10 @@ class ProcessOutfitPlanTask implements ShouldQueue
         $output = $response->toArray();
         $items = $output['items'] ?? null;
 
-        if (! is_array($items) || count($items) < 1 || count($items) > 4 || ! is_string($output['description'] ?? null)
-            || mb_strlen($output['description']) > 2000) {
+        if (! is_array($items) || count($items) < 1 || count($items) > 4
+            || ! is_string($output['description'] ?? null) || trim($output['description']) === ''
+            || mb_strlen($output['description']) > 2000 || ! is_string($output['summary'] ?? null)
+            || trim($output['summary']) === '' || mb_strlen($output['summary']) > 60) {
             $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果无法使用，请重试。']);
 
             return $response;
@@ -260,11 +266,41 @@ class ProcessOutfitPlanTask implements ShouldQueue
 
             return $item;
         }, $items);
-        $task->update(['status' => 'succeeded', 'result' => [
-            'items' => $items,
-            'description' => trim($output['description']),
-            'plan_gender' => $planGender,
-        ]]);
+        DB::transaction(function () use ($task, $actor, $outfits, $items, $output, $planGender, $taxonomy): void {
+            $lockedTask = AiTask::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+
+            if (in_array($lockedTask->status, ['succeeded', 'failed'], true)) {
+                return;
+            }
+
+            $outfitId = null;
+
+            if ($actor instanceof Customer || $actor instanceof Employee) {
+                $outfit = $outfits->createGenerated(
+                    $actor,
+                    $task->store_id,
+                    array_map(fn (array $item): array => [
+                        'garment_id' => $item['garment_id'],
+                        'position' => $item['position'],
+                        'reason' => $item['reason'],
+                    ], $items),
+                    trim($output['summary']),
+                    trim($output['description']),
+                    $planGender,
+                    $task->taxonomy_version_id,
+                    $taxonomy->withConditionCodes($task->input, $task->taxonomy_version_id),
+                );
+                $outfitId = $outfit->id;
+            }
+
+            $lockedTask->update(['status' => 'succeeded', 'result' => [
+                'outfit_id' => $outfitId,
+                'summary' => trim($output['summary']),
+                'items' => $items,
+                'description' => trim($output['description']),
+                'plan_gender' => $planGender,
+            ]]);
+        });
 
         return $response;
     }

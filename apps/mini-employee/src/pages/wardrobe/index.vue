@@ -252,11 +252,6 @@ function openAddPage() {
   if (requireBusinessAccess())
     uni.navigateTo({ url: '/pages/wardrobe/add' })
 }
-
-function openRecognition() {
-  if (requireBusinessAccess())
-    uni.navigateTo({ url: '/pages/wardrobe/recognize' })
-}
 </script>
 
 <template>
@@ -336,9 +331,6 @@ function openRecognition() {
     </view>
     <view v-else-if="requestState === 'ready' && page < lastPage" class="load-more" @click="loadNextPage">
       加载更多
-    </view>
-    <view class="secondary-action" @click="openRecognition">
-      拍照识别单件衣物 ↗
     </view>
     <wd-button class="add-button" type="primary" size="large" round @click="openAddPage">
       ＋ 添加衣物

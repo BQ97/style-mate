@@ -189,7 +189,11 @@ class OutfitStore
             $locked->save();
         });
 
-        return [200, ['outfit_id' => $outfit->id, 'status' => 'saved']];
+        return [200, [
+            'outfit_id' => $outfit->id,
+            'summary' => $outfit->summary ?? '',
+            'status' => 'saved',
+        ]];
     }
 
     /**
@@ -201,11 +205,68 @@ class OutfitStore
             return [422, '方案组合不符合要求，请重新选择衣物。'];
         }
 
-        if ($outfit->status !== 'saved') {
-            $outfit->update(['status' => 'saved']);
+        DB::transaction(function () use ($outfit): void {
+            $locked = Outfit::query()->whereKey($outfit->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'saved') {
+                $locked->update(['status' => 'saved']);
+            }
+        });
+
+        return [200, [
+            'outfit_id' => $outfit->id,
+            'summary' => $outfit->summary ?? '',
+            'status' => 'saved',
+        ]];
+    }
+
+    /**
+     * Persist a completed plan and its garment snapshots.
+     *
+     * @param  list<array{garment_id: int, position: int, reason: string}>  $items
+     */
+    public function createGenerated(
+        Employee|Customer $actor,
+        ?int $storeId,
+        array $items,
+        string $summary,
+        string $description,
+        string $planGender,
+        int $taxonomyVersionId,
+        array $conditions,
+    ): Outfit {
+        $validatedItems = $this->validatedItems($actor, $storeId, array_map(
+            fn (array $item): array => Arr::only($item, ['garment_id', 'position']),
+            $items,
+        ));
+
+        if ($validatedItems === null) {
+            throw new \RuntimeException('Generated outfit garments are no longer available to this account.');
         }
 
-        return [200, ['outfit_id' => $outfit->id, 'status' => 'saved']];
+        $reasons = collect($items)->keyBy('garment_id');
+
+        foreach ($validatedItems as &$item) {
+            $item['item_snapshot']['reason'] = $reasons->get($item['garment_id'])['reason'];
+        }
+        unset($item);
+
+        $outfit = Outfit::query()->create([
+            'store_id' => $storeId,
+            'customer_id' => $actor instanceof Customer ? $actor->id : null,
+            'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
+            'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
+            'taxonomy_version_id' => $taxonomyVersionId,
+            'status' => $actor instanceof Customer ? 'saved' : 'draft',
+            'title' => mb_substr($summary, 0, 200),
+            'summary' => $summary,
+            'conditions' => $conditions,
+            'plan_gender' => $planGender,
+            'description' => $description,
+        ]);
+        $outfit->items()->createMany($validatedItems);
+
+        return $outfit;
     }
 
     /**
@@ -265,6 +326,7 @@ class OutfitStore
                     'customer_id',
                     'status',
                     'title',
+                    'summary',
                     'description',
                     'conditions',
                     'plan_gender',
@@ -274,6 +336,7 @@ class OutfitStore
                     'created_at',
                     'updated_at',
                 ]),
+                'summary' => $outfit->summary ?? '',
                 'favorited' => $outfit->favorited_at !== null,
             ],
             'items' => $outfit->items->map(fn ($item): array => $item->only(['garment_id', 'position', 'item_snapshot']))->all(),
