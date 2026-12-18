@@ -4,7 +4,7 @@ import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getCustomerSubje
 import type { TryOnInput } from './try-on'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
-const pending = { task_id: 7, status: 'pending', is_simulated: false, subject_id: 4, binding_status: 'none', outfit_id: null, result: null, error_code: null, error_message: null }
+const pending = { task_id: 7, status: 'pending', is_simulated: false, subject_id: 4, binding_status: 'none', outfit_id: 3, result: null, error_code: null, error_message: null }
 beforeEach(() => vi.resetAllMocks())
 
 describe('customer try-on contract', () => {
@@ -25,10 +25,11 @@ describe('customer try-on contract', () => {
     expect(await createTryOnTask({ subject_id: 4, outfit_id: 3 })).toBe(7)
     expect(httpPost).toHaveBeenCalledWith('/customer/try-on/tasks', { subject_id: 4, outfit_id: 3 }, undefined, undefined, { hideErrorToast: true })
     vi.mocked(httpGet).mockResolvedValueOnce(pending).mockResolvedValueOnce({ data: [pending], current_page: 1, per_page: 20, last_page: 1 }).mockResolvedValueOnce({ ...pending, task_id: 9 }).mockResolvedValueOnce({ ...pending, status: 'succeeded', result: { image_ref: 'https://other.invalid/img' } })
-    expect((await getTryOnTask(7)).task_id).toBe(7)
-    expect((await listTryOnTasks(1)).data).toHaveLength(1)
-    await expect(getTryOnTask(7)).rejects.toThrow('编号')
-    await expect(getTryOnTask(7)).rejects.toThrow('格式')
+    expect((await getTryOnTask(7, 3)).task_id).toBe(7)
+    expect((await listTryOnTasks(1, 3)).data).toHaveLength(1)
+    expect(httpGet).toHaveBeenLastCalledWith('/customer/try-on/tasks', { current_page: 1, per_page: 20, outfit_id: 3 }, undefined, { hideErrorToast: true })
+    await expect(getTryOnTask(7, 3)).rejects.toThrow('编号')
+    await expect(getTryOnTask(7, 3)).rejects.toThrow('格式')
     vi.mocked(httpDelete).mockResolvedValueOnce({ task_id: 7, deleted: true }).mockResolvedValueOnce({ task_id: 9, deleted: true })
     await deleteTryOnTask(7)
     expect(httpDelete).toHaveBeenCalledWith('/customer/try-on/tasks/7', undefined, undefined, { hideErrorToast: true })
@@ -45,6 +46,10 @@ describe('customer try-on contract', () => {
     vi.mocked(httpDelete).mockRejectedValue(denied)
     await expect(getTryOnTask(99)).rejects.toEqual(denied)
     await expect(deleteTryOnTask(99)).rejects.toEqual(denied)
+  })
+  it('rejects a task that belongs to another outfit', async () => {
+    vi.mocked(httpGet).mockResolvedValueOnce(pending)
+    await expect(getTryOnTask(7, 4)).rejects.toThrow('编号')
   })
   it('reads and confirms a customer default subject', async () => {
     vi.mocked(httpGet).mockResolvedValueOnce({ subject_id: 12, status: 'succeeded', image_url: 'subjects/person.jpg' })

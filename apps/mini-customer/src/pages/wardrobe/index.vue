@@ -16,8 +16,7 @@ const wardrobe = createWardrobeState(() => tokenStore.hasLogin ? tokenStore.vali
 const state = wardrobe.state
 const taxonomy = useTaxonomy(() => session.value)
 const taxonomyState = taxonomy.state
-const draft = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null, source: '' | 'manual' | 'recognition' }>({ category_id: null, color_id: null, season_id: null, occasion_id: null, source: '' })
-const sources: { value: '' | 'manual' | 'recognition', label: string }[] = [{ value: '', label: '全部来源' }, { value: 'manual', label: '手动录入' }, { value: 'recognition', label: '识别录入' }]
+const draft = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null }>({ category_id: null, color_id: null, season_id: null, occasion_id: null })
 watch(session, () => {
   taxonomy.reset()
 }, { flush: 'sync' })
@@ -32,14 +31,9 @@ function applyFilters() {
     filters.season_id = draft.season_id
   if (draft.occasion_id !== null)
     filters.occasion_id = draft.occasion_id
-  if (draft.source === 'manual' || draft.source === 'recognition')
-    filters.source = draft.source
   void wardrobe.refresh(filters)
 }
-function resetFilters() {
-  Object.assign(draft, { category_id: null, color_id: null, season_id: null, occasion_id: null, source: '' })
-  applyFilters()
-}
+watch(draft, applyFilters, { flush: 'sync' })
 function openDetail(id: number) {
   uni.navigateTo({ url: garmentDetailUrl(id) })
 }
@@ -95,17 +89,6 @@ onUnmounted(wardrobe.dispose)
           重试
         </wd-button>
       </view>
-      <view class="mt-3 flex flex-wrap gap-2">
-        <text v-for="source in sources" :key="source.label" class="source-chip" :class="{ active: draft.source === source.value }" @click="draft.source = source.value">{{ source.label }}</text>
-      </view>
-      <view class="mt-4 flex gap-3">
-        <wd-button size="small" type="primary" @click="applyFilters">
-          应用筛选
-        </wd-button>
-        <wd-button size="small" plain @click="resetFilters">
-          清除筛选
-        </wd-button>
-      </view>
     </view>
     <view class="mb-4 mt-6 flex justify-between text-[23rpx] text-[#899189]">
       <text>个人衣物</text><text v-if="state.page">{{ state.total }} 件</text>
@@ -143,17 +126,6 @@ onUnmounted(wardrobe.dispose)
 .wardrobe-page {
   background: var(--style-mate-page-background, #f1f1f1);
   color: var(--style-mate-text-primary, #252b25);
-}
-.source-chip {
-  padding: 12rpx 20rpx;
-  border-radius: 28rpx;
-  background: #f2f3ee;
-  color: #69766b;
-  font-size: 23rpx;
-}
-.source-chip.active {
-  background: #e2ebe1;
-  color: #46624d;
 }
 .add-button {
   position: fixed;

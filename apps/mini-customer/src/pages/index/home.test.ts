@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import Home from './index.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   recognition: vi.fn(),
   plan: vi.fn(),
   token: { hasLogin: false, validToken: '' },
-  user: { userInfo: { id: 0 }, fetchUserInfo: vi.fn() },
+  user: { userInfo: { id: 0, nickname: '', name: '' }, fetchUserInfo: vi.fn() },
   local: { ownerId: 0, taskId: 0 },
 }))
 vi.mock('@/api/wardrobe', () => ({ getWardrobePage: mocks.wardrobe }))
@@ -31,10 +31,11 @@ const options = { global: { stubs: {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.token = reactive({ hasLogin: true, validToken: 'one' })
-  mocks.user = reactive({ userInfo: { id: 1 }, fetchUserInfo: vi.fn() })
+  mocks.user = reactive({ userInfo: { id: 1, nickname: '', name: '' }, fetchUserInfo: vi.fn() })
   mocks.local = reactive({ ownerId: 1, taskId: 9 })
   storage = { owner: 1, taskId: 8, imageRef: 'uploads/image.jpg' }
   vi.stubGlobal('definePage', vi.fn())
+  vi.stubGlobal('computed', computed)
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('watch', watch)
   vi.stubGlobal('onShow', (fn: typeof show) => {
@@ -80,33 +81,45 @@ beforeEach(() => {
 })
 
 describe('首页真实数据', () => {
-  it('展示本人数据、本机任务并导航至实际页面', async () => {
+  it('优先显示昵称首字母，昵称为空时显示姓名首字母', async () => {
+    mocks.user.userInfo = { id: 1, nickname: '小明', name: '王小明' }
+    const wrapper = mount(Home, options)
+    expect(wrapper.find('.profile-avatar').text()).toBe('小')
+    mocks.user.userInfo = { id: 1, nickname: '', name: '王小明' }
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.profile-avatar').text()).toBe('王')
+    mocks.user.userInfo = { id: 1, nickname: '', name: '' }
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.profile-avatar').text()).toBe('我')
+    wrapper.unmount()
+  })
+
+  it('按确认稿展示快捷入口并导航至实际页面', async () => {
     const wrapper = mount(Home, options)
     show()
     await flushPromises()
     expect(mocks.wardrobe).toHaveBeenCalledWith(1, 2, {})
-    expect(mocks.outfits).toHaveBeenCalledWith(1, false)
     expect(wrapper.text()).toContain('上衣')
     expect(wrapper.text()).toContain('蓝色')
     expect(wrapper.text()).toContain('春季')
-    expect(wrapper.text()).toContain('通勤')
-    expect(wrapper.text()).toContain('暂无法获取任务列表')
-    expect(wrapper.text()).toContain('失败，请查看并重试')
-    expect(wrapper.text()).toContain('进行中')
+    expect(wrapper.text()).not.toContain('我的搭配')
+    expect(wrapper.text()).not.toContain('本机任务')
+    const actionTitles = wrapper.findAll('.action-list > div').map(element => element.text())
+    expect(actionTitles[0]).toContain('添加衣物')
+    expect(actionTitles[1]).toContain('智能穿搭')
+    expect(actionTitles[2]).toContain('虚拟试穿')
     await wrapper.findAll('text').find(v => v.text() === '上衣')!.trigger('click')
     expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/wardrobe/detail?id=3' })
-    await wrapper.findAll('text').find(v => v.text() === '通勤')!.trigger('click')
-    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-detail?id=5' })
     await wrapper.findAll('div').find(v => v.text().includes('虚拟试穿') && v.text().includes('预览一套'))!.trigger('click')
-    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/try-on/index' })
-    await wrapper.findAll('div').find(v => v.text().includes('AI 搭配') && v.text().includes('从自己的衣橱'))!.trigger('click')
+    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-list' })
+    await wrapper.findAll('div').find(v => v.text().includes('智能穿搭') && v.text().includes('从自己的衣橱'))!.trigger('click')
     expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/editor' })
     await wrapper.findAll('div').find(v => v.text().includes('添加衣物') && v.text().includes('拍照或手动记录'))!.trigger('click')
     expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/wardrobe/add' })
     wrapper.unmount()
   })
 
-  it('不查询其他账号的任务，分别显示加载失败及重试', async () => {
+  it('分别显示加载失败及重试', async () => {
     storage = { owner: 2, taskId: 8, imageRef: 'uploads/image.jpg' }
     mocks.local.ownerId = 2
     mocks.wardrobe.mockRejectedValueOnce(new Error('offline'))
@@ -114,10 +127,7 @@ describe('首页真实数据', () => {
     const wrapper = mount(Home, options)
     show()
     await flushPromises()
-    expect(mocks.recognition).not.toHaveBeenCalled()
-    expect(mocks.plan).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('衣物加载失败')
-    expect(wrapper.text()).toContain('暂无已保存方案')
     await wrapper.findAll('button').find(b => b.text() === '重试')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('上衣')
@@ -136,22 +146,7 @@ describe('首页真实数据', () => {
     resolve({ data: [{ id: 3, category: '私人衣物' }] })
     await flushPromises()
     expect(wrapper.text()).not.toContain('私人衣物')
-    expect(wrapper.text()).not.toContain('通勤')
     expect(wrapper.text()).toContain('登录后查看自己的衣橱')
-    wrapper.unmount()
-  })
-
-  it('任务查询失败时保留其他可查询任务并允许重试', async () => {
-    mocks.recognition.mockRejectedValueOnce(new Error('offline'))
-    const wrapper = mount(Home, options)
-    show()
-    await flushPromises()
-    expect(wrapper.text()).toContain('AI 搭配 · 进行中')
-    expect(wrapper.text()).toContain('部分任务状态无法获取')
-    await wrapper.findAll('button').find(button => button.text() === '重试')!.trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('添加衣物 · 失败')
-    expect(wrapper.text()).not.toContain('部分任务状态无法获取')
     wrapper.unmount()
   })
 })

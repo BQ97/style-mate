@@ -332,6 +332,9 @@ importers:
       '@vitejs/plugin-vue':
         specifier: ^5.2.4
         version: 5.2.4(vite@5.2.8(@types/node@20.19.43)(less@4.5.1)(sass@1.77.8)(terser@5.51.4))(vue@3.5.47(typescript@5.8.3))
+      '@vue/compiler-sfc':
+        specifier: ^3.5.47
+        version: 3.5.47
       '@vue/runtime-core':
         specifier: ^3.5.47
         version: 3.5.47

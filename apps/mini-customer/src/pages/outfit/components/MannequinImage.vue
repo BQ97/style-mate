@@ -24,11 +24,19 @@ function retry() {
   attempt.value++
   failed.value = false
 }
+function preview() {
+  if (!image.value.url || failed.value)
+    return
+  uni.previewImage({ urls: [image.value.url], current: image.value.url })
+}
 </script>
 
 <template>
-  <view class="h-full w-full center overflow-hidden rounded-[18rpx] bg-[#e9ebe4]">
-    <image v-if="image.url && !failed" :key="attempt" class="h-full w-full" :src="image.url" mode="aspectFit" @error="failed = true" />
+  <view class="h-full w-full center overflow-hidden rounded-[18rpx] bg-[#e9ebe4]" @click="preview">
+    <image
+      v-if="image.url && !failed" :key="attempt" class="h-full w-full" :src="image.url" mode="aspectFit"
+      @error="failed = true"
+    />
     <view v-else class="flex flex-col items-center gap-2">
       <text>{{ image.message || '假人图加载失败，请检查网络' }}</text>
       <wd-button v-if="image.url && failed" size="small" plain @click="retry">

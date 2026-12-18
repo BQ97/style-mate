@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import Detail from './saved-detail.vue'
 import List from './saved-list.vue'
 
@@ -9,8 +9,6 @@ const mocks = vi.hoisted(() => ({
   detail: vi.fn(),
   task: vi.fn(),
   create: vi.fn(),
-  favorite: vi.fn(),
-  remove: vi.fn(),
   token: { hasLogin: true, validToken: 'token', ensureValidSession: () => true },
   user: { userInfo: { id: 1 }, fetchUserInfo: vi.fn() },
 }))
@@ -19,8 +17,6 @@ vi.mock('@/api/saved-outfits', () => ({
   savedOutfit: mocks.detail,
   mannequinRender: mocks.task,
   createMannequinRender: mocks.create,
-  setSavedFavorite: mocks.favorite,
-  deleteSavedOutfit: mocks.remove,
 }))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 vi.mock('@/store/user', () => ({ useUserStore: () => mocks.user }))
@@ -36,12 +32,28 @@ function detail() {
   }
 }
 const failed = { task_id: 12, outfit_id: 8, status: 'failed', error_code: 'stale_outfit', error_message: '方案已变化' }
-const options = { global: { stubs: { 'GarmentImage': true, 'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' } } } }
+const options = {
+  global: {
+    stubs: {
+      'GarmentImage': true,
+      'wd-button': {
+        props: ['type'],
+        template: '<button :data-type="type" @click="$emit(\'click\', $event)"><slot /></button>',
+      },
+      'wd-loading': {
+        props: ['text'],
+        template: '<div data-test="loading">{{ text }}</div>',
+      },
+      'MannequinImage': true,
+    },
+  },
+}
 beforeEach(() => {
   vi.clearAllMocks()
   storage = {}
   vi.stubGlobal('definePage', vi.fn())
   vi.stubGlobal('ref', ref)
+  vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
   vi.stubGlobal('onUnmounted', onUnmounted)
   vi.stubGlobal('onShow', (callback: typeof show) => {
@@ -67,7 +79,6 @@ beforeEach(() => {
   mocks.list.mockReset().mockResolvedValue({ data: [detail().outfit], lastPage: 1 })
   mocks.task.mockReset().mockResolvedValue(failed)
   mocks.create.mockReset().mockResolvedValue(13)
-  mocks.favorite.mockReset().mockResolvedValue(undefined)
   mocks.token.hasLogin = true
   mocks.token.validToken = 'token'
 })
@@ -80,6 +91,22 @@ describe('saved pages', () => {
     await wrapper.findAll('button')[1].trigger('click')
     await flushPromises()
     expect(mocks.list).toHaveBeenLastCalledWith(1, true)
+    wrapper.unmount()
+  })
+  it('shows the current outfit image group and routes both list actions', async () => {
+    mocks.detail.mockImplementation(async () => {
+      const current = detail()
+      current.items[0].item_snapshot.image_ref = 'photos/current.jpg' as never
+      return current
+    })
+    const wrapper = mount(List, options)
+    show()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'GarmentImage' }).props('path')).toBe('photos/current.jpg')
+    await wrapper.findAll('button').find(item => item.text() === '假人穿搭')!.trigger('click')
+    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/outfit/saved-detail?id=8' })
+    await wrapper.findAll('button').find(item => item.text() === '一键试穿')!.trigger('click')
+    expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/try-on/index?outfit_id=8' })
     wrapper.unmount()
   })
   it('loads the next saved page when the list reaches its end', async () => {
@@ -102,6 +129,28 @@ describe('saved pages', () => {
     expect(wrapper.text()).toContain('展示图生成中')
     wrapper.unmount()
   })
+  it('animates pending detail tasks and polls until the server completes them', async () => {
+    vi.useFakeTimers()
+    storage['saved-outfit-render:1:8'] = 12
+    mocks.detail.mockImplementation(async () => {
+      const current = detail()
+      current.outfit.mannequin_image_ref = 'render.jpg' as never
+      return current
+    })
+    mocks.task.mockResolvedValueOnce({ ...failed, status: 'processing', error_code: null, error_message: null })
+      .mockResolvedValueOnce({ ...failed, status: 'succeeded', error_code: null, error_message: null })
+    const wrapper = mount(Detail, options)
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('正在生成假人展示图')
+    vi.advanceTimersByTime(3000)
+    await flushPromises()
+    expect(mocks.task).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
   it('restores a failed task, retains snapshots and retries independently', async () => {
     storage['saved-outfit-render:1:8'] = 12
     const wrapper = mount(Detail, options)
@@ -109,24 +158,64 @@ describe('saved pages', () => {
     show()
     await flushPromises()
     expect(wrapper.text()).toContain('方案已变化')
-    expect(wrapper.text()).toContain('协调')
+    expect(wrapper.text()).toContain('舒适')
+    expect(wrapper.text()).not.toContain('协调')
+    expect(wrapper.text()).not.toContain('收藏')
+    expect(wrapper.text()).not.toContain('删除')
+    expect(wrapper.text()).not.toContain('一键试穿')
     mocks.task.mockResolvedValue({ ...failed, task_id: 13 })
-    const button = wrapper.findAll('button').find(item => item.text().includes('重试生成'))!
+    const button = wrapper.findAll('button').find(item => item.text().includes('一键假人试穿'))!
     await button.trigger('click')
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledWith(8)
     expect(storage['saved-outfit-render:1:8']).toBe(13)
     wrapper.unmount()
   })
-  it('never displays task result instead of the current outfit image', async () => {
-    storage['saved-outfit-render:1:8'] = 12
-    mocks.task.mockResolvedValue({ ...failed, status: 'succeeded', error_code: null, error_message: null, result: { image_ref: 'old.jpg' } })
+  it('places the full-width mannequin action above the display image', async () => {
+    mocks.detail.mockImplementation(async () => {
+      const current = detail()
+      current.outfit.mannequin_image_ref = 'render.jpg' as never
+      return current
+    })
     const wrapper = mount(Detail, options)
     load({ id: '8' })
     show()
     await flushPromises()
-    expect(wrapper.text()).toContain('当前方案没有有效展示图')
-    expect(wrapper.findComponent({ name: 'GarmentImage' }).props('path')).toBeNull()
+    const action = wrapper.findAll('button').find(item => item.text().includes('重试'))!
+    expect(action.attributes('class')).toContain('w-full')
+    expect(action.attributes('data-type')).toBe('primary')
+    expect(wrapper.html().indexOf('重试')).toBeLessThan(wrapper.html().indexOf('假人展示图'))
+    wrapper.unmount()
+  })
+  it('hides the mannequin display block when no image exists', async () => {
+    const wrapper = mount(Detail, options)
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    expect(wrapper.text()).toContain('一键假人试穿')
+    expect(wrapper.text()).not.toContain('假人展示图')
+    expect(wrapper.text()).not.toContain('尚未生成展示图')
+    wrapper.unmount()
+  })
+  it('uses the task image as a fallback while the current outfit reference catches up', async () => {
+    storage['saved-outfit-render:1:8'] = 12
+    mocks.task.mockResolvedValue({ ...failed, status: 'succeeded', error_code: null, error_message: null, image_ref: 'old.jpg' })
+    const wrapper = mount(Detail, {
+      ...options,
+      global: {
+        ...options.global,
+        stubs: {
+          ...options.global.stubs,
+          MannequinImage: { props: ['path'], template: '<view data-test="mannequin">{{ path }}</view>' },
+        },
+      },
+    })
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    expect(wrapper.text()).toContain('假人展示图')
+    expect(wrapper.text()).toContain('old.jpg')
+    expect(wrapper.findComponent({ name: 'GarmentImage' }).exists()).toBe(false)
     hide()
     wrapper.unmount()
   })
@@ -134,15 +223,16 @@ describe('saved pages', () => {
     storage['saved-outfit-render:1:8'] = 12
     const current = detail()
     current.outfit.mannequin_image_ref = 'renders/current.png'
+    current.items[0].item_snapshot.image_ref = 'photos/current.jpg' as never
     mocks.detail.mockResolvedValueOnce(detail()).mockResolvedValueOnce(current)
-    mocks.task.mockResolvedValue({ ...failed, status: 'succeeded', error_code: null, error_message: null, result: { image_ref: 'renders/task-response.png' } })
+    mocks.task.mockResolvedValue({ ...failed, status: 'succeeded', error_code: null, error_message: null, image_ref: 'renders/task-response.png' })
     const wrapper = mount(Detail, {
       ...options,
       global: {
         ...options.global,
         stubs: {
           ...options.global.stubs,
-          MannequinImage: { props: ['path'], template: '<view>{{ path }}</view>' },
+          MannequinImage: { props: ['path'], template: '<view data-test="mannequin">{{ path }}</view>' },
         },
       },
     })
@@ -151,6 +241,35 @@ describe('saved pages', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('renders/current.png')
     expect(wrapper.text()).not.toContain('renders/task-response.png')
+    expect(wrapper.findAll('[data-test="mannequin"]')).toHaveLength(1)
+    expect(wrapper.findComponent({ name: 'GarmentImage' }).props('path')).toBe('photos/current.jpg')
+    wrapper.unmount()
+  })
+  it('replaces an existing mannequin image with loading when retrying', async () => {
+    mocks.detail.mockImplementation(async () => {
+      const current = detail()
+      current.outfit.mannequin_image_ref = 'renders/current.png'
+      return current
+    })
+    mocks.task.mockResolvedValue({ ...failed, status: 'processing', error_code: null, error_message: null })
+    const wrapper = mount(Detail, {
+      ...options,
+      global: {
+        ...options.global,
+        stubs: {
+          ...options.global.stubs,
+          MannequinImage: { props: ['path'], template: '<view data-test="mannequin">{{ path }}</view>' },
+        },
+      },
+    })
+    load({ id: '8' })
+    show()
+    await flushPromises()
+    expect(wrapper.find('[data-test="mannequin"]').exists()).toBe(true)
+    await wrapper.findAll('button').find(item => item.text().includes('重试'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="mannequin"]').exists()).toBe(false)
     wrapper.unmount()
   })
   it('saves a submitted task for recovery even if the page was hidden before the response', async () => {
@@ -162,7 +281,9 @@ describe('saved pages', () => {
     load({ id: '8' })
     show()
     await flushPromises()
-    await wrapper.findAll('button').find(item => item.text().includes('生成展示图'))!.trigger('click')
+    await wrapper.findAll('button').find(item => item.text().includes('一键假人试穿'))!.trigger('click')
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('假人展示图')
     hide()
     resolve(13)
     await flushPromises()
@@ -171,63 +292,6 @@ describe('saved pages', () => {
     show()
     await flushPromises()
     expect(mocks.task).toHaveBeenCalledWith(13, 8)
-    wrapper.unmount()
-  })
-  it('applies a confirmed favorite without submitting another task', async () => {
-    const wrapper = mount(Detail, options)
-    load({ id: '8' })
-    show()
-    await flushPromises()
-    await wrapper.findAll('button').find(item => item.text() === '收藏')!.trigger('click')
-    await flushPromises()
-    expect(mocks.favorite).toHaveBeenCalledWith(8, true)
-    expect(wrapper.text()).toContain('取消收藏')
-    expect(mocks.create).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-  it('opens try-on for the saved outfit without changing the mannequin task', async () => {
-    storage['saved-outfit-render:1:8'] = 12
-    const wrapper = mount(Detail, options)
-    load({ id: '8' })
-    show()
-    await flushPromises()
-    await wrapper.findAll('button').find(item => item.text() === '本人试穿')!.trigger('click')
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/try-on/index?outfit_id=8' })
-    expect(mocks.create).not.toHaveBeenCalled()
-    expect(storage['saved-outfit-render:1:8']).toBe(12)
-    expect(wrapper.text()).toContain('方案已变化')
-    wrapper.unmount()
-  })
-  it('explains that adding a wardrobe photo requires a newly generated saved outfit', async () => {
-    const wrapper = mount(Detail, options)
-    load({ id: '8' })
-    show()
-    await flushPromises()
-    expect(wrapper.text()).toContain('衣橱补图不会更新此方案快照')
-    expect(wrapper.text()).toContain('重新选衣物、发起新的搭配生成并保存新方案')
-    expect(wrapper.text()).toContain('原文字方案会保留')
-    expect(wrapper.text()).toContain('组合也可能不同')
-    hide()
-    // A wardrobe photo update does not alter this saved snapshot.
-    show()
-    await flushPromises()
-    expect(wrapper.text()).toContain('衣橱补图不会更新此方案快照')
-    await wrapper.findAll('button').find(item => item.text() === '去创建新方案')!.trigger('click')
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/outfit/editor' })
-    expect(mocks.create).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-  it('does not show missing-photo recovery when snapshots already contain photos', async () => {
-    mocks.detail.mockImplementation(async () => {
-      const current = detail()
-      current.items[0].item_snapshot.image_ref = 'photos/new.jpg' as never
-      return current
-    })
-    const wrapper = mount(Detail, options)
-    load({ id: '8' })
-    show()
-    await flushPromises()
-    expect(wrapper.text()).not.toContain('衣橱补图不会更新此方案快照')
     wrapper.unmount()
   })
   it('hides previously loaded detail when access is revoked', async () => {

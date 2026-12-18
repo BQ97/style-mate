@@ -3,6 +3,7 @@ import type { SavedDetail } from '@/api/saved-outfits'
 import { mannequinRender, savedOutfit, savedOutfits } from '@/api/saved-outfits'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
+import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import { outfitError } from './errors'
 import { outfitSource, readTask } from './saved-state'
 
@@ -83,8 +84,14 @@ function refresh(value = favorites.value) {
   error.value = ''
   void load()
 }
-function open(id: number) {
+function openMannequin(id: number) {
   uni.navigateTo({ url: `/pages/outfit/saved-detail?id=${id}` })
+}
+function openTryOn(id: number) {
+  uni.navigateTo({ url: `/pages/try-on/index?outfit_id=${id}` })
+}
+function outfitImages(entry: SavedDetail) {
+  return entry.items.map(item => item.item_snapshot.image_ref).filter((path): path is string => !!path)
 }
 function imageStatus(entry: SavedDetail) {
   const state = renderStates.value[entry.outfit.id]
@@ -113,11 +120,24 @@ onUnmounted(() => {
         我的收藏
       </wd-button>
     </view>
-    <view v-for="entry in entries" :key="entry.outfit.id" class="mt-3 rounded-[18rpx] bg-white p-4" @click="open(entry.outfit.id)">
+    <view v-for="entry in entries" :key="entry.outfit.id" class="mt-3 rounded-[18rpx] bg-white p-4" @click="openMannequin(entry.outfit.id)">
       <text class="block font-semibold">{{ entry.outfit.title || '搭配方案' }} {{ entry.outfit.favorited ? '★' : '' }}</text>
       <text class="mt-2 block text-[24rpx]">{{ outfitSource(entry) }} · {{ entry.items.length }} 件单品</text>
       <text class="mt-2 block">{{ entry.outfit.description || '暂无说明' }}</text>
+      <scroll-view scroll-x class="mt-3 whitespace-nowrap">
+        <view v-for="(path, index) in outfitImages(entry)" :key="`${entry.outfit.id}-${index}`" class="mr-2 inline-block h-[150rpx] w-[150rpx]">
+          <GarmentImage :path="path" />
+        </view>
+      </scroll-view>
       <text class="mt-2 block text-[24rpx]">{{ imageStatus(entry) }}</text>
+      <view class="mt-3 flex gap-2">
+        <wd-button size="small" plain @click.stop="openMannequin(entry.outfit.id)">
+          假人穿搭
+        </wd-button>
+        <wd-button size="small" plain @click.stop="openTryOn(entry.outfit.id)">
+          一键试穿
+        </wd-button>
+      </view>
     </view>
     <text v-if="!loading && !error && !entries.length" class="mt-4 block">暂无{{ favorites ? '收藏方案' : '已保存方案' }}</text>
     <text v-if="error" class="mt-4 block">{{ error }}</text>

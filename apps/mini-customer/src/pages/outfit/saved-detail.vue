@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import type { RenderTask, SavedDetail } from '@/api/saved-outfits'
-import { createMannequinRender, deleteSavedOutfit, mannequinRender, savedOutfit, setSavedFavorite } from '@/api/saved-outfits'
+import { createMannequinRender, mannequinRender, savedOutfit } from '@/api/saved-outfits'
 import { useTokenStore } from '@/store/token'
 import { useUserStore } from '@/store/user'
 import GarmentImage from '@/pages/wardrobe/components/GarmentImage.vue'
 import MannequinImage from './components/MannequinImage.vue'
 import { outfitError } from './errors'
-import { outfitSource, readTask, snapshotReason, taskKey } from './saved-state'
-import { planGenderLabels } from './draft'
-import { garmentGenderLabels, topRoleLabels } from '@/pages/wardrobe/garment-form'
+import { readTask, taskKey } from './saved-state'
 
-definePage({ style: { navigationBarTitleText: '方案详情' } })
+definePage({ style: { navigationBarTitleText: '假人穿搭' } })
 const token = useTokenStore()
 const user = useUserStore()
 const session = () => token.hasLogin ? token.validToken : ''
@@ -22,6 +20,14 @@ const busy = ref(false)
 const error = ref('')
 const taskError = ref('')
 const storageError = ref('')
+const schemeImages = computed(() => detail.value?.items.map(item => item.item_snapshot.image_ref).filter((path): path is string => !!path) ?? [])
+const mannequinImage = computed(() => detail.value?.outfit.mannequin_image_ref || '')
+const generating = computed(() =>
+  busy.value
+  || task.value?.status === 'pending'
+  || task.value?.status === 'processing'
+  || (!!taskId.value && !task.value && !taskError.value),
+)
 let id = 0
 let revision = 0
 let taskRequest = 0
@@ -97,11 +103,16 @@ async function checkTask(rev = revision, start = session()) {
     task.value = result
     taskError.value = ''
     if (result.status === 'succeeded') {
-      // Only the current outfit reference is authoritative, never the task result image.
       const refreshed = await savedOutfit(id)
       if (!current(rev, start) || taskId.value !== requested || taskRequest !== request)
         return
-      detail.value = refreshed
+      detail.value = {
+        ...refreshed,
+        outfit: {
+          ...refreshed.outfit,
+          mannequin_image_ref: refreshed.outfit.mannequin_image_ref || result.image_ref,
+        },
+      }
     }
     if (result.status === 'pending' || result.status === 'processing')
       timer = setTimeout(() => { void checkTask(rev, start) }, 3000)
@@ -143,74 +154,6 @@ async function generate() {
       busy.value = false
   }
 }
-async function favorite() {
-  if (busy.value || !detail.value)
-    return
-  const rev = revision
-  const start = session()
-  const next = !detail.value.outfit.favorited
-  busy.value = true
-  try {
-    await setSavedFavorite(id, next)
-    if (current(rev, start) && detail.value)
-      detail.value.outfit.favorited = next
-  }
-  catch (e) {
-    if (current(rev, start))
-      error.value = outfitError(e, '收藏操作失败')
-  }
-  finally {
-    if (current(rev, start))
-      busy.value = false
-  }
-}
-function tryOn() {
-  if (detail.value && !busy.value)
-    uni.navigateTo({ url: `/pages/try-on/index?outfit_id=${detail.value.outfit.id}` })
-}
-function rebuild() {
-  uni.navigateTo({ url: '/pages/outfit/editor' })
-}
-function remove() {
-  if (busy.value || !detail.value)
-    return
-  const rev = revision
-  const start = session()
-  const owner = user.userInfo?.id
-  busy.value = true
-  uni.showModal({
-    title: '删除方案',
-    content: '确定删除此方案吗？删除后无法恢复。',
-    success: async (result) => {
-      if (!result.confirm || !current(rev, start)) {
-        if (current(rev, start))
-          busy.value = false
-        return
-      }
-      try {
-        await deleteSavedOutfit(id)
-        if (current(rev, start)) {
-          if (owner)
-            uni.removeStorageSync(taskKey(owner, id))
-          detail.value = null
-          uni.navigateBack()
-        }
-      }
-      catch (e) {
-        if (current(rev, start))
-          error.value = outfitError(e, '删除失败')
-      }
-      finally {
-        if (current(rev, start))
-          busy.value = false
-      }
-    },
-    fail: () => {
-      if (current(rev, start))
-        busy.value = false
-    },
-  })
-}
 onLoad((query) => {
   id = typeof query?.id === 'string' && /^[1-9]\d*$/.test(query.id) ? Number(query.id) : 0
 })
@@ -232,7 +175,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <view class="min-h-screen p-4 pb-20">
+  <view class="p-4 pb-20">
     <text v-if="loading" class="block">加载中…</text>
     <view v-if="error" class="mb-3">
       <text class="block">{{ error }}</text>
@@ -242,54 +185,43 @@ onUnmounted(() => {
     </view>
     <view v-if="detail" class="rounded-[18rpx] bg-white p-4">
       <text class="block text-[36rpx] font-semibold">{{ detail.outfit.title || '搭配方案' }}</text>
-      <text v-if="detail.outfit.plan_gender" class="mt-2 block text-[24rpx] text-[#68756a]">方案类型：{{ planGenderLabels[detail.outfit.plan_gender] }}</text>
-      <text class="mt-2 block">{{ outfitSource(detail) }} · {{ detail.items.length }} 件单品</text>
       <text class="mt-2 block">{{ detail.outfit.description || '暂无说明' }}</text>
-      <view v-for="item in detail.items" :key="item.position" class="flex gap-3 border-b py-3">
-        <view class="h-[100rpx] w-[100rpx] shrink-0">
-          <GarmentImage :path="item.item_snapshot.image_ref" />
+      <scroll-view scroll-x class="mt-3 whitespace-nowrap">
+        <view
+          v-for="(path, index) in schemeImages" :key="`${detail.outfit.id}-${index}`"
+          class="mr-2 inline-block h-[180rpx] w-[180rpx]"
+        >
+          <GarmentImage :path="path" />
         </view>
-        <view>
-          <text class="block">{{ item.position }} · {{ item.item_snapshot.category_label }} · {{ item.item_snapshot.color_label || '未填写颜色' }}</text>
-          <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="block text-[23rpx]">{{ item.item_snapshot.gender ? `适用性别：${garmentGenderLabels[item.item_snapshot.gender]}` : '' }} {{ item.item_snapshot.top_role ? `角色：${topRoleLabels[item.item_snapshot.top_role]}` : '' }}</text>
-          <text class="block">{{ snapshotReason(detail, item.item_snapshot.id) }}</text>
+      </scroll-view>
+      <wd-button
+        class="mt-4 w-full" type="primary"
+        :disabled="busy || (!!taskId && !task && !taskError) || task?.status === 'pending' || task?.status === 'processing'"
+        @click="generate"
+      >
+        {{ mannequinImage ? '重试' : '一键假人试穿' }}
+      </wd-button>
+      <view v-if="generating || mannequinImage" class="mt-6">
+        <text class="block font-semibold">假人展示图</text>
+        <text class="mt-2 block text-[24rpx]">仅为假人搭配视觉预览，并非本人上身效果。</text>
+        <view
+          v-if="generating" class="mt-3 h-[600rpx] flex items-center justify-center rounded-[18rpx] bg-[#e9ebe4]"
+          role="status"
+        >
+          <wd-loading type="wave" size="56" color="#4f6f52" text="正在生成假人展示图…" />
+        </view>
+        <view v-else class="mt-3 h-[600rpx] w-full">
+          <MannequinImage :path="mannequinImage" />
         </view>
       </view>
-      <text class="mt-3 block text-[24rpx]">展示保存时的衣物快照，原衣物删除后仍可查看。</text>
-      <view class="mt-4 flex gap-2">
-        <wd-button size="small" :disabled="busy" @click="favorite">
-          {{ detail.outfit.favorited ? '取消收藏' : '收藏' }}
-        </wd-button>
-        <wd-button size="small" plain :disabled="busy" @click="tryOn">
-          本人试穿
-        </wd-button>
-        <wd-button size="small" plain :disabled="busy" @click="remove">
-          删除
-        </wd-button>
-      </view>
-      <text class="mt-6 block font-semibold">假人展示图</text>
-      <text class="mt-2 block text-[24rpx]">仅为假人搭配视觉预览，并非本人上身效果。</text>
-      <view v-if="detail.items.some(item => !item.item_snapshot.image_ref)" class="mt-3">
-        <text class="block">方案快照中有衣物缺图，衣橱补图不会更新此方案快照。</text>
-        <text class="mt-2 block">请先在“我的衣橱”编辑个人衣物并补图；已删除衣物或门店商品请改选其他有图衣物。然后重新选衣物、发起新的搭配生成并保存新方案，再到新方案详情生成假人图。原文字方案会保留；新生成可能消耗每日额度，组合也可能不同。</text>
-        <wd-button class="mt-2" size="small" plain @click="rebuild">
-          去创建新方案
-        </wd-button>
-      </view>
-      <view v-if="detail.outfit.mannequin_image_ref" class="mt-3 h-[600rpx]">
-        <MannequinImage :path="detail.outfit.mannequin_image_ref" />
-      </view>
-      <text v-if="task?.status === 'pending' || task?.status === 'processing'" class="mt-3 block">展示图生成中…</text>
-      <text v-else-if="task?.status === 'failed'" class="mt-3 block">生成失败：{{ task.error_message || task.error_code || '请重试' }}</text>
-      <text v-else-if="task?.status === 'succeeded' && !detail.outfit.mannequin_image_ref" class="mt-3 block">当前方案没有有效展示图，请重新生成。</text>
-      <text v-else-if="!detail.outfit.mannequin_image_ref" class="mt-3 block">尚未生成展示图</text>
+      <text v-if="task?.status === 'failed'" class="mt-3 block">
+        生成失败：{{ task.error_message || task.error_code || '请重试'
+        }}
+      </text>
       <text v-if="taskError" class="mt-3 block">{{ taskError }}</text>
       <text v-if="storageError" class="mt-3 block">{{ storageError }}</text>
       <wd-button v-if="taskError && taskId" class="mt-3" size="small" plain @click="checkTask()">
         刷新任务状态
-      </wd-button>
-      <wd-button class="mt-3" size="small" :disabled="busy || (!!taskId && !task && !taskError) || task?.status === 'pending' || task?.status === 'processing'" @click="generate">
-        {{ task?.status === 'failed' ? '重试生成' : detail.outfit.mannequin_image_ref ? '重新生成' : '生成展示图' }}
       </wd-button>
     </view>
   </view>

@@ -146,6 +146,19 @@ describe('wardrobe mutations', () => {
     ])
     expect(fields.every(field => field.find('.garment-form-field-content.w-full').exists())).toBe(true)
     expect(wrapper.findAll('.garment-form-field-content .justify-start').length).toBeGreaterThan(0)
+    const genderField = fields.find(field => field.find('.garment-form-field-title').text() === '适用性别')!
+    expect(genderField.text()).not.toContain('未设置')
+    expect(genderField.text()).toContain('男装')
+    expect(genderField.text()).toContain('女装')
+    expect(genderField.text()).toContain('男女皆可')
+    await button(wrapper, '上衣').trigger('click')
+    await flushPromises()
+    const topRoleField = wrapper.findAll('.garment-form-field').find(field => field.find('.garment-form-field-title').text() === '上身角色')!
+    expect(topRoleField.text()).not.toContain('未设置')
+    expect(topRoleField.text()).toContain('仅单穿')
+    expect(topRoleField.text()).toContain('可作内搭')
+    expect(topRoleField.text()).toContain('可作外套')
+    expect(topRoleField.text()).toContain('内搭/外套皆可')
     wrapper.unmount()
   })
 

@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import GarmentImage from './GarmentImage.vue'
 
 beforeEach(() => {
+  vi.clearAllMocks()
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
+  vi.stubGlobal('uni', { previewImage: vi.fn() })
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -43,6 +45,50 @@ describe('wardrobe image display', () => {
     expect(wrapper.text()).toContain('图片加载失败')
     await wrapper.setProps({ path: 'garments/b.png' })
     expect(wrapper.find('image').attributes('src')).toBe('https://example.com/storage/garments/b.png')
+    wrapper.unmount()
+  })
+
+  it('previews a valid server image and does not preview a missing image', async () => {
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.com/storage')
+    const wrapper = mount(GarmentImage, { props: { path: 'garments/a.png' } })
+    await wrapper.find('view').trigger('click')
+    expect(uni.previewImage).toHaveBeenCalledWith({
+      urls: ['https://example.com/storage/garments/a.png'],
+      current: 'https://example.com/storage/garments/a.png',
+    })
+    wrapper.unmount()
+
+    const missing = mount(GarmentImage, { props: { path: null } })
+    await missing.find('view').trigger('click')
+    expect(uni.previewImage).toHaveBeenCalledOnce()
+    missing.unmount()
+  })
+
+  it('previews a local image and adapts its area to the original ratio', async () => {
+    const wrapper = mount(GarmentImage, {
+      props: { path: null, localPath: 'file:///local/a.png', adaptive: true },
+    })
+    const image = wrapper.find('image')
+    expect(image.attributes('mode')).toBe('aspectFit')
+    image.element.dispatchEvent(new CustomEvent('load', {
+      detail: { width: 800, height: 1200 },
+    }))
+    await nextTick()
+    expect(wrapper.find('view').attributes('style')).toContain('aspect-ratio: 0.6666666666666666')
+    await wrapper.find('view').trigger('click')
+    expect(uni.previewImage).toHaveBeenCalledWith({
+      urls: ['file:///local/a.png'],
+      current: 'file:///local/a.png',
+    })
+    wrapper.unmount()
+  })
+
+  it('limits a quarter-screen image to 25vh while keeping the original aspect', () => {
+    const wrapper = mount(GarmentImage, {
+      props: { path: null, localPath: 'file:///local/a.png', quarterScreen: true },
+    })
+    expect(wrapper.find('view').attributes('style')).toContain('height: 25vh')
+    expect(wrapper.find('image').attributes('mode')).toBe('aspectFit')
     wrapper.unmount()
   })
 })

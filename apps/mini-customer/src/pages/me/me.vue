@@ -10,6 +10,12 @@ const isLoading = ref(false)
 const loadError = ref('')
 const profile = computed(() => userStore.userInfo)
 const displayName = computed(() => profile.value?.nickname || profile.value?.name || '穿衣伴侣用户')
+const mobile = computed(() => {
+  const value = profile.value?.mobile
+  return value && /^\d{11}$/.test(value)
+    ? `${value.slice(0, 3)}****${value.slice(-4)}`
+    : value || ''
+})
 
 async function loadProfile() {
   if (!tokenStore.ensureValidSession() || isLoading.value)
@@ -39,6 +45,10 @@ onShow(() => {
 })
 
 function openPage(path: string) {
+  if (path === '/pages/wardrobe/index') {
+    uni.switchTab({ url: path })
+    return
+  }
   uni.navigateTo({ url: path })
 }
 
@@ -68,10 +78,11 @@ async function logout() {
 
 <template>
   <view class="min-h-screen bg-[#f1f1f1] px-4 pt-5 text-[#252b25] pb-safe">
-    <view v-if="tokenStore.hasLogin" class="mb-4 flex items-center justify-between rounded-[18rpx] bg-white p-5" @click="openPage('/pages/me/profile')">
+    <view v-if="tokenStore.hasLogin" class="mb-4 flex items-center justify-between rounded-[18rpx] bg-white p-5"
+      @click="openPage('/pages/me/profile')">
       <view>
         <text class="block text-[34rpx] font-semibold">{{ displayName }}</text>
-        <text class="mt-2 block text-[25rpx] text-[#68756a]">{{ profile?.mobile || (isLoading ? '正在读取资料…' : '查看个人资料') }}</text>
+        <text class="mt-2 block text-[25rpx] text-[#68756a]">{{ mobile || (isLoading ? '正在读取资料…' : '查看个人资料') }}</text>
       </view>
       <text class="text-[25rpx] text-[#68756a]">资料 ›</text>
     </view>
@@ -92,12 +103,20 @@ async function logout() {
     <view class="overflow-hidden rounded-[18rpx] bg-white">
       <wd-cell title="我的衣橱" is-link center @click="openPage('/pages/wardrobe/index')" />
       <wd-cell title="我的搭配" is-link center border @click="openPage('/pages/outfit/saved-list')" />
-      <wd-cell title="试穿记录" is-link center border @click="openPage('/pages/try-on/index')" />
       <wd-cell title="穿搭偏好" is-link center border @click="openPage('/pages/outfit/preferences')" />
+      <wd-cell title="当前版本" value="v1.0.0" center border />
     </view>
 
-    <wd-button v-if="tokenStore.hasLogin" class="mt-6 w-full" type="danger" variant="plain" @click="logout">
+    <wd-button v-if="tokenStore.hasLogin" class="logout-button mt-6 w-full" variant="plain" @click="logout">
       退出登录
     </wd-button>
   </view>
 </template>
+
+<style scoped lang="scss">
+.logout-button {
+  --wot-button-plain-color: #6f756f;
+  --wot-button-plain-border-color: #d9ddd9;
+  --wot-button-plain-bg: #f1f1f1;
+}
+</style>

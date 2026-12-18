@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref, watch } from 'vue'
 import { taxonomyFixture } from '@/test-fixtures'
-import { clearOutfitDraft } from './draft'
+import { clearOutfitDraft, outfitDraft } from './draft'
 import Editor from './editor.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -11,11 +11,10 @@ const mocks = vi.hoisted(() => ({
   usage: vi.fn(),
   createOutfit: vi.fn(),
   save: vi.fn(),
-  validate: vi.fn(),
   resolve: vi.fn(),
   taxonomy: vi.fn(),
   token: { hasLogin: true, validToken: 'token', ensureValidSession: () => true },
-  user: { userInfo: { id: 8 }, fetchUserInfo: vi.fn() },
+  user: { userInfo: { id: 8, gender: 'male' }, fetchUserInfo: vi.fn() },
   local: {
     ownerId: 8,
     taskId: 0,
@@ -27,23 +26,57 @@ const mocks = vi.hoisted(() => ({
     setCreateUncertain: vi.fn((value: boolean) => { mocks.local.createUncertain = value }),
   },
 }))
-vi.mock('@/api/outfit', () => ({ createPlan: mocks.createPlan, getPlan: mocks.getPlan, getDailyUsage: mocks.usage, createOutfit: mocks.createOutfit, saveOutfit: mocks.save }))
+
+vi.mock('@/api/outfit', () => ({
+  createPlan: mocks.createPlan,
+  getPlan: mocks.getPlan,
+  getDailyUsage: mocks.usage,
+  createOutfit: mocks.createOutfit,
+  saveOutfit: mocks.save,
+}))
 vi.mock('@/store/token', () => ({ useTokenStore: () => mocks.token }))
 vi.mock('@/store/user', () => ({ useUserStore: () => mocks.user }))
 vi.mock('@/store/outfit-task', () => ({ useOutfitTaskStore: () => mocks.local }))
 vi.mock('@/api/taxonomy', () => ({ getGarmentTaxonomy: mocks.taxonomy }))
-vi.mock('./plan', async importOriginal => ({ ...await importOriginal<typeof import('./plan')>(), resolvePlanItems: mocks.resolve }))
-vi.mock('./draft', async importOriginal => ({ ...await importOriginal<typeof import('./draft')>(), validateSelection: mocks.validate }))
+vi.mock('./plan', async importOriginal => ({
+  ...await importOriginal<typeof import('./plan')>(),
+  resolvePlanItems: mocks.resolve,
+}))
+
 let show: () => void
 let hide: () => void
-const result = { description: '通勤', plan_gender: 'male', items: [{ garment_id: 1, position: 1, reason: '简洁' }, { garment_id: 2, position: 2, reason: '协调' }] }
+const result = {
+  description: '通勤整体说明',
+  plan_gender: 'male',
+  items: [
+    { garment_id: 1, position: 1, reason: '不展示的单件理由' },
+    { garment_id: 2, position: 2, reason: '不展示的另一理由' },
+  ],
+}
 const pending = { task_id: 3, status: 'pending', result: null, error_code: null, error_message: null }
 const succeeded = { ...pending, status: 'succeeded', result }
-const options = { global: { stubs: {
-  'GarmentImage': true,
-  'wd-button': { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
-  'wd-input': { props: ['modelValue', 'label'], template: '<label>{{ label }}<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></label>' },
-} } }
+const options = {
+  global: {
+    stubs: {
+      'GarmentImage': true,
+      'wd-button': {
+        props: ['disabled'],
+        template: '<button :disabled="disabled ? true : null" @click="$emit(\'click\')"><slot /></button>',
+      },
+      'wd-input': {
+        props: ['modelValue', 'label'],
+        template: '<label>{{ label }}<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)"></label>',
+      },
+      'wd-radio-group': { template: '<div><slot /></div>' },
+      'wd-radio': { template: '<button><slot /></button>' },
+      'wd-loading': {
+        props: ['text'],
+        template: '<div data-test="loading">{{ text }}</div>',
+      },
+    },
+  },
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   clearOutfitDraft()
@@ -51,13 +84,14 @@ beforeEach(() => {
   Object.assign(mocks.token, { hasLogin: true, validToken: 'token' })
   Object.assign(mocks.user, { userInfo: { id: 8, gender: 'male' } })
   mocks.local.bind.mockReturnValue(true)
-  mocks.validate.mockResolvedValue(0)
   mocks.resolve.mockResolvedValue([
-    { id: 1, kind: 'personal', category: 'tops', top_role: 'inner', gender: 'male', color: null, image_ref: null },
-    { id: 2, kind: 'personal', category: 'bottoms', subcategory: 'pants', gender: 'male', color: null, image_ref: null },
+    { id: 1, kind: 'personal', category: 'tops', top_role: 'inner', gender: 'male', color: null, image_ref: 'one.jpg' },
+    { id: 2, kind: 'personal', category: 'bottoms', subcategory: 'pants', gender: 'male', color: null, image_ref: 'two.jpg' },
   ])
   mocks.taxonomy.mockReset().mockResolvedValue(taxonomyFixture)
   mocks.usage.mockResolvedValue({ limit: 10, used: 1, remaining: 9, resets_at: '2026-12-13T16:00:00Z' })
+  mocks.createOutfit.mockResolvedValue({ outfit: { id: 5 } })
+  mocks.save.mockResolvedValue(undefined)
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('reactive', reactive)
   vi.stubGlobal('watch', watch)
@@ -70,166 +104,120 @@ beforeEach(() => {
     hide = fn
   })
   vi.stubGlobal('onUnload', vi.fn())
+  vi.stubGlobal('uni', {
+    navigateTo: vi.fn(),
+    redirectTo: vi.fn(),
+    showModal: vi.fn(),
+    showToast: vi.fn(),
+  })
 })
+
 afterEach(() => {
   hide?.()
   vi.useRealTimers()
 })
+
 function button(wrapper: ReturnType<typeof mount>, text: string) {
-  return wrapper.findAll('button').find(b => b.text().includes(text))!
+  return wrapper.findAll('button').find(item => item.text().includes(text))!
 }
-async function chooseOccasion(wrapper: ReturnType<typeof mount>) {
-  await button(wrapper, '日常').trigger('click')
-}
-describe('outfit editor task workflow', () => {
-  it('revalidates before submitting, blocks duplicate clicks and saves only one draft', async () => {
+
+describe('outfit editor one-click workflow', () => {
+  it('collapses conditions, uses personal wardrobe and creates one plan with automatic save', async () => {
     let release!: (value: number) => void
-    mocks.validate.mockReturnValue(new Promise<number>((resolve) => {
-      release = resolve
-    }))
-    mocks.createPlan.mockResolvedValue(3)
-    mocks.getPlan.mockResolvedValue(succeeded)
-    mocks.createOutfit.mockResolvedValue({ outfit: { id: 5 } })
-    mocks.save.mockResolvedValue(undefined)
-    const wrapper = mount(Editor, options)
-    show()
-    await flushPromises()
-    await chooseOccasion(wrapper)
-    await wrapper.find('input').setValue('work')
-    await button(wrapper, '生成文字方案').trigger('click')
-    await button(wrapper, '生成文字方案').trigger('click')
-    expect(mocks.validate).toHaveBeenCalledTimes(1)
-    expect(mocks.createPlan).not.toHaveBeenCalled()
-    release(0)
-    await flushPromises()
-    expect(mocks.createPlan).toHaveBeenCalledWith({ source: 'personal_wardrobe', occasion_id: 5, style: 'work', plan_gender: 'male' })
-    expect(wrapper.text()).toContain('简洁')
-    await button(wrapper, '确认并保存方案').trigger('click')
-    await flushPromises()
-    await button(wrapper, '确认并保存方案').trigger('click')
-    await flushPromises()
-    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
-    expect(mocks.save).toHaveBeenCalledTimes(2)
-    wrapper.unmount()
-  })
-  it('restores a local pending task, polls and does not display unverified results', async () => {
-    vi.useFakeTimers()
-    mocks.local.taskId = 3
-    mocks.getPlan.mockResolvedValueOnce(pending).mockResolvedValueOnce(succeeded)
-    mocks.resolve.mockRejectedValueOnce(new Error('衣物已失效'))
-    const wrapper = mount(Editor, options)
-    show()
-    await flushPromises()
-    expect(wrapper.text()).toContain('排队中')
-    await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-    expect(mocks.getPlan).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('衣物已失效')
-    expect(wrapper.text()).not.toContain('简洁')
-    wrapper.unmount()
-  })
-  it('does not send a plan after removed candidates', async () => {
-    mocks.validate.mockResolvedValue(1)
-    const wrapper = mount(Editor, options)
-    show()
-    await flushPromises()
-    await chooseOccasion(wrapper)
-    await wrapper.find('input').setValue('work')
-    await button(wrapper, '生成文字方案').trigger('click')
-    await flushPromises()
-    expect(mocks.createPlan).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('已移除 1 件')
-    wrapper.unmount()
-  })
-  it('shows server quota rejection and refreshes usage', async () => {
-    mocks.createPlan.mockRejectedValue({ code: 429, message: '今日免费次数已用完' })
-    const wrapper = mount(Editor, options)
-    show()
-    await flushPromises()
-    await chooseOccasion(wrapper)
-    await wrapper.find('input').setValue('work')
-    await button(wrapper, '生成文字方案').trigger('click')
-    await flushPromises()
-    expect(wrapper.text()).toContain('今日免费次数已用完')
-    expect(mocks.usage).toHaveBeenCalledTimes(2)
-    wrapper.unmount()
-  })
-  it('retains the task ID if the response arrives after the page is hidden', async () => {
-    let release!: (id: number) => void
     mocks.createPlan.mockReturnValue(new Promise<number>((resolve) => {
       release = resolve
     }))
+    mocks.getPlan.mockResolvedValue(succeeded)
+    outfitDraft('token').occasionId = 5
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
-    await chooseOccasion(wrapper)
-    await wrapper.find('input').setValue('work')
-    await button(wrapper, '生成文字方案').trigger('click')
+    expect(wrapper.text()).not.toContain('场合 *')
+    expect(wrapper.text()).toContain('展开条件')
+    const setupState = (wrapper.vm.$ as unknown as {
+      setupState: { conditionsExpanded: boolean }
+    }).setupState
+    setupState.conditionsExpanded = true
     await flushPromises()
-    hide()
+    expect(wrapper.text()).toContain('风格（选填）')
+    expect(wrapper.text()).toContain('简约')
+    expect(wrapper.text()).toContain('经典')
+    expect(wrapper.text()).toContain('休闲')
+    expect(wrapper.find('wd-input').exists()).toBe(false)
+    await button(wrapper, '经典').trigger('click')
+    await button(wrapper, '收起条件').trigger('click')
+    await button(wrapper, '一键智能穿搭').trigger('click')
+    await flushPromises()
+    await button(wrapper, '一键智能穿搭').trigger('click')
+    expect(mocks.createPlan).toHaveBeenCalledTimes(1)
     release(3)
     await flushPromises()
-    expect(mocks.local.taskId).toBe(3)
-    expect(mocks.getPlan).not.toHaveBeenCalled()
+    expect(mocks.createPlan).toHaveBeenCalledWith({
+      source: 'personal_wardrobe',
+      occasion_id: 5,
+      plan_gender: 'male',
+      style: 'classic',
+    })
+    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('智能穿搭方案')
+    expect(wrapper.text()).toContain('通勤整体说明')
+    expect(wrapper.text()).not.toContain('不展示的单件理由')
+    expect(wrapper.text()).toContain('假人穿搭')
+    expect(wrapper.text()).toContain('虚拟试穿')
+    expect(button(wrapper, '一键智能穿搭').exists()).toBe(true)
+    mocks.createPlan.mockResolvedValue(4)
+    await button(wrapper, '一键智能穿搭').trigger('click')
+    await flushPromises()
+    expect(mocks.createPlan).toHaveBeenCalledTimes(2)
+    await button(wrapper, '假人穿搭').trigger('click')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/outfit/saved-detail?id=5' })
+    await button(wrapper, '虚拟试穿').trigger('click')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/try-on/index?outfit_id=5' })
     wrapper.unmount()
   })
-  it('blocks duplicate draft creation when its response is lost', async () => {
+
+  it('shows pending, failed and retry states without duplicating a plan', async () => {
+    vi.useFakeTimers()
     mocks.local.taskId = 3
-    mocks.getPlan.mockResolvedValue(succeeded)
-    mocks.createOutfit.mockRejectedValue({ type: 'network', message: '网络错误' })
+    mocks.getPlan
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce({ ...pending, status: 'failed', error_code: 'task_failed', error_message: '生成失败' })
+      .mockResolvedValueOnce(succeeded)
     const wrapper = mount(Editor, options)
     show()
     await flushPromises()
-    await button(wrapper, '确认并保存方案').trigger('click')
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('任务状态')
+    expect(button(wrapper, '一键智能穿搭').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    expect(wrapper.text()).toContain('生成失败')
+    await button(wrapper, '刷新状态 / 重试查询').trigger('click')
+    await flushPromises()
+    expect(mocks.getPlan).toHaveBeenCalledTimes(3)
+    expect(mocks.createPlan).not.toHaveBeenCalled()
+    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('blocks uncertain network creation until the user confirms the list was checked', async () => {
+    mocks.createPlan.mockRejectedValue({ type: 'network', message: '网络错误' })
+    outfitDraft('token').occasionId = 5
+    vi.mocked(uni.showModal).mockImplementation((options) => {
+      options.success?.({ confirm: true, cancel: false })
+    })
+    const wrapper = mount(Editor, options)
+    show()
+    await flushPromises()
+    await button(wrapper, '一键智能穿搭').trigger('click')
     await flushPromises()
     expect(mocks.local.createUncertain).toBe(true)
-    expect(mocks.save).not.toHaveBeenCalled()
-    await button(wrapper, '确认并保存方案').trigger('click')
-    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('网络状态不确定')
+    expect(button(wrapper, '一键智能穿搭').attributes('disabled')).toBeDefined()
+    await button(wrapper, '已检查方案列表，重新生成').trigger('click')
+    await flushPromises()
+    expect(mocks.local.createUncertain).toBe(false)
     wrapper.unmount()
-  })
-  it('allows a complete four-piece female outfit and blocks an invalid outerwear-only result', async () => {
-    const fourPieceResult = {
-      description: '完整叠穿',
-      plan_gender: 'female',
-      items: [1, 2, 3, 4].map((garment_id, index) => ({ garment_id, position: index + 1, reason: '搭配' })),
-    }
-    const fourPieces = [
-      { id: 1, kind: 'personal', category: 'tops', top_role: 'inner', gender: 'female', color: null, image_ref: null },
-      { id: 2, kind: 'personal', category: 'outerwear', top_role: 'outer', gender: 'female', color: null, image_ref: null },
-      { id: 3, kind: 'personal', category: 'bottoms', subcategory: 'skirt', gender: 'female', color: null, image_ref: null },
-      { id: 4, kind: 'personal', category: 'accessories', subcategory: 'hosiery', gender: 'female', color: null, image_ref: null },
-    ]
-    mocks.local.taskId = 3
-    mocks.getPlan.mockResolvedValue({ ...pending, status: 'succeeded', result: fourPieceResult })
-    mocks.resolve.mockResolvedValue(fourPieces)
-    mocks.createOutfit.mockResolvedValue({ outfit: { id: 5 } })
-    mocks.save.mockResolvedValue(undefined)
-    const wrapper = mount(Editor, options)
-    show()
-    await flushPromises()
-    expect(button(wrapper, '确认并保存方案').attributes('disabled')).toBeUndefined()
-    await button(wrapper, '确认并保存方案').trigger('click')
-    await flushPromises()
-    expect(mocks.createOutfit).toHaveBeenCalledTimes(1)
-    wrapper.unmount()
-
-    vi.clearAllMocks()
-    Object.assign(mocks.local, { ownerId: 8, taskId: 3, outfitId: 0, createUncertain: false })
-    mocks.local.bind.mockReturnValue(true)
-    mocks.getPlan.mockResolvedValue({ ...pending, status: 'succeeded', result })
-    mocks.resolve.mockResolvedValue([
-      { id: 1, kind: 'personal', category: 'outerwear', top_role: 'outer', gender: 'male', color: null, image_ref: null },
-      { id: 2, kind: 'personal', category: 'bottoms', subcategory: 'pants', gender: 'male', color: null, image_ref: null },
-    ])
-    const invalid = mount(Editor, options)
-    show()
-    await flushPromises()
-    expect(invalid.text()).toContain('外套不能单独成套')
-    expect(button(invalid, '确认并保存方案').attributes('disabled')).toBeDefined()
-    await button(invalid, '确认并保存方案').trigger('click')
-    await flushPromises()
-    expect(mocks.createOutfit).not.toHaveBeenCalled()
-    invalid.unmount()
   })
 })

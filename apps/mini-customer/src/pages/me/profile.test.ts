@@ -5,22 +5,51 @@ import Profile from './profile.vue'
 
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
+  updatePhone: vi.fn(),
+  uploadSubject: vi.fn(),
+  getSubject: vi.fn(),
+  getDefault: vi.fn(),
+  setDefault: vi.fn(),
+  dialog: { prompt: vi.fn(), confirm: vi.fn() },
   token: { validToken: '', ensureValidSession: (): boolean => false },
-  user: { userInfo: null as null | Record<string, unknown>, fetchUserInfo: async () => ({}), getProfileRevision: (): number => 0, setUserInfoIfCurrent: (): boolean => false },
+  user: { userInfo: null as null | Record<string, unknown>, fetchUserInfo: vi.fn(), getProfileRevision: (): number => 0, setUserInfoIfCurrent: vi.fn() },
+  chooseMedia: vi.fn(),
+  showActionSheet: vi.fn(),
 }))
-vi.mock('@/api/customer', () => ({ updateCustomerProfile: mocks.update }))
+
+vi.mock('@wot-ui/ui/composables', () => ({ useDialog: () => mocks.dialog }))
+vi.mock('@/api/customer', () => ({
+  updateCustomerProfile: mocks.update,
+  updateCustomerPhone: mocks.updatePhone,
+}))
+vi.mock('@/api/try-on', () => ({
+  uploadCustomerSubject: mocks.uploadSubject,
+  getCustomerSubject: mocks.getSubject,
+  getDefaultCustomerSubject: mocks.getDefault,
+  setDefaultCustomerSubject: mocks.setDefault,
+}))
 vi.mock('@/store', () => ({ useTokenStore: () => mocks.token, useUserStore: () => mocks.user }))
+
 let show: () => void
+const options = { global: { stubs: {
+  'wd-cell': { props: ['title', 'value'], template: '<button @click="$emit(\'click\')">{{ title }} {{ value }}<slot /></button>' },
+  'wd-button': true,
+  'wd-dialog': true,
+} } }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.token = reactive({ validToken: 'token', ensureValidSession: () => true })
   mocks.user = reactive({
-    userInfo: { id: 1, name: '姓名', nickname: '昵称', mobile: '123', gender: null },
-    fetchUserInfo: vi.fn().mockResolvedValue({ id: 1, name: '姓名', nickname: '昵称', mobile: '123', gender: null }),
+    userInfo: { id: 1, name: '姓名', nickname: '昵称', mobile: '13800000000', gender: null },
+    fetchUserInfo: vi.fn().mockResolvedValue({ id: 1, name: '姓名', nickname: '昵称', mobile: '13800000000', gender: null }),
     getProfileRevision: () => 3,
     setUserInfoIfCurrent: vi.fn().mockReturnValue(true),
   })
+  mocks.dialog.prompt.mockResolvedValue({ action: 'cancel' })
+  mocks.dialog.confirm.mockResolvedValue({ action: 'cancel' })
+  mocks.getDefault.mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
+  mocks.setDefault.mockResolvedValue({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
@@ -28,40 +57,136 @@ beforeEach(() => {
   vi.stubGlobal('onShow', (fn: typeof show) => {
     show = fn
   })
-  vi.stubGlobal('uni', { showToast: vi.fn(), navigateBack: vi.fn() })
+  vi.stubGlobal('onHide', vi.fn())
+  vi.stubGlobal('onUnload', vi.fn())
+  vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.test/storage')
+  vi.stubGlobal('uni', {
+    showToast: vi.fn(),
+    showActionSheet: mocks.showActionSheet,
+    chooseMedia: mocks.chooseMedia,
+  })
 })
 
-it('keeps profile editing on its own page and saves changes', async () => {
-  mocks.update.mockResolvedValue({ customer: { name: '姓名', nickname: '昵称' } })
-  const wrapper = mount(Profile, { global: { stubs: {
-    'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-    'wd-input': { template: '<input />' },
-    'wd-cell': true,
-  } } })
+it('renders read-only rows and independently edits nickname', async () => {
+  mocks.dialog.prompt.mockResolvedValue({ action: 'confirm', value: '新昵称' })
+  mocks.update.mockResolvedValue({ customer: { id: 1, name: '姓名', nickname: '新昵称', gender: null } })
+  const wrapper = mount(Profile, options)
   show()
   await flushPromises()
-  expect(wrapper.findAll('input')).toHaveLength(2)
-  await wrapper.findAll('button').find(button => button.text() === '保存资料')!.trigger('click')
+  expect(wrapper.text()).toContain('昵称')
+  expect(wrapper.text()).toContain('姓名')
+  expect(wrapper.text()).toContain('138****0000')
+  expect(wrapper.text()).toContain('个人照片')
+
+  await wrapper.findAll('button').find(button => button.text().includes('昵称'))!.trigger('click')
   await flushPromises()
-  expect(mocks.update).toHaveBeenCalledWith({ name: '姓名', nickname: '昵称', gender: null })
-  expect(uni.navigateBack).toHaveBeenCalledOnce()
+  expect(mocks.dialog.prompt).toHaveBeenCalledWith(expect.objectContaining({ title: '修改昵称' }))
+  expect(mocks.update).toHaveBeenCalledWith({ nickname: '新昵称' })
 })
 
-it('saves the account gender used as the default outfit type', async () => {
+it('does not submit when the field dialog is cancelled', async () => {
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('姓名'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.update).not.toHaveBeenCalled()
+})
+
+it('shows server errors without replacing the old field value', async () => {
+  mocks.dialog.prompt.mockResolvedValue({ action: 'confirm', value: '新昵称' })
+  mocks.update.mockRejectedValue(new Error('号码冲突'))
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('昵称'))!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('号码冲突')
+  expect(wrapper.text()).toContain('昵称 昵称')
+  expect(mocks.user.userInfo.nickname).toBe('昵称')
+})
+
+it('uses an action sheet for gender and ignores cancel', async () => {
   mocks.update.mockResolvedValue({ customer: { id: 1, name: '姓名', nickname: '昵称', gender: 'female' } })
-  const wrapper = mount(Profile, { global: { stubs: {
-    'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
-    'wd-input': { template: '<input />' },
-    'wd-cell': true,
-  } } })
+  const wrapper = mount(Profile, options)
   show()
   await flushPromises()
-
-  await wrapper.findAll('button').find(button => button.text() === '女')!.trigger('click')
-  await wrapper.findAll('button').find(button => button.text() === '保存资料')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text().includes('性别'))!.trigger('click')
+  const actionSheet = mocks.showActionSheet.mock.calls[0][0]
+  expect(actionSheet.title).toBe('请选择性别')
+  actionSheet.success({ tapIndex: 2 })
   await flushPromises()
+  expect(mocks.update).not.toHaveBeenCalled()
+  actionSheet.success({ tapIndex: 1 })
+  await flushPromises()
+  expect(mocks.update).toHaveBeenCalledWith({ gender: 'female' })
+})
 
-  expect(mocks.update).toHaveBeenCalledWith({ name: '姓名', nickname: '昵称', gender: 'female' })
-  expect(mocks.user.setUserInfoIfCurrent).toHaveBeenCalledWith(expect.objectContaining({ gender: 'female' }), 3)
-  expect(uni.navigateBack).toHaveBeenCalledOnce()
+it('uses the Wot Dialog phone capability and submits the authorization code', async () => {
+  mocks.updatePhone.mockResolvedValue({ customer: { id: 1, mobile: '139****0000' }, changes_remaining: 2 })
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('手机号'))!.trigger('click')
+  const dialogOptions = mocks.dialog.confirm.mock.calls[0][0]
+  expect(dialogOptions.confirmButtonProps.openType).toBe('getPhoneNumber')
+  await dialogOptions.confirmButtonProps.onGetphonenumber({ detail: { code: 'phone-code' } })
+  await flushPromises()
+  expect(mocks.updatePhone).toHaveBeenCalledWith('phone-code')
+})
+
+it('keeps phone authorization rejection visible without submitting', async () => {
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('手机号'))!.trigger('click')
+  const dialogOptions = mocks.dialog.confirm.mock.calls[0][0]
+  await dialogOptions.confirmButtonProps.onGetphonenumber({ detail: { errMsg: 'getPhoneNumber:fail user deny' } })
+  await flushPromises()
+  expect(mocks.updatePhone).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('需要授权微信手机号才能变更')
+})
+
+it('uploads a personal photo and sets the analyzed subject as default', async () => {
+  mocks.chooseMedia.mockImplementation(options => options.success({
+    tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 100 }],
+  }))
+  mocks.uploadSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
+    status: 'succeeded',
+    appearance_gender: 'female',
+    error_code: null,
+    error_message: null,
+  })
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')
+  expect(mocks.getDefault).toHaveBeenCalledTimes(2)
+  expect(mocks.setDefault).toHaveBeenCalledWith(13, 12)
+  expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/new.jpg')
+  expect(wrapper.text()).toContain('重新上传')
+})
+
+it('shows the existing personal photo and allows re-uploading it', async () => {
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/current.jpg')
+  expect(wrapper.text()).toContain('重新上传')
+  await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
+  expect(mocks.chooseMedia).toHaveBeenCalledOnce()
+})
+
+it('offers upload when there is no personal photo', async () => {
+  mocks.getDefault.mockResolvedValue({ subject_id: null, status: 'none', image_url: null })
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  expect(wrapper.find('image').exists()).toBe(false)
+  expect(wrapper.text()).toContain('上传本人照片')
 })

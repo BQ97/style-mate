@@ -24,14 +24,13 @@ export interface OutfitDraft {
   planGender: PlanGender | ''
   style: string
   seasonIds: number[]
-  budget: string
   excludedColorIds: number[]
   source: OutfitSource
   selected: SelectedPiece[]
 }
 
 function emptyDraft(): OutfitDraft {
-  return { occasionId: null, planGender: '', style: '', seasonIds: [], budget: '', excludedColorIds: [], source: 'personal_wardrobe', selected: [] }
+  return { occasionId: null, planGender: '', style: '', seasonIds: [], excludedColorIds: [], source: 'personal_wardrobe', selected: [] }
 }
 
 const draft = reactive<OutfitDraft>(emptyDraft())

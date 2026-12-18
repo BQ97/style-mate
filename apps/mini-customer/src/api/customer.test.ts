@@ -4,6 +4,7 @@ import {
   getCustomerProfile,
   loginWithWechatPhone,
   logoutCustomer,
+  updateCustomerPhone,
   updateCustomerProfile,
 } from './customer'
 
@@ -84,5 +85,29 @@ describe('customer API contract and response validation', () => {
     await expect(logoutCustomer())
       .rejects
       .toThrow('顾客接口响应格式无效：退出登录')
+  })
+
+  it('uses the phone update endpoint and validates its response', async () => {
+    vi.mocked(httpPost).mockResolvedValue({
+      customer: { id: 8, mobile: '138****0000' },
+      changes_remaining: 2,
+    })
+
+    await expect(updateCustomerPhone('wechat-phone-code')).resolves.toEqual({
+      customer: { id: 8, mobile: '138****0000' },
+      changes_remaining: 2,
+    })
+    expect(httpPost).toHaveBeenCalledWith(
+      '/customer/system/profile/phone',
+      { phone_code: 'wechat-phone-code' },
+      undefined,
+      undefined,
+      { hideErrorToast: true },
+    )
+
+    vi.mocked(httpPost).mockResolvedValue({ customer: { id: 8, mobile: null }, changes_remaining: 2 })
+    await expect(updateCustomerPhone('wechat-phone-code'))
+      .rejects
+      .toThrow('顾客接口响应格式无效：手机号变更')
   })
 })

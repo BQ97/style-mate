@@ -5,6 +5,7 @@ import { useTaxonomy } from '@/hooks/useTaxonomy'
 import { useTokenStore } from '@/store/token'
 import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
 import { outfitError } from './errors'
+import { outfitStyleOptions } from './style-options'
 
 definePage({ style: { navigationBarTitleText: '穿搭偏好' } })
 
@@ -14,12 +15,10 @@ const taxonomy = useTaxonomy(session)
 const taxonomyState = taxonomy.state
 const form = reactive({
   occasion_ids: [] as number[],
-  styles: '',
+  styles: [] as string[],
   preferred_color_ids: [] as number[],
   avoided_color_ids: [] as number[],
   season_ids: [] as number[],
-  size_preferences: '',
-  budget_max: '',
 })
 const loading = ref(false)
 const saving = ref(false)
@@ -29,21 +28,17 @@ let revision = 0
 
 function fill(p: StylePreferences) {
   form.occasion_ids = [...p.occasion_ids]
-  form.styles = p.styles.join(', ')
+  form.styles = [...p.styles]
   form.preferred_color_ids = [...p.preferred_color_ids]
   form.avoided_color_ids = [...p.avoided_color_ids]
   form.season_ids = [...p.season_ids]
-  form.size_preferences = p.size_preferences.join(', ')
-  form.budget_max = p.budget_max === null ? '' : String(p.budget_max)
 }
 function clearForm() {
   form.occasion_ids = []
-  form.styles = ''
+  form.styles = []
   form.preferred_color_ids = []
   form.avoided_color_ids = []
   form.season_ids = []
-  form.size_preferences = ''
-  form.budget_max = ''
 }
 watch(() => token.hasLogin ? token.validToken : '', () => {
   revision++
@@ -80,20 +75,12 @@ async function load() {
 async function save() {
   if (!loaded.value || saving.value || !token.ensureValidSession())
     return
-  const list = (value: string) => value.split(/[,，]/).map(s => s.trim()).filter(Boolean)
-  const budget = form.budget_max.trim()
-  if (budget && (!Number.isFinite(Number(budget)) || Number(budget) < 0 || Number(budget) > 9999999999.99)) {
-    error.value = '请输入有效的预算上限'
-    return
-  }
   const p: PreferencesInput = {
     occasion_ids: [...form.occasion_ids],
-    styles: list(form.styles),
+    styles: [...form.styles],
     preferred_color_ids: [...form.preferred_color_ids],
     avoided_color_ids: [...form.avoided_color_ids],
     season_ids: [...form.season_ids],
-    size_preferences: list(form.size_preferences),
-    budget_max: budget ? Number(budget) : null,
   }
   const start = token.validToken
   const request = ++revision
@@ -114,6 +101,13 @@ async function save() {
     if (request === revision)
       saving.value = false
   }
+}
+function toggleStyle(value: string) {
+  const index = form.styles.indexOf(value)
+  if (index === -1)
+    form.styles.push(value)
+  else
+    form.styles.splice(index, 1)
 }
 onLoad(() => {
   void taxonomy.load(true)
@@ -138,7 +132,31 @@ onLoad(() => {
           <text class="mb-1 block text-[25rpx]">常用场合</text>
           <TaxonomyMultiSelect v-model="form.occasion_ids" :options="taxonomyState.data?.occasions ?? []" :disabled="saving" show-empty empty-label="不限" />
         </view>
-        <wd-input v-model="form.styles" label="风格" placeholder="风格，逗号分隔" clearable />
+        <view class="mt-3">
+          <text class="mb-1 block text-[25rpx]">风格</text>
+          <view class="flex flex-wrap gap-1">
+            <wd-button
+              size="small"
+              :disabled="saving"
+              :type="form.styles.length === 0 ? 'primary' : 'default'"
+              :variant="form.styles.length === 0 ? 'base' : 'plain'"
+              @click="form.styles = []"
+            >
+              不限
+            </wd-button>
+            <wd-button
+              v-for="option in outfitStyleOptions"
+              :key="option.value"
+              size="small"
+              :disabled="saving"
+              :type="form.styles.includes(option.value) ? 'primary' : 'default'"
+              :variant="form.styles.includes(option.value) ? 'base' : 'plain'"
+              @click="toggleStyle(option.value)"
+            >
+              {{ option.label }}
+            </wd-button>
+          </view>
+        </view>
         <view class="mt-3">
           <text class="mb-1 block text-[25rpx]">偏好颜色</text>
           <TaxonomyMultiSelect v-model="form.preferred_color_ids" :options="taxonomyState.data?.colors ?? []" :disabled="saving" show-empty empty-label="不限" />
@@ -151,8 +169,6 @@ onLoad(() => {
           <text class="mb-1 block text-[25rpx]">季节</text>
           <TaxonomyMultiSelect v-model="form.season_ids" :options="taxonomyState.data?.seasons ?? []" :disabled="saving" show-empty empty-label="不限" />
         </view>
-        <wd-input v-model="form.size_preferences" label="尺码" placeholder="尺码，逗号分隔" clearable />
-        <wd-input v-model="form.budget_max" label="预算上限" placeholder="选填，金额" clearable />
         <wd-button class="mt-4 w-full" type="primary" :disabled="saving" :loading="saving" @click="save">
           保存偏好
         </wd-button>

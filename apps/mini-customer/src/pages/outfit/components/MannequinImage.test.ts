@@ -8,6 +8,7 @@ beforeEach(() => {
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
+  vi.stubGlobal('uni', { previewImage: vi.fn() })
 })
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -42,6 +43,16 @@ describe('mannequin image display', () => {
     await wrapper.find('image').trigger('error')
     await wrapper.setProps({ path: 'renders/b.png' })
     expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/renders/b.png')
+    wrapper.unmount()
+  })
+  it('previews the valid mannequin image when clicked', async () => {
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.test/storage')
+    const wrapper = mount(MannequinImage, { ...options, props: { path: 'renders/a.png' } })
+    await wrapper.find('image').trigger('click')
+    expect(uni.previewImage).toHaveBeenCalledWith({
+      urls: ['https://example.test/storage/renders/a.png'],
+      current: 'https://example.test/storage/renders/a.png',
+    })
     wrapper.unmount()
   })
 })

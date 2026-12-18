@@ -193,11 +193,13 @@ export async function createTryOnTask(input: TryOnInput): Promise<number> {
     throw new Error('提交结果无法确认，请查看历史后重试')
   return v.task_id
 }
-export async function getTryOnTask(id: number): Promise<TryOnTask> {
+export async function getTryOnTask(id: number, outfitId?: number): Promise<TryOnTask> {
   if (!validId(id))
     throw new Error('任务编号无效')
+  if (outfitId !== undefined && !validId(outfitId))
+    throw new Error('方案编号无效')
   const task = parseTryOnTask(await httpGet<unknown>(`/customer/try-on/tasks/${id}`, undefined, undefined, { hideErrorToast: true }))
-  if (task.task_id !== id)
+  if (task.task_id !== id || (outfitId !== undefined && task.outfit_id !== outfitId))
     throw new Error('任务编号不匹配')
   return task
 }
@@ -208,10 +210,16 @@ export async function dismissTryOnBinding(id: number): Promise<void> {
   if (!record(v) || v.task_id !== id || v.binding_status !== 'dismissed')
     throw new Error('换绑状态保存失败，请刷新任务')
 }
-export async function listTryOnTasks(page: number) {
+export async function listTryOnTasks(page: number, outfitId?: number) {
   if (!validId(page))
     throw new Error('页码无效')
-  const v = await httpGet<unknown>('/customer/try-on/tasks', { current_page: page, per_page: 20 }, undefined, { hideErrorToast: true })
+  if (outfitId !== undefined && !validId(outfitId))
+    throw new Error('方案编号无效')
+  const v = await httpGet<unknown>('/customer/try-on/tasks', {
+    current_page: page,
+    per_page: 20,
+    ...(outfitId === undefined ? {} : { outfit_id: outfitId }),
+  }, undefined, { hideErrorToast: true })
   if (!record(v) || !Array.isArray(v.data) || v.current_page !== page || v.per_page !== 20 || !validId(v.last_page))
     throw new Error('试穿历史数据格式无效')
   return { data: v.data.map(parseTryOnTask), lastPage: v.last_page }

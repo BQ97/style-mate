@@ -33,6 +33,7 @@ export interface RenderTask {
   status: RenderStatus
   error_message: string | null
   error_code: string | null
+  image_ref: string | null
 }
 
 const options = { hideErrorToast: true }
@@ -126,5 +127,12 @@ export async function mannequinRender(taskId: number, outfitId: number): Promise
     || (v.status === 'succeeded' ? !record(v.result) || !isPublicImagePath(v.result.image_ref) : v.result !== null)) {
     throw new Error('展示图任务格式无效')
   }
-  return { task_id: taskId, outfit_id: outfitId, status: v.status, error_code: v.error_code, error_message: v.error_message }
+  return {
+    task_id: taskId,
+    outfit_id: outfitId,
+    status: v.status,
+    error_code: v.error_code,
+    error_message: v.error_message,
+    image_ref: v.status === 'succeeded' ? v.result.image_ref : null,
+  }
 }

@@ -115,9 +115,7 @@ function confirmDelete() {
       </wd-button>
     </view>
     <view v-else-if="garment">
-      <view class="h-[600rpx]">
-        <GarmentImage :path="garment.image_ref" />
-      </view>
+      <GarmentImage :path="garment.image_ref" adaptive />
       <view class="mt-5 overflow-hidden rounded-[18rpx] bg-white px-4">
         <wd-cell title="分类" :value="garment.category_label" border />
         <wd-cell title="二级分类" :value="garment.subcategory_label || '未填写'" border />

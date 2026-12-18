@@ -59,9 +59,10 @@ describe('saved outfit API', () => {
     vi.mocked(httpPost).mockResolvedValue({ task_id: 12, status: 'pending', is_simulated: false })
     expect(await createMannequinRender(8)).toBe(12)
     const task = { task_id: 12, outfit_id: 8, status: 'failed', is_simulated: false, result: null, error_code: 'stale_outfit', error_message: '方案已变化' }
-    vi.mocked(httpGet).mockResolvedValueOnce(task).mockResolvedValueOnce({ ...task, outfit_id: 9 }).mockResolvedValueOnce({ ...task, status: 'succeeded', result: { image_ref: '../old.jpg' } })
+    vi.mocked(httpGet).mockResolvedValueOnce(task).mockResolvedValueOnce({ ...task, outfit_id: 9 }).mockResolvedValueOnce({ ...task, status: 'succeeded', result: { image_ref: '../old.jpg' } }).mockResolvedValueOnce({ ...task, status: 'succeeded', result: { image_ref: 'renders/current.png' } })
     expect((await mannequinRender(12, 8)).error_code).toBe('stale_outfit')
     await expect(mannequinRender(12, 8)).rejects.toThrow('格式')
     await expect(mannequinRender(12, 8)).rejects.toThrow('格式')
+    expect((await mannequinRender(12, 8)).image_ref).toBe('renders/current.png')
   })
 })

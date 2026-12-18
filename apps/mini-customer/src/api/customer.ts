@@ -39,6 +39,11 @@ export interface CustomerProfileUpdateResponse {
   customer: Pick<CustomerProfile, 'id' | 'name' | 'nickname' | 'gender'>
 }
 
+export interface CustomerPhoneUpdateResponse {
+  customer: Pick<CustomerProfile, 'id' | 'mobile'>
+  changes_remaining: number
+}
+
 export interface CustomerLogoutResponse {
   revoked: boolean
 }
@@ -149,6 +154,26 @@ function parseCustomerProfileUpdateResponse(value: unknown): CustomerProfileUpda
   }
 }
 
+function parseCustomerPhoneUpdateResponse(value: unknown): CustomerPhoneUpdateResponse {
+  if (!isRecord(value) || !isRecord(value.customer)) {
+    return invalidResponse('手机号变更')
+  }
+  const customer = value.customer
+  const id = customer.id
+  const mobile = customer.mobile
+  const changesRemaining = value.changes_remaining
+  if (!isPositiveInteger(id) || typeof mobile !== 'string' || mobile.length === 0
+    || typeof changesRemaining !== 'number' || !Number.isSafeInteger(changesRemaining)
+    || changesRemaining < 0 || changesRemaining > 3) {
+    return invalidResponse('手机号变更')
+  }
+
+  return {
+    customer: { id, mobile },
+    changes_remaining: changesRemaining,
+  }
+}
+
 function parseCustomerLogoutResponse(value: unknown): CustomerLogoutResponse {
   if (!isRecord(value) || typeof value.revoked !== 'boolean') {
     return invalidResponse('退出登录')
@@ -169,6 +194,19 @@ export async function getCustomerProfile() {
 export async function updateCustomerProfile(data: CustomerProfileUpdate) {
   const response = await httpPatch<unknown>('/customer/system/profile', data)
   return parseCustomerProfileUpdateResponse(response)
+}
+
+export async function updateCustomerPhone(phoneCode: string) {
+  if (!phoneCode)
+    throw new Error('未获取到手机号授权，请重试')
+  const response = await httpPost<unknown>(
+    '/customer/system/profile/phone',
+    { phone_code: phoneCode },
+    undefined,
+    undefined,
+    { hideErrorToast: true },
+  )
+  return parseCustomerPhoneUpdateResponse(response)
 }
 
 export async function logoutCustomer() {

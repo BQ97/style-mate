@@ -173,6 +173,7 @@
     "@unocss/eslint-plugin": "^66.14.0",
     "@unocss/preset-legacy-compat": "66.0.0",
     "@vitejs/plugin-vue": "^5.2.4",
+    "@vue/compiler-sfc": "^3.5.47",
     "@vue/runtime-core": "^3.5.47",
     "@vue/test-utils": "^2.6.0",
     "@vue/tsconfig": "^0.1.3",

@@ -16,7 +16,7 @@ const empty = {
   budget_max: null,
   size_preferences: [],
 }
-const input = { occasion_ids: [], styles: [], preferred_color_ids: [], avoided_color_ids: [], season_ids: [], budget_max: null, size_preferences: [] }
+const input = { occasion_ids: [], styles: [], preferred_color_ids: [], avoided_color_ids: [], season_ids: [] }
 const product = {
   id: 9,
   store_id: 2,

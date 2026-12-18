@@ -23,8 +23,6 @@ export interface PreferencesInput {
   preferred_color_ids: number[]
   avoided_color_ids: number[]
   season_ids: number[]
-  budget_max: string | number | null
-  size_preferences: string[]
 }
 
 export interface StoreProduct extends TaxonomySnapshot {

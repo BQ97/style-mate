@@ -276,10 +276,12 @@ onUnmounted(() => {
           重试
         </wd-button>
       </view>
-      <view class="mt-5 h-[300rpx]">
-        <image v-if="image.state.localPath" class="h-full w-full rounded-[18rpx]" :src="image.state.localPath" mode="aspectFill" />
-        <GarmentImage v-else :path="recognition.state.imageRef || imageRef" />
-      </view>
+      <GarmentImage
+        class="mt-5"
+        :path="recognition.state.imageRef || imageRef"
+        :local-path="image.state.localPath"
+        quarter-screen
+      />
       <text class="mt-2 block text-[22rpx] text-[#818a81]">{{ IMAGE_PRIVACY_NOTICE }}</text>
       <view class="mt-3 flex flex-wrap gap-2">
         <wd-button size="small" plain :disabled="saving || recognition.state.creating" @click="chooseImage">
@@ -365,9 +367,6 @@ onUnmounted(() => {
           <text class="garment-form-field-title block text-[25rpx]">适用性别</text>
           <view class="garment-form-field-content mt-2 w-full">
             <view class="flex flex-wrap justify-start gap-1">
-              <wd-button size="small" :disabled="formLocked" :type="form.gender === '' ? 'primary' : 'default'" :variant="form.gender === '' ? 'base' : 'plain'" @click="form.gender = ''">
-                未设置
-              </wd-button>
               <wd-button v-for="(label, value) in garmentGenderLabels" :key="value" size="small" :disabled="formLocked" :type="form.gender === value ? 'primary' : 'default'" :variant="form.gender === value ? 'base' : 'plain'" @click="form.gender = value">
                 {{ label }}
               </wd-button>
@@ -378,9 +377,6 @@ onUnmounted(() => {
           <text class="garment-form-field-title block text-[25rpx]">上身角色</text>
           <view class="garment-form-field-content mt-2 w-full">
             <view class="flex flex-wrap justify-start gap-1">
-              <wd-button size="small" :disabled="formLocked" :type="form.top_role === '' ? 'primary' : 'default'" :variant="form.top_role === '' ? 'base' : 'plain'" @click="form.top_role = ''">
-                未设置
-              </wd-button>
               <wd-button v-for="(label, value) in topRoleLabels" :key="value" size="small" :disabled="formLocked" :type="form.top_role === value ? 'primary' : 'default'" :variant="form.top_role === value ? 'base' : 'plain'" @click="form.top_role = value">
                 {{ label }}
               </wd-button>
