@@ -30,6 +30,10 @@ class CustomerPhoneUpdater
                     return [403, '顾客权限不足。'];
                 }
 
+                if (Customer::query()->where('mobile', $mobile)->where('id', '!=', $lockedCustomer->id)->exists()) {
+                    return [409, '该手机号已绑定其他账号。'];
+                }
+
                 $windowStart = now()->subYear();
                 $successfulChanges = DB::table('customer_phone_changes')
                     ->where('customer_id', $lockedCustomer->id)
@@ -48,10 +52,6 @@ class CustomerPhoneUpdater
 
                 if ($successfulChanges >= 3) {
                     return [429, '一年内手机号变更次数已达上限。'];
-                }
-
-                if (Customer::query()->where('mobile', $mobile)->where('id', '!=', $lockedCustomer->id)->exists()) {
-                    return [409, '该手机号已绑定其他账号。'];
                 }
 
                 $lockedCustomer->mobile = $mobile;
@@ -87,8 +87,8 @@ class CustomerPhoneUpdater
         $middleLength = strlen($mobile) - 3 - $suffixLength;
 
         return substr($mobile, 0, 3)
-            .str_repeat('*', $middleLength)
-            .substr($mobile, -$suffixLength);
+            . str_repeat('*', $middleLength)
+            . substr($mobile, -$suffixLength);
     }
 
     private function isUniqueConstraintViolation(QueryException $exception): bool

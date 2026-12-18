@@ -47,6 +47,30 @@ test('a customer cannot change to a number already owned by another account', fu
     $this->assertDatabaseCount('customer_phone_changes', 0);
 });
 
+test('a duplicate phone is rejected before checking the annual change limit', function () {
+    $customer = Customer::factory()->create(['mobile' => '13800000001']);
+    Customer::factory()->create(['mobile' => '13800000002']);
+    DB::table('customer_phone_changes')->insert(collect(range(1, 3))->map(fn (): array => [
+        'customer_id' => $customer->id,
+        'changed_at' => now()->subMonths(3),
+        'created_at' => now()->subMonths(3),
+        'updated_at' => now()->subMonths(3),
+    ])->all());
+    $this->mock(WechatMiniProgramAuthenticator::class)
+        ->shouldReceive('authorizedMobile')
+        ->once()
+        ->andReturn('13800000002');
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/system/profile/phone', ['phone_code' => 'wechat-code'])
+        ->assertOk()
+        ->assertJsonPath('ret', 409)
+        ->assertJsonPath('msg', '该手机号已绑定其他账号。');
+
+    $this->assertDatabaseHas('customers', ['id' => $customer->id, 'mobile' => '13800000001']);
+    $this->assertDatabaseCount('customer_phone_changes', 3);
+});
+
 test('a customer may change their phone three times in a rolling year', function () {
     $customer = Customer::factory()->create(['mobile' => '13800000001']);
     $this->mock(WechatMiniProgramAuthenticator::class)
