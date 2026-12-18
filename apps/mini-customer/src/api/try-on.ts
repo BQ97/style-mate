@@ -143,6 +143,19 @@ export async function setDefaultCustomerSubject(subjectId: number, expectedDefau
     throw new Error('更换默认主体结果格式无效')
   return { subject_id: v.subject_id, status: 'succeeded', image_url: v.image_url }
 }
+
+export async function setProfileDefaultCustomerSubject(subjectId: number, expectedDefaultSubjectId: number | null): Promise<DefaultCustomerSubject> {
+  if (!validId(subjectId))
+    throw new Error('人物主体编号无效')
+  if (expectedDefaultSubjectId !== null && !validId(expectedDefaultSubjectId))
+    throw new Error('原默认主体编号无效')
+  const v = await httpPost<unknown>(`/customer/subjects/${subjectId}/profile-default`, { expected_default_subject_id: expectedDefaultSubjectId }, undefined, undefined, { hideErrorToast: true })
+  if (!record(v))
+    throw new Error('更换个人资料照片结果格式无效')
+  if (!validId(v.subject_id) || v.status !== 'succeeded' || !isPublicImagePath(v.image_url))
+    throw new Error('更换个人资料照片结果格式无效')
+  return { subject_id: v.subject_id, status: 'succeeded', image_url: v.image_url }
+}
 function status(v: unknown): v is TryOnStatus {
   return v === 'pending' || v === 'processing' || v === 'succeeded' || v === 'failed'
 }

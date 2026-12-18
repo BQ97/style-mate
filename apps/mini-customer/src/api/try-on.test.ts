@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpDelete, httpGet, httpPost } from '@/http/http'
-import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getCustomerSubject, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, uploadCustomerSubject, validateTryOnInput } from './try-on'
+import { createTryOnTask, deleteTryOnTask, dismissTryOnBinding, getCustomerSubject, getDefaultCustomerSubject, getTryOnTask, listTryOnTasks, retryCustomerSubject, routeId, setDefaultCustomerSubject, setProfileDefaultCustomerSubject, uploadCustomerSubject, validateTryOnInput } from './try-on'
 import type { TryOnInput } from './try-on'
 
 vi.mock('@/http/http', () => ({ httpGet: vi.fn(), httpPost: vi.fn(), httpDelete: vi.fn() }))
@@ -70,6 +70,11 @@ describe('customer try-on contract', () => {
       filePath: '/tmp/person.jpg',
       name: 'file',
     }))
+  })
+  it('sets a successfully analyzed subject as the profile default', async () => {
+    vi.mocked(httpPost).mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
+    await expect(setProfileDefaultCustomerSubject(13, 12)).resolves.toEqual({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
+    expect(httpPost).toHaveBeenCalledWith('/customer/subjects/13/profile-default', { expected_default_subject_id: 12 }, undefined, undefined, { hideErrorToast: true })
   })
   it('rejects malformed subject uploads and validates the retry response', async () => {
     vi.mocked(uni.uploadFile).mockImplementation((options) => {

@@ -9,11 +9,12 @@ const mocks = vi.hoisted(() => ({
   uploadSubject: vi.fn(),
   getSubject: vi.fn(),
   getDefault: vi.fn(),
-  setDefault: vi.fn(),
+  setProfileDefault: vi.fn(),
   dialog: { prompt: vi.fn(), confirm: vi.fn() },
   token: { validToken: '', ensureValidSession: (): boolean => false },
   user: { userInfo: null as null | Record<string, unknown>, fetchUserInfo: vi.fn(), getProfileRevision: (): number => 0, setUserInfoIfCurrent: vi.fn() },
   chooseMedia: vi.fn(),
+  chooseImage: vi.fn(),
   showActionSheet: vi.fn(),
 }))
 
@@ -26,11 +27,12 @@ vi.mock('@/api/try-on', () => ({
   uploadCustomerSubject: mocks.uploadSubject,
   getCustomerSubject: mocks.getSubject,
   getDefaultCustomerSubject: mocks.getDefault,
-  setDefaultCustomerSubject: mocks.setDefault,
+  setProfileDefaultCustomerSubject: mocks.setProfileDefault,
 }))
 vi.mock('@/store', () => ({ useTokenStore: () => mocks.token, useUserStore: () => mocks.user }))
 
 let show: () => void
+let hide: () => void
 const options = { global: { stubs: {
   'wd-cell': { props: ['title', 'value'], template: '<button @click="$emit(\'click\')">{{ title }} {{ value }}<slot /></button>' },
   'wd-button': true,
@@ -49,7 +51,7 @@ beforeEach(() => {
   mocks.dialog.prompt.mockResolvedValue({ action: 'cancel' })
   mocks.dialog.confirm.mockResolvedValue({ action: 'cancel' })
   mocks.getDefault.mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
-  mocks.setDefault.mockResolvedValue({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
+  mocks.setProfileDefault.mockResolvedValue({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
@@ -57,13 +59,16 @@ beforeEach(() => {
   vi.stubGlobal('onShow', (fn: typeof show) => {
     show = fn
   })
-  vi.stubGlobal('onHide', vi.fn())
+  vi.stubGlobal('onHide', (fn: typeof hide) => {
+    hide = fn
+  })
   vi.stubGlobal('onUnload', vi.fn())
   vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.test/storage')
   vi.stubGlobal('uni', {
     showToast: vi.fn(),
     showActionSheet: mocks.showActionSheet,
     chooseMedia: mocks.chooseMedia,
+    chooseImage: mocks.chooseImage,
   })
 })
 
@@ -148,8 +153,9 @@ it('keeps phone authorization rejection visible without submitting', async () =>
 })
 
 it('uploads a personal photo and sets the analyzed subject as default', async () => {
-  mocks.chooseMedia.mockImplementation(options => options.success({
-    tempFiles: [{ tempFilePath: '/tmp/person.jpg', size: 100 }],
+  mocks.chooseImage.mockImplementation(options => options.success({
+    tempFilePaths: ['/tmp/person.jpg'],
+    tempFiles: [{ size: 100 }],
   }))
   mocks.uploadSubject.mockResolvedValue({
     subject_id: 13,
@@ -167,9 +173,36 @@ it('uploads a personal photo and sets the analyzed subject as default', async ()
   await flushPromises()
   expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')
   expect(mocks.getDefault).toHaveBeenCalledTimes(2)
-  expect(mocks.setDefault).toHaveBeenCalledWith(13, 12)
+  expect(mocks.setProfileDefault).toHaveBeenCalledWith(13, 12)
   expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/new.jpg')
   expect(wrapper.text()).toContain('重新上传')
+})
+
+it('keeps the photo request active when the native chooser hides the page', async () => {
+  let chooseOptions: { success: (result: { tempFilePaths: string[], tempFiles: { size: number }[] }) => void } | undefined
+  mocks.chooseImage.mockImplementation((options) => {
+    chooseOptions = options
+  })
+  mocks.uploadSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
+    status: 'succeeded',
+    appearance_gender: 'female',
+    error_code: null,
+    error_message: null,
+  })
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
+  hide()
+  chooseOptions?.success({
+    tempFilePaths: ['/tmp/person.jpg'],
+    tempFiles: [{ size: 100 }],
+  })
+  await flushPromises()
+  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')
 })
 
 it('shows the existing personal photo and allows re-uploading it', async () => {
@@ -179,7 +212,7 @@ it('shows the existing personal photo and allows re-uploading it', async () => {
   expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/current.jpg')
   expect(wrapper.text()).toContain('重新上传')
   await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
-  expect(mocks.chooseMedia).toHaveBeenCalledOnce()
+  expect(mocks.chooseImage).toHaveBeenCalled()
 })
 
 it('offers upload when there is no personal photo', async () => {

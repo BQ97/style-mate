@@ -7,7 +7,7 @@ import type { DefaultCustomerSubject } from '@/api/try-on'
 import {
   getCustomerSubject,
   getDefaultCustomerSubject,
-  setDefaultCustomerSubject,
+  setProfileDefaultCustomerSubject,
   uploadCustomerSubject,
 } from '@/api/try-on'
 import { useTokenStore, useUserStore } from '@/store'
@@ -48,6 +48,7 @@ const defaultSubjectUrl = computed(() => {
 })
 let photoTimer: ReturnType<typeof setTimeout> | undefined
 let photoRevision = 0
+let choosingPhoto = false
 
 interface PhoneNumberEvent {
   detail: {
@@ -239,6 +240,14 @@ function activePhoto(start: string, revision: number, request: number) {
     && revision === userStore.getProfileRevision()
 }
 
+function handleChosenPhoto(filePath: string, size: number, start: string, revision: number, request: number) {
+  if (!filePath || !Number.isSafeInteger(size) || size <= 0 || size > 10 * 1024 * 1024) {
+    errorMessage.value = '请选择不超过 10 MB 的本人照片'
+    return
+  }
+  void uploadPersonalPhoto(filePath, start, revision, request)
+}
+
 function choosePersonalPhoto() {
   if (isUploadingPhoto.value || !tokenStore.ensureValidSession())
     return
@@ -246,24 +255,45 @@ function choosePersonalPhoto() {
   const revision = userStore.getProfileRevision()
   const request = ++photoRevision
   errorMessage.value = ''
+  choosingPhoto = true
+  // #ifdef MP-WEIXIN
   uni.chooseMedia({
     count: 1,
     mediaType: ['image'],
     success(result) {
+      choosingPhoto = false
       if (!activePhoto(start, revision, request))
         return
       const file = result.tempFiles[0]
-      if (!file?.tempFilePath || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 10 * 1024 * 1024) {
-        errorMessage.value = '请选择不超过 10 MB 的本人照片'
-        return
-      }
-      void uploadPersonalPhoto(file.tempFilePath, start, revision, request)
+      if (file)
+        handleChosenPhoto(file.tempFilePath, file.size, start, revision, request)
     },
     fail() {
+      choosingPhoto = false
       if (activePhoto(start, revision, request))
         errorMessage.value = '未能选择本人照片，请重试'
     },
   })
+  // #endif
+  // #ifndef MP-WEIXIN
+  uni.chooseImage({
+    count: 1,
+    success(result) {
+      choosingPhoto = false
+      if (!activePhoto(start, revision, request))
+        return
+      const file = result.tempFiles[0]
+      const filePath = result.tempFilePaths[0]
+      if (file && filePath)
+        handleChosenPhoto(filePath, file.size, start, revision, request)
+    },
+    fail() {
+      choosingPhoto = false
+      if (activePhoto(start, revision, request))
+        errorMessage.value = '未能选择本人照片，请重试'
+    },
+  })
+  // #endif
 }
 
 async function uploadPersonalPhoto(filePath: string, start: string, revision: number, request: number) {
@@ -319,7 +349,7 @@ async function applyDefaultSubject(subjectId: number, start: string, revision: n
     const current = await getDefaultCustomerSubject()
     if (!activePhoto(start, revision, request))
       return
-    const result = await setDefaultCustomerSubject(subjectId, current.subject_id)
+    const result = await setProfileDefaultCustomerSubject(subjectId, current.subject_id)
     if (activePhoto(start, revision, request))
       defaultSubject.value = result
     if (activePhoto(start, revision, request))
@@ -332,10 +362,13 @@ async function applyDefaultSubject(subjectId: number, start: string, revision: n
 }
 
 onHide(() => {
-  photoRevision++
-  stopPhotoPolling()
+  if (!choosingPhoto) {
+    photoRevision++
+    stopPhotoPolling()
+  }
 })
 onUnload(() => {
+  choosingPhoto = false
   photoRevision++
   stopPhotoPolling()
 })
@@ -359,14 +392,15 @@ onUnload(() => {
       <wd-cell title="性别" :value="genderLabel" is-link center border @click="editGender" />
       <wd-cell title="个人照片" is-link center border @click="choosePersonalPhoto">
         <view class="flex items-center justify-end gap-2">
-          <template v-if="defaultSubjectUrl">
-            <image class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]" :src="defaultSubjectUrl" mode="aspectFill" />
-          </template>
-          <template v-else>
-            <text class="text-[#68756a]">
-              上传本人照片
-            </text>
-          </template>
+          <image
+            v-if="defaultSubjectUrl"
+            class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]"
+            :src="defaultSubjectUrl"
+            mode="aspectFill"
+          />
+          <text class="text-[#68756a]">
+            {{ isUploadingPhoto ? '上传分析中…' : defaultSubjectUrl ? '重新上传' : '上传本人照片' }}
+          </text>
         </view>
       </wd-cell>
       <text v-if="errorMessage" class="mt-3 block text-[#b54747]">{{ errorMessage }}</text>
