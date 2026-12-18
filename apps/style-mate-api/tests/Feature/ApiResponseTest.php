@@ -8,12 +8,17 @@ use Illuminate\Support\Facades\Route;
 test('the API middleware wraps non-success tuples and leaves other responses unchanged', function () {
     Route::middleware('api')->prefix('api/test')->group(function () {
         Route::get('error', fn () => [422, 'Invalid']);
+        Route::get('error-data', fn () => [409, ['message' => 'Conflict', 'task_id' => 7]]);
         Route::get('object', fn () => response()->json(['value' => 1], 201));
         Route::get('text', fn () => response('plain', 202));
     });
 
     $this->getJson('/api/test/error')->assertOk()
         ->assertExactJson(['ret' => 422, 'data' => null, 'msg' => 'Invalid']);
+    $this->getJson('/api/test/error-data')->assertOk()
+        ->assertJsonPath('ret', 409)
+        ->assertJsonPath('data.task_id', 7)
+        ->assertJsonPath('msg', json_encode(['message' => 'Conflict', 'task_id' => 7], JSON_UNESCAPED_UNICODE));
     $this->getJson('/api/test/object')->assertCreated()->assertExactJson(['value' => 1]);
     $this->get('/api/test/text')->assertAccepted()->assertSeeText('plain');
 });

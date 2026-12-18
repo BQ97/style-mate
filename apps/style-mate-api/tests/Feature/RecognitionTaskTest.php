@@ -11,6 +11,7 @@ use App\Models\StoreMembership;
 use App\Support\CurrentStore;
 use App\Support\PublicImageStore;
 use App\Support\RecognitionResultMapper;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,76 @@ use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Prompts\AgentPrompt;
 
 uses(LazilyRefreshDatabase::class);
+
+test('a customer or employee uploads one garment image and creates one recognition task', function (string $role) {
+    Storage::fake('public');
+    Queue::fake();
+    $actor = $role === 'customer' ? Customer::factory()->create() : Employee::factory()->create();
+
+    if ($role === 'employee') {
+        $store = Store::factory()->create();
+        StoreMembership::factory()->create(['employee_id' => $actor->id, 'store_id' => $store->id]);
+    }
+
+    $response = $this->actingAs($actor, 'sanctum')
+        ->post("/api/{$role}/wardrobe/recognition-tasks", [
+            'file' => UploadedFile::fake()->image('coat.png'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.status', 'pending')
+        ->assertJsonPath('data.is_simulated', false);
+
+    $imageRef = $response->json('data.image_url');
+    $taskId = $response->json('data.task_id');
+
+    expect($imageRef)->toBeString()->not->toBe('');
+    $this->assertDatabaseHas('ai_tasks', [
+        'id' => $taskId,
+        'task_type' => 'recognition',
+        'operation' => 'recognition',
+        'status' => 'pending',
+        'is_simulated' => false,
+    ]);
+    expect(AiTask::findOrFail($taskId)->input['image_ref'])->toBe($imageRef);
+    Storage::disk('public')->assertExists($imageRef);
+    Queue::assertPushed(ProcessRecognitionTask::class, 1);
+    $this->assertDatabaseCount('ai_tasks', 1);
+})->with(['customer', 'employee']);
+
+test('a failed queue dispatch retains an image shared by another recognition task', function () {
+    Storage::fake('public');
+    Queue::fake();
+    $firstCustomer = Customer::factory()->create();
+    $secondCustomer = Customer::factory()->create();
+    $file = UploadedFile::fake()->image('coat.png');
+
+    $first = $this->actingAs($firstCustomer, 'sanctum')
+        ->post('/api/customer/wardrobe/recognition-tasks', ['file' => $file])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+    $imageRef = $first->json('data.image_url');
+
+    $dispatcher = Mockery::mock(Dispatcher::class);
+    $dispatcher->shouldReceive('dispatch')->once()->andThrow(new RuntimeException('queue unavailable'));
+    app()->instance(Dispatcher::class, $dispatcher);
+
+    $failed = $this->actingAs($secondCustomer, 'sanctum')
+        ->post('/api/customer/wardrobe/recognition-tasks', ['file' => $file])
+        ->assertOk()
+        ->assertJsonPath('ret', 503)
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.error_code', 'queue_error');
+
+    Storage::disk('public')->assertExists($imageRef);
+    expect($failed->json('data.task_id'))->toBeInt();
+    $this->assertDatabaseCount('ai_tasks', 2);
+    $this->assertDatabaseHas('ai_tasks', [
+        'created_by_customer_id' => $secondCustomer->id,
+        'status' => 'failed',
+        'error_code' => 'queue_error',
+    ]);
+});
 
 test('an employee creates one pending queued recognition task for their own image', function () {
     Storage::fake('public');
@@ -254,6 +325,23 @@ test('AI tasks reject queue settings whose retry window is shorter than the job 
         ->assertOk()->assertJsonPath('ret', 503);
     Queue::assertNothingPushed();
     $this->assertDatabaseCount('ai_tasks', 0);
+});
+
+test('file recognition rejects queue settings without storing a half-finished image', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    config()->set('queue.default', 'database');
+    config()->set('queue.connections.database.retry_after', 60);
+
+    $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/wardrobe/recognition-tasks', [
+            'file' => UploadedFile::fake()->image('coat.png'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 503);
+
+    $this->assertDatabaseCount('ai_tasks', 0);
+    expect(Storage::disk('public')->allFiles())->toBe([]);
 });
 
 test('AI task creation rejects a provider without text generation capability', function () {

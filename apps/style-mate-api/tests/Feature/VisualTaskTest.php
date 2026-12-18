@@ -730,7 +730,7 @@ test('an employee reuses an in-progress request but cannot reuse a completed or 
     Queue::assertPushed(ProcessVisualTask::class, 1);
 });
 
-test('a configured try-on task deletes its result but retains the shared uploaded image', function (string $disk) {
+test('a configured try-on task deletes its result but retains the shared uploaded image', function (string $disk, mixed $applyValue) {
     Storage::fake($disk);
     config()->set('filesystems.default', $disk);
     config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
@@ -751,7 +751,9 @@ test('a configured try-on task deletes its result but retains the shared uploade
     Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
 
     $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
-        'garment_ids' => [$garment->id], 'subject_id' => $subject->id,
+        'garment_ids' => [$garment->id],
+        'subject_id' => $subject->id,
+        'apply_as_default_subject' => $applyValue,
     ])->assertOk()->assertJsonPath('data.status', 'pending');
     $taskId = $created->json('data.task_id');
     $resultRef = $this->actingAs($customer, 'sanctum')->getJson("/api/customer/try-on/tasks/{$taskId}")
@@ -784,7 +786,47 @@ test('a configured try-on task deletes its result but retains the shared uploade
     Storage::disk($disk)->assertMissing('ai-diagnostics/'.$taskId);
     $this->assertDatabaseMissing('ai_model_calls', ['ai_task_id' => $taskId]);
     $this->assertDatabaseMissing('ai_task_attempts', ['ai_task_id' => $taskId]);
-})->with(['public']);
+})->with([
+    ['public', true],
+    ['public', 1],
+    ['public', '1'],
+]);
+
+test('a successful try-on does not bind a default subject unless explicitly selected', function () {
+    Storage::fake('public');
+    config()->set('ai.providers.custome-image.models.image.default', 'test-image-model');
+    $customer = Customer::factory()->create();
+    $personRef = storeTestImage(UploadedFile::fake()->image('person.png'));
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'store_id' => null,
+        'created_by_employee_id' => null,
+        'image_ref' => $personRef,
+        'status' => 'succeeded',
+    ]);
+    $garmentRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
+    $garment = Garment::factory()->create([
+        'customer_id' => $customer->id,
+        'image_ref' => $garmentRef,
+    ]);
+    Image::fake([base64_encode(UploadedFile::fake()->image('result.png')->getContent())]);
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/try-on/tasks', [
+        'garment_ids' => [$garment->id],
+        'subject_id' => $subject->id,
+    ])->assertOk()->assertJsonPath('data.status', 'pending');
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/try-on/tasks/{$created->json('data.task_id')}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.binding_status', 'none');
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => null,
+    ]);
+});
 
 test('a try-on from an outfit uses its saved garment images in outfit order', function () {
     Storage::fake('public');

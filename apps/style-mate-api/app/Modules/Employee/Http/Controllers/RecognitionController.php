@@ -90,7 +90,11 @@ class RecognitionController extends Controller
             return [403, '当前没有可用门店。'];
         }
 
-        return $tasks->issue($employee, $storeId, $request->validated('image_ref'));
+        $file = $request->file('file');
+
+        return $file instanceof UploadedFile
+            ? $tasks->upload($file, $employee, $storeId)
+            : $tasks->issue($employee, $storeId, $request->validated('image_ref'));
     }
 
     /**

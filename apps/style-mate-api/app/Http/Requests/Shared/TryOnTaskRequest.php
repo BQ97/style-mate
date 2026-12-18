@@ -18,6 +18,7 @@ class TryOnTaskRequest extends BasicRequest
             'garment_ids' => ['required_without:outfit_id', 'prohibits:outfit_id', 'array', 'min:1', 'max:4'],
             'garment_ids.*' => ['required', 'integer', 'min:1', 'distinct', 'exists:garments,id'],
             'subject_id' => ['required', 'integer', 'min:1'],
+            'apply_as_default_subject' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -43,6 +44,7 @@ class TryOnTaskRequest extends BasicRequest
             'subject_id.required' => '请先上传并完成本人照片主体分析。',
             'subject_id.integer' => '人物主体编号格式不正确。',
             'subject_id.min' => '人物主体编号无效。',
+            'apply_as_default_subject.boolean' => '应用为默认主体选项格式不正确。',
         ];
     }
 }

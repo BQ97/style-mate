@@ -1,6 +1,7 @@
 <?php
 
 use App\Ai\Agents\SubjectAnalysisAgent;
+use App\Jobs\ProcessSubjectTask;
 use App\Jobs\ProcessVisualTask;
 use App\Models\AiTask;
 use App\Models\Customer;
@@ -9,6 +10,8 @@ use App\Models\Garment;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\Subject;
+use App\Support\SubjectPhotoIssuer;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\UploadedFile;
@@ -41,6 +44,7 @@ test('a customer can synchronously upload and analyze one person subject', funct
 
     $subjectId = $response->json('data.subject_id');
     $taskId = $response->json('data.subject_analysis_task_id');
+    expect($response->json('data.task_id'))->toBe($taskId);
 
     $this->assertDatabaseHas('subjects', [
         'id' => $subjectId,
@@ -62,6 +66,10 @@ test('a customer can synchronously upload and analyze one person subject', funct
     ]);
     $this->assertDatabaseCount('ai_tasks', 1);
     expect(AiTask::findOrFail($taskId)->result['appearance_gender'])->toBe('female');
+    $this->actingAs($customer, 'sanctum')->getJson("/api/customer/ai-tasks/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.subject_id', $subjectId)
+        ->assertJsonPath('data.status', 'succeeded');
     $this->actingAs($customer, 'sanctum')->getJson("/api/customer/subjects/{$subjectId}")
         ->assertOk()->assertJsonPath('data.appearance_gender', 'female');
     $this->assertDatabaseHas('customers', [
@@ -166,10 +174,16 @@ test('subject model failure leaves one failed task and subject without try-on ta
         ])
         ->assertOk()
         ->assertJsonPath('ret', 200)
-        ->assertJsonPath('data.status', 'failed')
-        ->assertJsonPath('data.error_code', 'provider_error');
+        ->assertJsonPath('data.status', 'pending');
 
     $taskId = $response->json('data.subject_analysis_task_id');
+    (new ProcessSubjectTask($taskId))->handle(app(SubjectPhotoIssuer::class));
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/ai-tasks/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.error_code', 'provider_error');
 
     $this->assertDatabaseHas('ai_tasks', [
         'id' => $taskId,
@@ -182,6 +196,7 @@ test('subject model failure leaves one failed task and subject without try-on ta
         'status' => 'failed',
     ]);
     $this->assertDatabaseCount('ai_tasks', 1);
+    Queue::assertPushed(ProcessSubjectTask::class, 1);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/try-on/tasks', [
@@ -194,6 +209,63 @@ test('subject model failure leaves one failed task and subject without try-on ta
 
     $this->assertDatabaseCount('ai_tasks', 1);
     Queue::assertNotPushed(ProcessVisualTask::class);
+});
+
+test('subject upload rejects queue settings without storing a half-finished subject', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    config()->set('queue.default', 'database');
+    config()->set('queue.connections.database.retry_after', 60);
+
+    $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', [
+            'file' => UploadedFile::fake()->image('person.png'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 503);
+
+    $this->assertDatabaseCount('subjects', 0);
+    $this->assertDatabaseCount('ai_tasks', 0);
+    expect(Storage::disk('public')->allFiles())->toBe([]);
+});
+
+test('subject queue failure response includes identifiers for tracking and retry', function () {
+    Storage::fake('public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    SubjectAnalysisAgent::fake([[
+        'pose' => 'standing',
+        'framing' => 'full body',
+        'background' => 'plain',
+        'current_clothing' => [],
+        'appearance_gender' => 'unknown',
+    ]]);
+
+    $dispatcher = Mockery::mock(Dispatcher::class);
+    $dispatcher->shouldReceive('dispatch')->once()->andThrow(new RuntimeException('queue unavailable'));
+    app()->instance(Dispatcher::class, $dispatcher);
+
+    $response = $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', [
+            'file' => UploadedFile::fake()->image('person.png'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 503)
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.error_code', 'queue_error');
+
+    expect($response->json('data.task_id'))->toBeInt()
+        ->and($response->json('data.subject_id'))->toBeInt();
+    $this->assertDatabaseHas('ai_tasks', [
+        'id' => $response->json('data.task_id'),
+        'operation' => 'subject_recognition',
+        'status' => 'failed',
+        'error_code' => 'queue_error',
+    ]);
+    $this->assertDatabaseHas('subjects', [
+        'id' => $response->json('data.subject_id'),
+        'status' => 'failed',
+    ]);
 });
 
 test('a model timeout leaves a failed subject task and a recorded execution attempt', function () {
@@ -370,6 +442,72 @@ test('a customer can confirm a replacement default only after its successful try
         ->getJson('/api/customer/subjects/default')
         ->assertOk()
         ->assertJsonPath('data.subject_id', $subject->id);
+});
+
+test('a customer can explicitly bind a first subject by confirming a null default', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $subject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('subject.png')),
+    ]);
+    $resultRef = storeTestImage(UploadedFile::fake()->image('result.png'));
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id,
+        'store_id' => null,
+        'task_type' => 'try_on',
+        'operation' => 'try_on',
+        'status' => 'succeeded',
+        'input' => ['operation' => 'try_on', 'subject_id' => $subject->id],
+        'result' => ['image_ref' => $resultRef],
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subject->id}/default", [
+            'expected_default_subject_id' => null,
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.subject_id', $subject->id);
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $subject->id,
+    ]);
+});
+
+test('retrying a pending subject task does not enqueue duplicate analysis', function () {
+    Storage::fake('public');
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    SubjectAnalysisAgent::fake([[
+        'pose' => 'standing',
+        'framing' => 'full body',
+        'background' => 'plain',
+        'current_clothing' => [],
+        'appearance_gender' => 'unknown',
+    ]]);
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', [
+            'file' => UploadedFile::fake()->image('person.png'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending');
+
+    $subjectId = $created->json('data.subject_id');
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subjectId}/retry")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending');
+    $this->actingAs($customer, 'sanctum')
+        ->postJson("/api/customer/subjects/{$subjectId}/retry")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending');
+
+    Queue::assertPushed(ProcessSubjectTask::class, 1);
 });
 
 test('a stale default subject confirmation does not overwrite another device choice', function () {

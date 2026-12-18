@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Ai\Agents\SubjectAnalysisAgent;
 use App\Ai\PromptContract;
+use App\Jobs\ProcessSubjectTask;
 use App\Models\AiTask;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -18,6 +19,8 @@ class SubjectPhotoIssuer
 {
     public function __construct(
         public PublicImageStore $images,
+        public AiQueueGuard $queueGuard,
+        public CurrentStore $currentStore,
     ) {}
 
     /**
@@ -25,6 +28,10 @@ class SubjectPhotoIssuer
      */
     public function upload(UploadedFile $file, Employee|Customer $actor, ?int $storeId, ?int $customerId = null): array
     {
+        if (($error = $this->queueGuard->error(60, 'text')) !== null) {
+            return [503, $error];
+        }
+
         if ($actor instanceof Customer) {
             $customer = $actor->status === 'active' ? $actor : null;
 
@@ -70,7 +77,18 @@ class SubjectPhotoIssuer
             return [$subject, $task];
         });
 
-        $this->analyze($subject, $task);
+        try {
+            ProcessSubjectTask::dispatch($task->id);
+        } catch (Throwable) {
+            $task->update([
+                'status' => 'failed',
+                'error_code' => 'queue_error',
+                'error_message' => '任务队列暂时不可用，请稍后重试。',
+            ]);
+            $subject->update(['status' => 'failed']);
+
+            return [503, $this->present($subject->refresh(), $task->refresh())];
+        }
 
         return [200, $this->present($subject->refresh(), $task->refresh())];
     }
@@ -99,27 +117,63 @@ class SubjectPhotoIssuer
      */
     public function retry(Subject $subject): array
     {
-        $task = $subject->subjectAnalysisTask()->first();
+        $state = DB::transaction(function () use ($subject): array {
+            $lockedSubject = Subject::query()->whereKey($subject->id)->lockForUpdate()->first();
+            $task = $lockedSubject?->subjectAnalysisTask()->lockForUpdate()->first();
 
-        if ($task === null) {
+            if ($lockedSubject === null || $task === null) {
+                return ['subject' => $lockedSubject, 'task' => $task, 'dispatch' => false, 'error' => null];
+            }
+
+            if ($task->status === 'succeeded' && $lockedSubject->status === 'succeeded') {
+                return ['subject' => $lockedSubject, 'task' => $task, 'dispatch' => false, 'error' => null];
+            }
+
+            if (in_array($task->status, ['pending', 'processing'], true)) {
+                return ['subject' => $lockedSubject, 'task' => $task, 'dispatch' => false, 'error' => null];
+            }
+
+            if (($error = $this->queueGuard->error(60, 'text')) !== null) {
+                return ['subject' => $lockedSubject, 'task' => $task, 'dispatch' => false, 'error' => $error];
+            }
+
+            $lockedSubject->update(['status' => 'pending']);
+            $task->update([
+                'status' => 'pending',
+                'error_code' => null,
+                'error_message' => null,
+                'result' => null,
+            ]);
+
+            return ['subject' => $lockedSubject, 'task' => $task, 'dispatch' => true, 'error' => null];
+        });
+
+        if ($state['error'] !== null) {
+            return [503, $state['error']];
+        }
+
+        if ($state['task'] === null) {
             return [404, '主体分析任务不存在。'];
         }
 
-        if ($task->status === 'succeeded' && $subject->status === 'succeeded') {
-            return [200, $this->present($subject, $task)];
+        if (! $state['dispatch']) {
+            return [200, $this->present($state['subject'], $state['task'])];
         }
 
-        $subject->update(['status' => 'pending']);
-        $task->update([
-            'status' => 'pending',
-            'error_code' => null,
-            'error_message' => null,
-            'result' => null,
-        ]);
+        try {
+            ProcessSubjectTask::dispatch($state['task']->id);
+        } catch (Throwable) {
+            $state['task']->update([
+                'status' => 'failed',
+                'error_code' => 'queue_error',
+                'error_message' => '任务队列暂时不可用，请稍后重试。',
+            ]);
+            $state['subject']->update(['status' => 'failed']);
 
-        $this->analyze($subject, $task);
+            return [503, $this->present($state['subject']->refresh(), $state['task']->refresh())];
+        }
 
-        return [200, $this->present($subject->refresh(), $task->refresh())];
+        return [200, $this->present($state['subject']->refresh(), $state['task']->refresh())];
     }
 
     /**
@@ -219,6 +273,22 @@ class SubjectPhotoIssuer
     public function analyze(Subject $subject, AiTask $task): void
     {
         app(AiTaskAttemptRecorder::class)->record($task, function () use ($subject, $task): ?AgentResponse {
+            $owner = $task->created_by_employee_id === null ? $task->createdByCustomer : $task->createdByEmployee;
+
+            if (
+                $owner === null || $owner->status !== 'active'
+                || ($task->created_by_employee_id !== null && $this->currentStore->id($owner) !== $task->store_id)
+            ) {
+                $task->update([
+                    'status' => 'failed',
+                    'error_code' => 'source_unavailable',
+                    'error_message' => '人物照片或访问权限已失效。',
+                ]);
+                $subject->update(['status' => 'failed']);
+
+                return null;
+            }
+
             $task->update([
                 'status' => 'processing',
                 'error_code' => null,
@@ -291,13 +361,14 @@ class SubjectPhotoIssuer
     }
 
     /**
-     * @return array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}
+     * @return array{image_url: string, subject_id: int, task_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}
      */
     private function present(Subject $subject, AiTask $task): array
     {
         return [
             'image_url' => $subject->image_ref,
             'subject_id' => $subject->id,
+            'task_id' => $task->id,
             'subject_analysis_task_id' => $task->id,
             'status' => $subject->status,
             'appearance_gender' => $subject->status === 'succeeded' ? $subject->appearance_gender : null,

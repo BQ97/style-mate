@@ -31,6 +31,14 @@ class ApiResponseMiddleware
             return ajax($ret, 'ok', $data);
         }
 
-        return ajax($ret, is_string($data) ? $data : json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        if (is_string($data)) {
+            return ajax($ret, $data);
+        }
+
+        return ajax(
+            $ret,
+            json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            $data,
+        );
     }
 }

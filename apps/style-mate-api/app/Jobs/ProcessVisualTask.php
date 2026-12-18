@@ -187,7 +187,11 @@ class ProcessVisualTask implements ShouldQueue
             }
 
             $current->update(['status' => 'succeeded', 'result' => ['image_ref' => $imageRef]]);
-            if ($operation === 'try_on' && $activeActor instanceof Customer) {
+            if (
+                $operation === 'try_on'
+                && $activeActor instanceof Customer
+                && ($current->input['apply_as_default_subject'] ?? false) === true
+            ) {
                 $subjectId = $current->input['subject_id'] ?? null;
                 $subject = is_int($subjectId) ? Subject::query()->whereKey($subjectId)
                     ->where('customer_id', $activeActor->id)
@@ -195,9 +199,16 @@ class ProcessVisualTask implements ShouldQueue
                     ->first() : null;
 
                 if ($subject !== null) {
-                    Customer::query()->whereKey($activeActor->id)
-                        ->whereNull('default_subject_id')
-                        ->update(['default_subject_id' => $subject->id]);
+                    $defaultSubjectAtSubmission = $current->input['default_subject_id_at_submission'] ?? null;
+                    $customerQuery = Customer::query()->whereKey($activeActor->id);
+
+                    if ($defaultSubjectAtSubmission === null) {
+                        $customerQuery->whereNull('default_subject_id');
+                    } else {
+                        $customerQuery->where('default_subject_id', $defaultSubjectAtSubmission);
+                    }
+
+                    $customerQuery->update(['default_subject_id' => $subject->id]);
                 }
             }
             $task->status = 'succeeded';

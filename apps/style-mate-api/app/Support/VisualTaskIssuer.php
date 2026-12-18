@@ -182,6 +182,10 @@ class VisualTaskIssuer
         return $this->queue($actor, $storeId, 'try_on', [
             'operation' => 'try_on',
             'subject_id' => $subject->id,
+            'apply_as_default_subject' => filter_var(
+                $input['apply_as_default_subject'] ?? false,
+                FILTER_VALIDATE_BOOLEAN,
+            ),
             'subject_image_ref' => $subject->image_ref,
             'subject_description' => $this->subjectDescription($subjectAnalysis),
             'subject_analysis' => $subjectAnalysis,

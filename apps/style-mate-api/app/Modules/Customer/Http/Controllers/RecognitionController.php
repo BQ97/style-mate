@@ -62,7 +62,7 @@ class RecognitionController extends Controller
         $customer = $request->user();
         $subject = $subjects->find($subjectId, $customer, null);
         $validated = $request->validate([
-            'expected_default_subject_id' => ['required', 'nullable', 'integer', 'min:1'],
+            'expected_default_subject_id' => ['present', 'nullable', 'integer', 'min:1'],
         ]);
 
         return $subject === null
@@ -83,7 +83,11 @@ class RecognitionController extends Controller
     #[Post('wardrobe/recognition-tasks', name: 'customer.recognition.store')]
     public function store(RecognitionTaskRequest $request, RecognitionTaskIssuer $tasks): array
     {
-        return $tasks->issue($request->user(), null, $request->validated('image_ref'));
+        $file = $request->file('file');
+
+        return $file instanceof UploadedFile
+            ? $tasks->upload($file, $request->user(), null)
+            : $tasks->issue($request->user(), null, $request->validated('image_ref'));
     }
 
     /**
