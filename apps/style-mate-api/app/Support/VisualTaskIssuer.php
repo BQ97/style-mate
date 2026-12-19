@@ -216,8 +216,13 @@ class VisualTaskIssuer
      */
     public function page(Employee|Customer $actor, ?int $storeId, array $filters): LengthAwarePaginator
     {
-        return $this->owned($actor, $storeId, 'try_on')->with('outfit:id,title,status')
-            ->orderByDesc('id')->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
+        $query = $this->owned($actor, $storeId, 'try_on')->with('outfit:id,title,status');
+
+        if (isset($filters['outfit_id'])) {
+            $query->where('outfit_id', (int) $filters['outfit_id']);
+        }
+
+        return $query->orderByDesc('id')->paginate(perPage: $filters['per_page'], page: $filters['current_page'] ?? 1)
             ->through(fn (AiTask $task): array => $this->present($task));
     }
 

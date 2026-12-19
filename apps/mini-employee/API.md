@@ -6,7 +6,7 @@
 
 ## 通用约定
 
-- API 前缀：`/api`。除健康检查、登录、客户领取链接预览外，接口按路由中声明的 `auth:sanctum` 和角色中间件鉴权。
+- API 前缀：`/api`。除健康检查和登录外，接口按路由中声明的 `auth:sanctum` 和角色中间件鉴权。
 - 业务响应统一为 `{"ret": 200, "data": ..., "msg": "ok"}`；受控业务错误通常仍使用 HTTP 200，通过 `ret` 表示业务码。
 - 分页参数通常为 `per_page`（必填，1–100）和 `current_page`（可选，默认 1）；部分列表接口还有模块专属筛选参数。
 - 路径参数会由 `RouteParametersRequest` 校验为正整数；领取令牌为字符串。
@@ -403,16 +403,17 @@
 #### `GET /api/employee/outfits`
 
 - **路由名**：`employee.outfit.index`
-- **用途**：查询当前员工可访问的搭配方案。
+- **用途**：查询当前员工本人创建的搭配方案。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/OutfitController.php` 的 `index()`
 
 **请求参数**
-- Request 校验：`PaginatedRequest`
+- Request 校验：`OutfitIndexRequest`
 - 字段：
   - `page`：`'sometimes' 'integer' 'min:1'`
   - `current_page`：`'sometimes' 'integer' 'min:1'`
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
+  - `status`：`'sometimes' 'in:draft saved'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`
@@ -445,7 +446,7 @@
 #### `GET /api/employee/outfits/{outfitId}`
 
 - **路由名**：`employee.outfit.show`
-- **用途**：查询搭配方案详情。
+- **用途**：查询本人搭配方案详情。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/OutfitController.php` 的 `show()`
 
@@ -462,7 +463,7 @@
 #### `PATCH /api/employee/outfits/{outfitId}`
 
 - **路由名**：`employee.outfit.update`
-- **用途**：修改尚未保存的搭配草稿。
+- **用途**：修改本人尚未保存的搭配草稿。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/OutfitController.php` 的 `update()`
 
@@ -487,7 +488,7 @@
 #### `POST /api/employee/outfits/{outfitId}/mannequin-renders`
 
 - **路由名**：`employee.outfit.render`
-- **用途**：基于已选方案创建假人穿搭展示图任务。
+- **用途**：基于本人已选方案创建假人穿搭展示图任务。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/OutfitController.php` 的 `render()`
 
@@ -504,7 +505,7 @@
 #### `POST /api/employee/outfits/{outfitId}/save`
 
 - **路由名**：`employee.outfit.save`
-- **用途**：保存搭配方案，首次保存时创建并关联服务记录。
+- **用途**：保存本人搭配方案，首次保存时创建并关联服务记录。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/OutfitController.php` 的 `save()`
 
@@ -559,7 +560,7 @@
 #### `GET /api/employee/services`
 
 - **路由名**：`employee.service.index`
-- **用途**：查询当前门店服务记录。
+- **用途**：查询当前员工本人创建的服务记录。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/ServiceController.php` 的 `index()`
 
@@ -580,7 +581,7 @@
 #### `GET /api/employee/services/{serviceId}`
 
 - **路由名**：`employee.service.show`
-- **用途**：查询当前门店服务记录及关联方案。
+- **用途**：查询当前员工本人创建的服务记录及关联方案。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/ServiceController.php` 的 `show()`
 
@@ -597,7 +598,7 @@
 #### `POST /api/employee/services/{serviceId}/claim-links`
 
 - **路由名**：`employee.service.create-claim-link`
-- **用途**：为未领取的服务记录创建顾客领取入口。
+- **用途**：为本人未领取的服务记录创建顾客领取入口。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/ServiceController.php` 的 `createClaimLink()`
 
@@ -616,7 +617,7 @@
 #### `DELETE /api/employee/services/{serviceId}/claim-links/{linkId}`
 
 - **路由名**：`employee.service.revoke-claim-link`
-- **用途**：撤销尚未领取的服务领取入口。
+- **用途**：撤销本人服务记录尚未领取的领取入口。
 - **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureEmployee`
 - **实现**：`app/Modules/Employee/Http/Controllers/ServiceController.php` 的 `revokeClaimLink()`
 
@@ -856,11 +857,12 @@
 - **实现**：`app/Modules/Employee/Http/Controllers/TryOnController.php` 的 `index()`
 
 **请求参数**
-- Request 校验：`PaginatedRequest`
+- Request 校验：`TryOnTaskIndexRequest`
 - 字段：
   - `page`：`'sometimes' 'integer' 'min:1'`
   - `current_page`：`'sometimes' 'integer' 'min:1'`
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
+  - `outfit_id`：`'sometimes' 'integer' 'min:1'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`

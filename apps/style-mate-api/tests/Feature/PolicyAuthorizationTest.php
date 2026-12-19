@@ -43,7 +43,7 @@ test('garment policy separates personal clothes, store clothes and authorized st
     expect(Gate::forUser($customer)->inspect('update', $product)->status())->toBe(404);
 });
 
-test('outfit policy keeps drafts private and allows colleagues to view saved plans', function () {
+test('outfit policy keeps employee outfits private to their creator', function () {
     $creator = Employee::factory()->create();
     $colleague = Employee::factory()->create();
     $outsider = Employee::factory()->create();
@@ -60,9 +60,11 @@ test('outfit policy keeps drafts private and allows colleagues to view saved pla
     expect(Gate::forUser($creator)->inspect('update', $outfit)->allowed())->toBeTrue();
     expect(Gate::forUser($colleague)->inspect('view', $outfit)->status())->toBe(404);
     $outfit->update(['status' => 'saved']);
-    expect(Gate::forUser($colleague)->inspect('view', $outfit)->allowed())->toBeTrue();
-    expect(Gate::forUser($colleague)->inspect('update', $outfit)->denied())->toBeTrue();
-    expect(Gate::forUser($colleague)->inspect('save', $outfit)->denied())->toBeTrue();
+    expect(Gate::forUser($creator)->inspect('view', $outfit)->allowed())->toBeTrue();
+    expect(Gate::forUser($creator)->inspect('save', $outfit)->allowed())->toBeTrue();
+    expect(Gate::forUser($colleague)->inspect('view', $outfit)->status())->toBe(404);
+    expect(Gate::forUser($colleague)->inspect('update', $outfit)->status())->toBe(404);
+    expect(Gate::forUser($colleague)->inspect('save', $outfit)->status())->toBe(404);
     expect(Gate::forUser($outsider)->inspect('view', $outfit)->status())->toBe(404);
 });
 
@@ -106,17 +108,21 @@ test('only an active manager can administer the current store membership', funct
     expect(Gate::forUser($manager)->allows('manage', $membership))->toBeFalse();
 });
 
-test('service record policy hides another stores services', function () {
-    $employee = Employee::factory()->create();
+test('service record policy limits records and claim links to their creating employee', function () {
+    $owner = Employee::factory()->create();
+    $colleague = Employee::factory()->create();
     $store = Store::factory()->create();
-    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $local = ServiceRecord::factory()->create(['store_id' => $store->id]);
-    $foreign = ServiceRecord::factory()->create(['store_id' => Store::factory()]);
+    StoreMembership::factory()->create(['employee_id' => $owner->id, 'store_id' => $store->id]);
+    StoreMembership::factory()->create(['employee_id' => $colleague->id, 'store_id' => $store->id]);
+    $local = ServiceRecord::factory()->create(['store_id' => $store->id, 'created_by_employee_id' => $owner->id]);
+    $foreign = ServiceRecord::factory()->create(['store_id' => Store::factory(), 'created_by_employee_id' => $owner->id]);
 
-    expect(Gate::forUser($employee)->inspect('view', $local)->allowed())->toBeTrue();
-    expect(Gate::forUser($employee)->inspect('manageClaimLinks', $local)->allowed())->toBeTrue();
-    expect(Gate::forUser($employee)->inspect('view', $foreign)->status())->toBe(404);
-    expect(Gate::forUser($employee)->inspect('manageClaimLinks', $foreign)->status())->toBe(404);
+    expect(Gate::forUser($owner)->inspect('view', $local)->allowed())->toBeTrue();
+    expect(Gate::forUser($owner)->inspect('manageClaimLinks', $local)->allowed())->toBeTrue();
+    expect(Gate::forUser($colleague)->inspect('view', $local)->status())->toBe(404);
+    expect(Gate::forUser($colleague)->inspect('manageClaimLinks', $local)->status())->toBe(404);
+    expect(Gate::forUser($owner)->inspect('view', $foreign)->status())->toBe(404);
+    expect(Gate::forUser($owner)->inspect('manageClaimLinks', $foreign)->status())->toBe(404);
 });
 
 test('policy denial preserves the API 404 response contract', function () {

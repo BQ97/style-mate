@@ -4,6 +4,7 @@ namespace App\Modules\Employee\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Employee\OutfitGenerationRequest;
+use App\Http\Requests\Employee\OutfitIndexRequest;
 use App\Http\Requests\Employee\OutfitStoreRequest;
 use App\Http\Requests\Employee\OutfitUpdateRequest;
 use App\Http\Requests\Employee\SaveOutfitRequest;
@@ -102,11 +103,11 @@ class OutfitController extends Controller
     /**
      * 查询当前员工可访问的搭配方案。
      *
-     * @param  PaginatedRequest  $request  分页查询参数。
+     * @param  OutfitIndexRequest  $request  分页和状态筛选参数。
      * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('outfits', name: 'employee.outfit.index')]
-    public function index(PaginatedRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
+    public function index(OutfitIndexRequest $request, CurrentStore $currentStore, OutfitStore $outfits): array
     {
         $employee = $request->user();
         $storeId = $currentStore->id($employee);

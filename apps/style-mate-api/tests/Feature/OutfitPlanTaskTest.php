@@ -618,6 +618,87 @@ test('a successful employee outfit plan is saved as a draft with its snapshots a
         ->assertJsonPath('data.outfit.summary', '门店通勤搭配');
 });
 
+test('an employee one-click plan uses current store garments with unset attributes', function () {
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create([
+        'employee_id' => $employee->id,
+        'store_id' => $store->id,
+        'status' => 'active',
+    ]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
+    $top = Garment::factory()->create([
+        'store_id' => $store->id,
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'category' => 'tops',
+        'subcategory' => null,
+        'gender' => null,
+        'top_role' => null,
+        'image_ref' => 'garments/store-top.png',
+    ]);
+    $pants = Garment::factory()->create([
+        'store_id' => $store->id,
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'category' => 'bottoms',
+        'subcategory' => null,
+        'gender' => null,
+        'top_role' => null,
+        'image_ref' => 'garments/store-pants.png',
+    ]);
+    Garment::factory()->create([
+        'store_id' => $store->id,
+        'customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+        'category' => 'tops',
+        'gender' => 'female',
+        'top_role' => 'base',
+        'image_ref' => 'garments/store-female-top.png',
+    ]);
+    OutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $bottomKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return [
+            'items' => [
+                ['candidate_key' => $topKey, 'position' => 1, 'reason' => '门店上衣'],
+                ['candidate_key' => $bottomKey, 'position' => 2, 'reason' => '门店裤装'],
+            ],
+            'description' => '根据当前门店衣物生成的一键搭配。',
+            'summary' => '门店一键搭配',
+        ];
+    });
+
+    $created = $this->actingAs($employee, 'sanctum')
+        ->postJson('/api/employee/outfit-generations', [
+            'plan_gender' => 'male',
+            'source' => 'store_wardrobe',
+            'occasion_id' => taxonomyOptionId('occasion', 'daily'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.status', 'pending');
+
+    $task = AiTask::query()->findOrFail($created->json('data.task_id'));
+    expect($task->input['candidate_ids'])->toBe([$top->id, $pants->id]);
+
+    $result = $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/outfit-generations/'.$created->json('data.task_id'))
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.summary', '门店一键搭配')
+        ->assertJsonPath('data.result.items.0.garment_id', $top->id)
+        ->assertJsonPath('data.result.items.1.garment_id', $pants->id);
+    $outfitId = $result->json('data.outfit_id');
+
+    $this->actingAs($employee, 'sanctum')
+        ->postJson("/api/employee/outfits/{$outfitId}/save", [])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.outfit_id', $outfitId)
+        ->assertJsonPath('data.status', 'saved');
+});
+
 test('outfit results are ordered, paginated and visible only to their creator', function () {
     $customer = Customer::factory()->create();
     $otherCustomer = Customer::factory()->create();

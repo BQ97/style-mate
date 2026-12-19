@@ -74,6 +74,39 @@ test('an active store employee can create and list only their store garments', f
         ->assertJsonPath('data.data.0.id', $created->json('data.garment.id'));
 });
 
+test('same-store colleagues share store wardrobe garments', function () {
+    $creator = Employee::factory()->create();
+    $colleague = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $creator->id, 'store_id' => $store->id]);
+    StoreMembership::factory()->create(['employee_id' => $colleague->id, 'store_id' => $store->id]);
+    $garment = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null,
+        'created_by_employee_id' => $creator->id,
+        'image_ref' => 'garments/store-shared.png',
+    ]);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson('/api/employee/wardrobe/items?per_page=20')
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.id', $garment->id);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson("/api/employee/wardrobe/items/{$garment->id}")
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->patchJson("/api/employee/wardrobe/items/{$garment->id}", [
+            'color_id' => taxonomyOptionId('color', 'red'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200);
+
+    expect($garment->fresh()->created_by_employee_id)->toBe($creator->id);
+});
+
 test('an employee without active membership receives 403 for store wardrobe reads and writes', function () {
     Storage::fake('public');
     $employee = Employee::factory()->create();
@@ -272,11 +305,24 @@ test('a successful recognition task can be confirmed only once by its employee',
     ]);
     $body = ['category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'recognition', 'recognition_task_id' => $task->id, 'image_ref' => $imageRef];
 
-    $this->actingAs($employee, 'sanctum')
+    $created = $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', $body)
         ->assertOk()
         ->assertJsonPath('ret', 200)
         ->assertJsonPath('data.garment.recognition_task_id', $task->id);
+    $garmentId = $created->json('data.garment.id');
+
+    $colleague = Employee::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $colleague->id, 'store_id' => $store->id]);
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson('/api/employee/wardrobe/items?per_page=20')
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.id', $garmentId);
+    $this->actingAs($colleague, 'sanctum')
+        ->getJson("/api/employee/ai-tasks/{$task->id}")
+        ->assertOk()
+        ->assertJsonPath('ret', 404);
 
     $this->actingAs($employee, 'sanctum')
         ->postJson('/api/employee/wardrobe/items', $body)

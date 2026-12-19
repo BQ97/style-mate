@@ -12,7 +12,7 @@ The API uses the existing JSON envelope: `ret`, `data`, and `msg`. The business 
 
 `GET /api/customer/outfits/{outfitId}/results?per_page=20&current_page=1` returns a paginated, creation-ordered collection of mannequin and try-on task results associated with that outfit. Each entry contains `task_id`, `operation`, `status`, `image_ref` (null until success), `position`, and `created_at`. Results are scoped to the signed-in customer.
 
-Employees can query their own store's outfit results through `GET /api/employee/outfits/{outfitId}/results` with the same pagination parameters and response fields. A successful employee plan is persisted as a draft with its snapshots and task response ID; employees continue to use the existing store save flow to mark it saved.
+Employees can query results for their own outfits through `GET /api/employee/outfits/{outfitId}/results` with the same pagination parameters and response fields; employee outfits (drafts and saved plans) remain private to their creator within the current store. A successful employee plan is persisted as a draft with its snapshots and task response ID; employees continue to use the existing store save flow to mark it saved.
 
 ## Customer phone change (#171)
 

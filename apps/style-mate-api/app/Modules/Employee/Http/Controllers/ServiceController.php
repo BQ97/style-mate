@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Gate;
 class ServiceController extends Controller
 {
     /**
-     * 查询当前门店服务记录。
+     * 查询当前员工创建的服务记录。
      *
      * @param  ServiceIndexRequest  $request  分页和服务记录筛选参数。
      * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
@@ -30,14 +30,15 @@ class ServiceController extends Controller
     #[Get('services', name: 'employee.service.index')]
     public function index(ServiceIndexRequest $request, CurrentStore $currentStore, ServiceClaimService $claims): array
     {
-        $storeId = $currentStore->id($request->user());
+        $employee = $request->user();
+        $storeId = $currentStore->id($employee);
 
         return $storeId === null ? [403, '当前没有可用门店。']
-            : [200, $claims->page($storeId, $request->validated())];
+            : [200, $claims->page($storeId, $employee->id, $request->validated())];
     }
 
     /**
-     * 查询当前门店服务记录及关联方案。
+     * 查询当前员工创建的服务记录及关联方案。
      *
      * @param  int  $serviceId  要查询的服务记录编号。
      * @param  RouteParametersRequest  $request  路径参数校验结果。
@@ -52,7 +53,10 @@ class ServiceController extends Controller
             return [403, '当前没有可用门店。'];
         }
 
-        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+        $service = ServiceRecord::query()
+            ->where('store_id', $storeId)
+            ->where('created_by_employee_id', $request->user()->id)
+            ->find($serviceId);
 
         if ($service !== null) {
             Gate::authorize('view', $service);
@@ -77,7 +81,10 @@ class ServiceController extends Controller
             return [403, '当前没有可用门店。'];
         }
 
-        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+        $service = ServiceRecord::query()
+            ->where('store_id', $storeId)
+            ->where('created_by_employee_id', $request->user()->id)
+            ->find($serviceId);
 
         if ($service !== null) {
             Gate::authorize('manageClaimLinks', $service);
@@ -104,7 +111,10 @@ class ServiceController extends Controller
             return [403, '当前没有可用门店。'];
         }
 
-        $service = ServiceRecord::query()->where('store_id', $storeId)->find($serviceId);
+        $service = ServiceRecord::query()
+            ->where('store_id', $storeId)
+            ->where('created_by_employee_id', $request->user()->id)
+            ->find($serviceId);
 
         if ($service !== null) {
             Gate::authorize('manageClaimLinks', $service);

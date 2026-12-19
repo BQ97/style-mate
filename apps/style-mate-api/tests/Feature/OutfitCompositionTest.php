@@ -283,6 +283,31 @@ test('every legal top and bottom combination is accepted', function (array $item
     'female dress with thigh-high stockings' => [[['id' => 1, 'category' => 'dresses'], ['id' => 2, 'category' => 'accessories', 'subcategory' => '长筒袜']], 'female'],
 ]);
 
+test('employee store outfits accept unset garment attributes with safe defaults', function (array $items, string $planGender) {
+    expect(OutfitComposition::isValid($items, $planGender, true))->toBeTrue()
+        ->and(OutfitComposition::hasFormableCombination($items, $planGender, true))->toBeTrue()
+        ->and(OutfitComposition::isValid($items, $planGender))->toBeFalse();
+})->with([
+    'male top and bottom without gender, subcategory and top role' => [[['id' => 1, 'category' => 'tops', 'top_role' => null, 'gender' => null], ['id' => 2, 'category' => 'bottoms', 'subcategory' => null, 'gender' => null]], 'male'],
+    'female top and bottom without gender, subcategory and top role' => [[['id' => 1, 'category' => 'tops', 'top_role' => null, 'gender' => null], ['id' => 2, 'category' => 'bottoms', 'subcategory' => null, 'gender' => null]], 'female'],
+]);
+
+test('employee store outfits still reject explicit gender mismatch and unknown bottom type', function () {
+    $genderMismatch = [
+        ['id' => 1, 'category' => 'tops', 'top_role' => 'base', 'gender' => 'female'],
+        ['id' => 2, 'category' => 'bottoms', 'subcategory' => 'pants', 'gender' => 'unisex'],
+    ];
+    $unknownBottom = [
+        ['id' => 1, 'category' => 'tops', 'top_role' => 'base', 'gender' => 'unisex'],
+        ['id' => 2, 'category' => 'bottoms', 'subcategory' => 'bottoms_custom', 'gender' => 'unisex'],
+    ];
+
+    expect(OutfitComposition::isValid($genderMismatch, 'male', true))->toBeFalse()
+        ->and(OutfitComposition::hasFormableCombination($genderMismatch, 'male', true))->toBeFalse()
+        ->and(OutfitComposition::isValid($unknownBottom, 'male', true))->toBeFalse()
+        ->and(OutfitComposition::hasFormableCombination($unknownBottom, 'male', true))->toBeFalse();
+});
+
 test('invalid combinations are rejected by the composition rules', function (array $items, string $planGender) {
     $items = array_map(fn (array $item): array => ['gender' => 'unisex', ...$item], $items);
 

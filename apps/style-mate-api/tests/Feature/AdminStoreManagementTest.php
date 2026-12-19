@@ -292,7 +292,7 @@ test('disabling a store revokes store access without deleting history and restor
     ])->assertJsonPath('ret', 422);
     $this->postJson('/api/employee/invitations/accept', ['token' => $inviteToken])->assertJsonPath('ret', 422);
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')->assertJsonPath('data.total', 0);
-    $this->getJson("/api/customer/claim-links/{$claimToken}")->assertJsonPath('ret', 404);
+    $this->actingAs($customer, 'sanctum')->getJson("/api/customer/claim-links/{$claimToken}")->assertJsonPath('ret', 404);
     $this->postJson("/api/customer/claim-links/{$claimToken}/claim", ['confirmed' => true])->assertJsonPath('ret', 404);
 
     $this->assertDatabaseHas('store_memberships', ['id' => $membership->id, 'status' => 'active']);
@@ -306,7 +306,7 @@ test('disabling a store revokes store access without deleting history and restor
     $this->actingAs($applicant, 'sanctum')->postJson('/api/employee/invitations/accept', ['token' => $inviteToken])
         ->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')->assertJsonPath('data.total', 1);
-    $this->getJson("/api/customer/claim-links/{$claimToken}")->assertJsonPath('ret', 200);
+    $this->actingAs($customer, 'sanctum')->getJson("/api/customer/claim-links/{$claimToken}")->assertJsonPath('ret', 200);
     expect(DB::table('admin_audit_logs')->where('action', 'store.update_status')->count())->toBe(2);
 });
 

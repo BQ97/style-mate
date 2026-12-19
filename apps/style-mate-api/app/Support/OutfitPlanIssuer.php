@@ -57,7 +57,7 @@ class OutfitPlanIssuer
             'top_role' => $garment->top_role,
         ])->all();
 
-        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender)) {
+        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $actor instanceof Employee)) {
             return [422, '当前可选衣物无法组成合法搭配，请补充上衣、裤装、半身裙或女装连衣裙。'];
         }
 
@@ -181,7 +181,16 @@ class OutfitPlanIssuer
             $query->where('source', '!=', 'store_product')->orWhere('sale_status', 'available');
         });
         $query->whereNotNull('image_ref');
-        $query->whereIn('gender', [$planGender, 'unisex']);
+
+        if ($actor instanceof Employee) {
+            $query->where(function (Builder $query) use ($planGender): void {
+                $query->whereIn('gender', [$planGender, 'unisex'])
+                    ->orWhereNull('gender')
+                    ->orWhere('gender', '');
+            });
+        } else {
+            $query->whereIn('gender', [$planGender, 'unisex']);
+        }
 
         if (isset($input['garment_ids'])) {
             $query->whereIn('id', $input['garment_ids']);

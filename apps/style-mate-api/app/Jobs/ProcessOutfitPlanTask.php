@@ -92,7 +92,9 @@ class ProcessOutfitPlanTask implements ShouldQueue
             'top_role' => $garment->top_role,
         ])->all();
 
-        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender)) {
+        $allowUnsetAttributes = $task->created_by_employee_id !== null;
+
+        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $allowUnsetAttributes)) {
             $task->update([
                 'status' => 'failed',
                 'error_code' => 'no_valid_combination',
@@ -122,17 +124,29 @@ class ProcessOutfitPlanTask implements ShouldQueue
         foreach ($candidates as $garment) {
             $candidateKey = 'candidate_'.Str::uuid()->toString();
             $candidateKeyToId[$candidateKey] = $garment->id;
+            $attributes = [
+                'category' => $garment->category,
+                'subcategory' => $garment->subcategory,
+                'gender' => $garment->gender,
+                'top_role' => $garment->top_role,
+            ];
+
+            if ($allowUnsetAttributes) {
+                $attributes = OutfitComposition::normalizeAttributes($attributes);
+            }
+            $subcategory = $attributes['subcategory'];
+            $subcategoryLabel = $subcategory === null
+                ? null
+                : ($labels['subcategory'][$subcategory] ?? $garment->subcategory_label ?? $subcategory);
             $candidateData[$candidateKey] = [
                 '分类' => $labelOf('category', $garment->category_id) ?? $garment->category,
-                '细分类' => $garment->subcategory_id === null ? null : ($labelOf('subcategory', $garment->subcategory_id) ?? $garment->subcategory),
+                '细分类' => $subcategoryLabel,
                 '颜色' => $labelOf('color', $garment->color_id) ?? $garment->color,
                 '图案' => $labelOf('pattern', $garment->pattern_id) ?? $garment->pattern,
-                '适用性别' => $garment->gender === null
+                '适用性别' => OutfitComposition::GENDER_LABELS[$attributes['gender']] ?? '未知',
+                '上身角色' => $attributes['top_role'] === null
                     ? '未知'
-                    : (OutfitComposition::GENDER_LABELS[$garment->gender] ?? '未知'),
-                '上身角色' => $garment->top_role === null
-                    ? '未知'
-                    : (OutfitComposition::ROLE_LABELS[$garment->top_role] ?? '未知'),
+                    : (OutfitComposition::ROLE_LABELS[$attributes['top_role']] ?? '未知'),
                 '季节' => array_map(fn (int $id): string => $labelOf('season', $id) ?? '', $garment->season_ids),
                 '场合' => array_map(fn (int $id): string => $labelOf('occasion', $id) ?? '', $garment->occasion_ids),
                 '尺码' => $garment->size,
@@ -236,7 +250,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             'top_role' => $garment->top_role,
         ], $selectedGarments);
 
-        if (! OutfitComposition::isValid($selectedComposition, $planGender)) {
+        if (! OutfitComposition::isValid($selectedComposition, $planGender, $allowUnsetAttributes)) {
             $task->update([
                 'status' => 'failed',
                 'error_code' => 'invalid_combination',

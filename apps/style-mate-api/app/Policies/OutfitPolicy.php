@@ -20,7 +20,7 @@ class OutfitPolicy
         }
 
         if ($actor instanceof Employee && $outfit->store_id !== null && $this->currentStore->id($actor) === $outfit->store_id
-            && ($outfit->status === 'saved' || $outfit->created_by_employee_id === $actor->id)) {
+            && $outfit->created_by_employee_id === $actor->id) {
             return Response::allow();
         }
 

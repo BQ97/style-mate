@@ -1,9 +1,13 @@
 <?php
 
+use App\Models\AiTask;
 use App\Models\Customer;
+use App\Models\Employee;
 use App\Models\Garment;
 use App\Models\Outfit;
 use App\Models\OutfitItem;
+use App\Models\Store;
+use App\Models\StoreMembership;
 use App\Models\Subject;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -90,6 +94,61 @@ test('rejects missing, conflicting and duplicate try-on sources', function () {
             'garment_ids' => [$garment->id, $garment->id],
             'subject_id' => 999999,
         ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422);
+});
+
+test('try-on history filters tasks by outfit for customers and employees', function () {
+    $customer = Customer::factory()->create();
+    $customerOutfitA = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id]);
+    $customerOutfitB = Outfit::factory()->create(['customer_id' => $customer->id, 'created_by_customer_id' => $customer->id]);
+    $customerTaskA = AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'created_by_employee_id' => null, 'store_id' => null,
+        'outfit_id' => $customerOutfitA->id, 'task_type' => 'try_on', 'operation' => 'try_on', 'status' => 'succeeded',
+        'input' => ['operation' => 'try_on'], 'result' => ['image_ref' => 'generated/try_on/customer-a.png'],
+    ]);
+    AiTask::factory()->create([
+        'created_by_customer_id' => $customer->id, 'created_by_employee_id' => null, 'store_id' => null,
+        'outfit_id' => $customerOutfitB->id, 'task_type' => 'try_on', 'operation' => 'try_on', 'status' => 'succeeded',
+        'input' => ['operation' => 'try_on'], 'result' => ['image_ref' => 'generated/try_on/customer-b.png'],
+    ]);
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/try-on/tasks?outfit_id={$customerOutfitA->id}&per_page=20")
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.task_id', $customerTaskA->id);
+
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    $employeeOutfitA = Outfit::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+    ]);
+    $employeeOutfitB = Outfit::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'created_by_customer_id' => null,
+        'created_by_employee_id' => $employee->id,
+    ]);
+    $employeeTaskA = AiTask::factory()->create([
+        'created_by_employee_id' => $employee->id, 'created_by_customer_id' => null, 'store_id' => $store->id,
+        'outfit_id' => $employeeOutfitA->id, 'task_type' => 'try_on', 'operation' => 'try_on', 'status' => 'succeeded',
+        'input' => ['operation' => 'try_on'], 'result' => ['image_ref' => 'generated/try_on/employee-a.png'],
+    ]);
+    AiTask::factory()->create([
+        'created_by_employee_id' => $employee->id, 'created_by_customer_id' => null, 'store_id' => $store->id,
+        'outfit_id' => $employeeOutfitB->id, 'task_type' => 'try_on', 'operation' => 'try_on', 'status' => 'succeeded',
+        'input' => ['operation' => 'try_on'], 'result' => ['image_ref' => 'generated/try_on/employee-b.png'],
+    ]);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson("/api/employee/try-on/tasks?outfit_id={$employeeOutfitA->id}&per_page=20")
+        ->assertOk()
+        ->assertJsonPath('data.total', 1)
+        ->assertJsonPath('data.data.0.task_id', $employeeTaskA->id);
+
+    $this->actingAs($employee, 'sanctum')
+        ->getJson('/api/employee/try-on/tasks?outfit_id=invalid&per_page=20')
         ->assertOk()
         ->assertJsonPath('ret', 422);
 });

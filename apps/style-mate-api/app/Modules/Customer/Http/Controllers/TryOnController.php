@@ -3,8 +3,8 @@
 namespace App\Modules\Customer\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Shared\PaginatedRequest;
 use App\Http\Requests\Shared\RouteParametersRequest;
+use App\Http\Requests\Shared\TryOnTaskIndexRequest;
 use App\Http\Requests\Shared\TryOnTaskRequest;
 use App\Routing\Attributes\Delete;
 use App\Routing\Attributes\Get;
@@ -34,11 +34,11 @@ class TryOnController extends Controller
     /**
      * 查询当前消费者创建的试穿任务历史。
      *
-     * @param  PaginatedRequest  $request  分页查询参数。
+     * @param  TryOnTaskIndexRequest  $request  分页和方案筛选参数。
      * @return array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}
      */
     #[Get('try-on/tasks', name: 'customer.try-on.index')]
-    public function index(PaginatedRequest $request, VisualTaskIssuer $visuals): array
+    public function index(TryOnTaskIndexRequest $request, VisualTaskIssuer $visuals): array
     {
         return [200, $visuals->page($request->user(), null, $request->validated())];
     }

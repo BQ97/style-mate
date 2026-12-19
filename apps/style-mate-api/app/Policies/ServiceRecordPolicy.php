@@ -13,7 +13,8 @@ class ServiceRecordPolicy
 
     public function view(Employee $employee, ServiceRecord $service): Response
     {
-        return $this->currentStore->id($employee) === $service->store_id
+        return $service->created_by_employee_id === $employee->id
+            && $this->currentStore->id($employee) === $service->store_id
             ? Response::allow()
             : Response::denyAsNotFound();
     }

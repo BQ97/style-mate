@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Customer;
 use EasyWeChat\Kernel\Exceptions\HttpException;
 use EasyWeChat\MiniApp\Application as MiniAppApplication;
 use EasyWeChat\MiniApp\Utils;
@@ -60,7 +61,8 @@ test('employee login returns an authentication error when WeChat rejects the log
 });
 
 test('customer claim preview returns validation code 422 when the route token is too short', function () {
-    $this->getJson('/api/customer/claim-links/short')
+    $this->actingAs(Customer::factory()->make(['status' => 'active']), 'sanctum')
+        ->getJson('/api/customer/claim-links/short')
         ->assertOk()
         ->assertJsonPath('ret', 422)
         ->assertJsonPath('msg', '领取凭证长度不能少于32个字符。');

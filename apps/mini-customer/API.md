@@ -6,7 +6,7 @@
 
 ## 通用约定
 
-- API 前缀：`/api`。除健康检查、登录、客户领取链接预览外，接口按路由中声明的 `auth:sanctum` 和角色中间件鉴权。
+- API 前缀：`/api`。除健康检查和登录外，接口按路由中声明的 `auth:sanctum` 和角色中间件鉴权。
 - 业务响应统一为 `{"ret": 200, "data": ..., "msg": "ok"}`；受控业务错误通常仍使用 HTTP 200，通过 `ret` 表示业务码。
 - 分页参数通常为 `per_page`（必填，1–100）和 `current_page`（可选，默认 1）；部分列表接口还有模块专属筛选参数。
 - 路径参数会由 `RouteParametersRequest` 校验为正整数；领取令牌为字符串。
@@ -112,8 +112,8 @@
 #### `GET /api/customer/claim-links/{token}`
 
 - **路由名**：`customer.claim.preview`
-- **用途**：预览服务领取入口的有限信息，不返回顾客隐私资料。
-- **鉴权**：`api`
+- **用途**：已登录顾客预览服务领取入口的有限信息，不返回顾客隐私资料。
+- **鉴权**：`api、Illuminate\Auth\Middleware\Authenticate:sanctum、App\Http\Middleware\EnsureCustomer`
 - **实现**：`app/Modules/Customer/Http/Controllers/ClaimController.php` 的 `preview()`
 
 **请求参数**
@@ -569,11 +569,12 @@
 - **实现**：`app/Modules/Customer/Http/Controllers/TryOnController.php` 的 `index()`
 
 **请求参数**
-- Request 校验：`PaginatedRequest`
+- Request 校验：`TryOnTaskIndexRequest`
 - 字段：
   - `page`：`'sometimes' 'integer' 'min:1'`
   - `current_page`：`'sometimes' 'integer' 'min:1'`
   - `per_page`：`'required' 'integer' 'min:1' 'max:100'`
+  - `outfit_id`：`'sometimes' 'integer' 'min:1'`
 
 **响应结果**
 - 控制器声明：`array{0: int, 1: string}|array{0: int, 1: LengthAwarePaginator<int, array<string, mixed>>}`

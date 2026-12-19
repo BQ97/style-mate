@@ -491,15 +491,21 @@ test('an employee queues one mannequin task for repeated requests and cannot ren
     Storage::fake('public');
     Queue::fake();
     $employee = Employee::factory()->create();
+    $colleague = Employee::factory()->create();
     $store = Store::factory()->create();
     $otherStore = Store::factory()->create();
     StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $employee->id]);
+    StoreMembership::factory()->create(['store_id' => $store->id, 'employee_id' => $colleague->id]);
     StoreSubscription::factory()->create(['store_id' => $store->id]);
     $imageRef = storeTestImage(UploadedFile::fake()->image('shirt.png'));
-    $outfit = Outfit::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'status' => 'saved']);
+    $outfit = Outfit::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 0, 'item_snapshot' => outfitTopSnapshot($imageRef)]);
     OutfitItem::factory()->create(['outfit_id' => $outfit->id, 'position' => 1, 'item_snapshot' => outfitBottomSnapshot($imageRef)]);
-    $foreign = Outfit::factory()->create(['store_id' => $otherStore->id, 'customer_id' => null, 'status' => 'saved']);
+    $foreign = Outfit::factory()->create(['store_id' => $otherStore->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'status' => 'saved']);
+
+    $this->actingAs($colleague, 'sanctum')
+        ->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])
+        ->assertOk()->assertJsonPath('ret', 404);
 
     $first = $this->actingAs($employee, 'sanctum')
         ->postJson("/api/employee/outfits/{$outfit->id}/mannequin-renders", [])
@@ -999,6 +1005,9 @@ test('employee try-on history and result only include their own active task in t
         ->assertJsonMissing(['person_image_ref' => 'private-person']);
     $this->actingAs($employee, 'sanctum')->getJson("/api/employee/try-on/tasks/{$colleagueTask->id}")
         ->assertOk()->assertJsonPath('ret', 404);
+    $this->actingAs($employee, 'sanctum')->deleteJson("/api/employee/try-on/tasks/{$colleagueTask->id}")
+        ->assertOk()->assertJsonPath('ret', 404);
+    $this->assertDatabaseHas('ai_tasks', ['id' => $colleagueTask->id, 'deleted_at' => null]);
     $this->actingAs($employee, 'sanctum')->getJson("/api/employee/try-on/tasks/{$otherOperation->id}")
         ->assertOk()->assertJsonPath('ret', 404);
     $this->actingAs($employee, 'sanctum')->getJson("/api/employee/outfit-renders/{$own->id}")

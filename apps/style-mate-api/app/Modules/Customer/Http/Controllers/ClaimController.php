@@ -22,6 +22,7 @@ class ClaimController extends Controller
      * @return array{0: int, 1: string}|array{0: int, 1: array{service_id: int, store_name: string, expires_at: string, available: bool}}
      */
     #[Get('claim-links/{token}', name: 'customer.claim.preview')]
+    #[Middleware(['auth:sanctum', 'customer'])]
     public function preview(string $token, RouteParametersRequest $request, ServiceClaimService $claims): array
     {
         return $claims->preview($token);

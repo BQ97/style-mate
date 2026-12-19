@@ -37,9 +37,7 @@ class OutfitStore
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->where('store_id', $storeId)->where(function (Builder $query) use ($actor): void {
-            $query->where('status', 'saved')->orWhere('created_by_employee_id', $actor->id);
-        });
+        return $query->where('store_id', $storeId)->where('created_by_employee_id', $actor->id);
     }
 
     /**
@@ -59,7 +57,7 @@ class OutfitStore
             return [422, '方案单品必须属于当前有权衣橱，且编号和位置不能重复。'];
         }
 
-        if (! $this->compositionIsValid(array_map(fn (array $item): array => $item['item_snapshot'], $items), $planGender)) {
+        if (! $this->compositionIsValid(array_map(fn (array $item): array => $item['item_snapshot'], $items), $planGender, $actor instanceof Employee)) {
             return [422, '方案组合不符合要求，请按男装或女装方案规则选择衣物。'];
         }
 
@@ -114,7 +112,7 @@ class OutfitStore
                 ? $outfit->items()->orderBy('position')->get()->pluck('item_snapshot')->all()
                 : array_map(fn (array $item): array => $item['item_snapshot'], $items);
 
-            if (! $this->compositionIsValid($snapshots, $planGender)) {
+            if (! $this->compositionIsValid($snapshots, $planGender, $actor instanceof Employee)) {
                 return [422, '方案组合不符合要求，请按男装或女装方案规则选择衣物。'];
             }
         }
@@ -415,16 +413,16 @@ class OutfitStore
     /**
      * @param  list<array<string, mixed>>  $items
      */
-    private function compositionIsValid(array $items, ?string $planGender): bool
+    private function compositionIsValid(array $items, ?string $planGender, bool $allowUnsetAttributes = false): bool
     {
-        return OutfitComposition::isValid($items, $planGender);
+        return OutfitComposition::isValid($items, $planGender, $allowUnsetAttributes);
     }
 
     public function isCompositionValid(Outfit $outfit): bool
     {
         $snapshots = $outfit->items()->orderBy('position')->get()->pluck('item_snapshot')->all();
 
-        return OutfitComposition::isValid($snapshots, $outfit->plan_gender);
+        return OutfitComposition::isValid($snapshots, $outfit->plan_gender, $outfit->created_by_employee_id !== null);
     }
 
     /**

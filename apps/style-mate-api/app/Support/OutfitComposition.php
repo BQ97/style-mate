@@ -80,6 +80,34 @@ class OutfitComposition
         'both' => '内搭或外套皆可',
     ];
 
+    /**
+     * Fill unset attributes with safe defaults so legacy or incomplete garments remain usable.
+     *
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    public static function normalizeAttributes(array $item): array
+    {
+        $category = $item['category'] ?? null;
+        $gender = $item['gender'] ?? null;
+        $subcategory = $item['subcategory'] ?? null;
+        $topRole = $item['top_role'] ?? null;
+
+        if ($gender === null || $gender === '') {
+            $item['gender'] = 'unisex';
+        }
+
+        if (($subcategory === null || $subcategory === '') && $category === 'bottoms') {
+            $item['subcategory'] = 'pants';
+        }
+
+        if (($topRole === null || $topRole === '') && in_array($category, ['tops', 'outerwear'], true)) {
+            $item['top_role'] = 'both';
+        }
+
+        return $item;
+    }
+
     public static function matchesGender(?string $garmentGender, ?string $planGender): bool
     {
         if (! in_array($planGender, self::PLAN_GENDERS, true) || $garmentGender === null) {
@@ -94,10 +122,14 @@ class OutfitComposition
      *
      * @param  list<array<string, mixed>>  $items  Garment attributes (category, subcategory, gender, top_role).
      */
-    public static function isValid(array $items, ?string $planGender): bool
+    public static function isValid(array $items, ?string $planGender, bool $allowUnsetAttributes = false): bool
     {
         if (! in_array($planGender, self::PLAN_GENDERS, true) || $items === [] || count($items) > 4) {
             return false;
+        }
+
+        if ($allowUnsetAttributes) {
+            $items = array_map(fn (array $item): array => self::normalizeAttributes($item), array_values($items));
         }
 
         $ids = [];
@@ -127,7 +159,7 @@ class OutfitComposition
      *
      * @param  iterable<array<string, mixed>>  $items  Candidate garment attributes with an identifier.
      */
-    public static function hasFormableCombination(iterable $items, ?string $planGender): bool
+    public static function hasFormableCombination(iterable $items, ?string $planGender, bool $allowUnsetAttributes = false): bool
     {
         if (! in_array($planGender, self::PLAN_GENDERS, true)) {
             return false;
@@ -136,6 +168,10 @@ class OutfitComposition
         $eligible = [];
 
         foreach ($items as $item) {
+            if ($allowUnsetAttributes) {
+                $item = self::normalizeAttributes($item);
+            }
+
             if (self::matchesGender($item['gender'] ?? null, $planGender)) {
                 $eligible[] = $item;
             }

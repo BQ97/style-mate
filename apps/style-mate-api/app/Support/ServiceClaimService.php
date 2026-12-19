@@ -18,9 +18,12 @@ class ServiceClaimService
      * @param  array<string, mixed>  $filters
      * @return LengthAwarePaginator<int, array<string, mixed>>
      */
-    public function page(int $storeId, array $filters): LengthAwarePaginator
+    public function page(int $storeId, int $creatorEmployeeId, array $filters): LengthAwarePaginator
     {
-        $query = ServiceRecord::query()->where('store_id', $storeId)->withCount('outfits');
+        $query = ServiceRecord::query()
+            ->where('store_id', $storeId)
+            ->where('created_by_employee_id', $creatorEmployeeId)
+            ->withCount('outfits');
 
         if (isset($filters['created_from'])) {
             $query->whereDate('created_at', '>=', $filters['created_from']);
