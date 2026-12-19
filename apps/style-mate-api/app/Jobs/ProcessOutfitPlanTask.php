@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Ai\Agents\AnchoredOutfitPlanAgent;
 use App\Ai\Agents\OutfitPlanAgent;
 use App\Models\AiTask;
 use App\Models\Customer;
@@ -94,7 +95,12 @@ class ProcessOutfitPlanTask implements ShouldQueue
 
         $allowUnsetAttributes = $task->created_by_employee_id !== null;
 
-        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $allowUnsetAttributes)) {
+        $anchorId = $input['anchor_garment_id'] ?? null;
+        $formable = $anchorId === null
+            ? OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $allowUnsetAttributes)
+            : OutfitComposition::hasFormableCombinationWithAnchor($compositionCandidates, $anchorId, $planGender, $allowUnsetAttributes);
+
+        if (! $formable) {
             $task->update([
                 'status' => 'failed',
                 'error_code' => 'no_valid_combination',
@@ -176,7 +182,9 @@ class ProcessOutfitPlanTask implements ShouldQueue
         ];
 
         try {
-            $agent = new OutfitPlanAgent($candidateData, $preferences, $conditions);
+            $anchorKey = $anchorId === null ? null : array_search($anchorId, $candidateKeyToId, true);
+            $agent = $anchorKey === null ? new OutfitPlanAgent($candidateData, $preferences, $conditions)
+                : new AnchoredOutfitPlanAgent($candidateData, $anchorKey, $preferences, $conditions);
             $response = $agent->prompt($agent->requestPrompt(), timeout: 45);
         } catch (\LengthException) {
             $task->update([
@@ -243,6 +251,19 @@ class ProcessOutfitPlanTask implements ShouldQueue
             return $response;
         }
 
+        if ($anchorId !== null && ! in_array($anchorId, $selectedIds, true)) {
+            $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配结果遗漏指定单品。']);
+
+            return $response;
+        }
+
+        sort($positions);
+        if ($positions !== range(1, count($items))) {
+            $task->update(['status' => 'failed', 'error_code' => 'invalid_model_output', 'error_message' => '搭配单品顺序无效。']);
+
+            return $response;
+        }
+
         $selectedComposition = array_map(fn ($garment): array => [
             'id' => $garment->id,
             'category' => $garment->category,
@@ -304,7 +325,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
                     $planGender,
                     $task->taxonomy_version_id,
                     $taxonomy->withConditionCodes($task->input, $task->taxonomy_version_id),
-                    ! empty($task->input['garment_ids']),
+                    ! empty($task->input['garment_ids']) || isset($task->input['anchor_garment_id']),
                 );
                 $outfitId = $outfit->id;
             }

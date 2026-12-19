@@ -49,6 +49,11 @@ class OutfitPlanIssuer
             return [422, '没有符合条件且有权使用的衣物。'];
         }
 
+        $anchorId = $input['anchor_garment_id'] ?? null;
+        if ($anchorId !== null && ! $garments->contains('id', $anchorId)) {
+            return [422, '指定单品不在有权使用的候选衣物中。'];
+        }
+
         $compositionCandidates = $garments->map(fn (Garment $garment): array => [
             'id' => $garment->id,
             'category' => $garment->category,
@@ -57,7 +62,11 @@ class OutfitPlanIssuer
             'top_role' => $garment->top_role,
         ])->all();
 
-        if (! OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $actor instanceof Employee)) {
+        $formable = $anchorId === null
+            ? OutfitComposition::hasFormableCombination($compositionCandidates, $planGender, $actor instanceof Employee)
+            : OutfitComposition::hasFormableCombinationWithAnchor($compositionCandidates, $anchorId, $planGender, $actor instanceof Employee);
+
+        if (! $formable) {
             return [422, '当前可选衣物无法组成合法搭配，请补充上衣、裤装、半身裙或女装连衣裙。'];
         }
 

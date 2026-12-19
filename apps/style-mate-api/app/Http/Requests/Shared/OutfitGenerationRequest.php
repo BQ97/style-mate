@@ -29,6 +29,7 @@ class OutfitGenerationRequest extends BasicRequest
             'excluded_color_ids.*' => ['integer', 'distinct', ...$taxonomy->validationRule('color')],
             'garment_ids' => ['sometimes', 'array', 'max:20'],
             'garment_ids.*' => ['integer', 'min:1', 'distinct', 'exists:garments,id'],
+            'anchor_garment_id' => ['sometimes', 'integer', 'min:1', 'exists:garments,id'],
         ]);
     }
 

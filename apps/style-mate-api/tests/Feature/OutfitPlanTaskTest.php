@@ -1,5 +1,6 @@
 <?php
 
+use App\Ai\Agents\AnchoredOutfitPlanAgent;
 use App\Ai\Agents\OutfitPlanAgent;
 use App\Jobs\ProcessOutfitPlanTask;
 use App\Models\AiTask;
@@ -11,6 +12,9 @@ use App\Models\Outfit;
 use App\Models\Store;
 use App\Models\StoreMembership;
 use App\Models\StoreSubscription;
+use App\Support\CurrentStore;
+use App\Support\OutfitPlanIssuer;
+use App\Support\OutfitStore;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Ai\Prompts\AgentPrompt;
@@ -159,6 +163,219 @@ test('an outfit task rejects a candidate key not included in the agent input', f
         && ! str_contains($prompt->agent->instructions(), 'candidate-'.$garment->id)
         && ! str_contains($prompt->agent->instructions(), 'garment_id')
         && count(outfitCandidateKeysFromPrompt($prompt)) === 2);
+});
+
+test('an anchored pants outfit uses its own agent and saves a complete outfit', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake(function (string $prompt): array {
+        [$pantsKey, $topKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return ['items' => [
+            ['candidate_key' => $topKey, 'position' => 1, 'reason' => '上衣'],
+            ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => '裤子'],
+        ], 'description' => '完整搭配', 'summary' => '日常搭配'];
+    });
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $pants->id], 'anchor_garment_id' => $pants->id,
+    ])->assertOk()->assertJsonPath('ret', 200);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.result.items.1.garment_id', $pants->id);
+    AnchoredOutfitPlanAgent::assertPrompted(fn (AgentPrompt $prompt): bool => str_contains($prompt->agent->instructions(), '指定单品候选键'));
+    OutfitPlanAgent::assertNeverPrompted();
+});
+
+test('an anchored outfit without selected garment ids saves the anchor and replays one task', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $pantsKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return ['items' => [
+            ['candidate_key' => $topKey, 'position' => 1, 'reason' => '上衣'],
+            ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => '裤子'],
+        ], 'description' => '完整搭配', 'summary' => '日常搭配'];
+    });
+    $input = [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'anchor_garment_id' => $top->id, 'idempotency_key' => 'anchor-action-194',
+    ];
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()->assertJsonPath('ret', 200);
+    $taskId = $created->json('data.task_id');
+    $result = $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$taskId)
+        ->assertOk()->assertJsonPath('data.status', 'succeeded');
+    $outfitId = $result->json('data.outfit_id');
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfits/'.$outfitId)
+        ->assertOk()->assertJsonPath('data.outfit.origin', 'ai_selected')
+        ->assertJsonPath('data.items.0.garment_id', $top->id)
+        ->assertJsonPath('data.items.1.garment_id', $pants->id);
+    $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', $input)
+        ->assertOk()->assertJsonPath('data.task_id', $taskId);
+    AnchoredOutfitPlanAgent::assertPromptedTimes(1);
+    $this->assertDatabaseCount('ai_tasks', 1);
+    $this->assertDatabaseCount('outfits', 1);
+});
+
+test('an anchored outfit rejects noncontiguous model positions without saving an outfit', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $pantsKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return ['items' => [
+            ['candidate_key' => $topKey, 'position' => 1, 'reason' => '上衣'],
+            ['candidate_key' => $pantsKey, 'position' => 3, 'reason' => '裤子'],
+        ], 'description' => '完整搭配', 'summary' => '日常搭配'];
+    });
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'anchor_garment_id' => $top->id,
+    ])->assertOk()->assertJsonPath('ret', 200);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'failed')->assertJsonPath('data.error_code', 'invalid_model_output')
+        ->assertJsonPath('data.outfit_id', null);
+    $this->assertDatabaseCount('outfits', 0);
+});
+
+test('an anchored task fails when its anchor loses its image before execution', function () {
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'anchor_garment_id' => $top->id,
+    ])->assertOk()->assertJsonPath('ret', 200);
+    $top->update(['image_ref' => null]);
+    (new ProcessOutfitPlanTask($created->json('data.task_id')))->handle(
+        app(OutfitPlanIssuer::class), app(CurrentStore::class), app(OutfitStore::class),
+    );
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'failed')->assertJsonPath('data.error_code', 'source_unavailable')
+        ->assertJsonPath('data.outfit_id', null);
+    Queue::assertPushed(ProcessOutfitPlanTask::class, 1);
+    $this->assertDatabaseCount('outfits', 0);
+});
+
+test('an anchored top outfit saves a complete outfit', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake(function (string $prompt): array {
+        [$topKey, $pantsKey] = outfitCandidateKeysFromPrompt($prompt);
+
+        return ['items' => [
+            ['candidate_key' => $topKey, 'position' => 1, 'reason' => '上衣'],
+            ['candidate_key' => $pantsKey, 'position' => 2, 'reason' => '裤子'],
+        ], 'description' => '完整搭配', 'summary' => '日常搭配'];
+    });
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $pants->id], 'anchor_garment_id' => $top->id,
+    ])->assertJsonPath('ret', 200);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'succeeded')->assertJsonPath('data.result.items.0.garment_id', $top->id);
+});
+
+test('an anchored outfit rejects a response omitting the top anchor', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $otherTop = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/other-top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake(function (string $prompt): array {
+        $keys = outfitCandidateKeysFromPrompt($prompt);
+
+        return ['items' => [
+            ['candidate_key' => $keys[1], 'position' => 1, 'reason' => '上衣'],
+            ['candidate_key' => $keys[2], 'position' => 2, 'reason' => '裤子'],
+        ], 'description' => '完整搭配', 'summary' => '日常搭配'];
+    });
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $otherTop->id, $pants->id], 'anchor_garment_id' => $top->id,
+    ])->assertOk()->assertJsonPath('ret', 200);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'failed')->assertJsonPath('data.error_code', 'invalid_model_output');
+});
+
+test('an anchored outfit rejects an unauthorized anchor and insufficient companions', function () {
+    Queue::fake();
+    $customer = Customer::factory()->create();
+    $other = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $otherTop = Garment::factory()->create(['customer_id' => $other->id, 'image_ref' => 'private/other.png']);
+    $input = ['plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work')];
+
+    $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        ...$input, 'garment_ids' => [$top->id], 'anchor_garment_id' => $top->id,
+    ])->assertJsonPath('ret', 422);
+    $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        ...$input, 'garment_ids' => [$top->id], 'anchor_garment_id' => $otherTop->id,
+    ])->assertJsonPath('ret', 422);
+    Queue::assertNothingPushed();
+});
+
+test('an employee cannot anchor a garment from another store or an unsupported category', function () {
+    Queue::fake();
+    $employee = Employee::factory()->create();
+    $store = Store::factory()->create();
+    StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
+    StoreSubscription::factory()->create(['store_id' => $store->id]);
+    Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'image_ref' => 'private/top.png']);
+    Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms', 'image_ref' => 'private/pants.png',
+    ]);
+    $dress = Garment::factory()->create([
+        'store_id' => $store->id, 'customer_id' => null, 'category' => 'dresses', 'gender' => 'female', 'image_ref' => 'private/dress.png',
+    ]);
+    $foreignTop = Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'image_ref' => 'private/foreign.png']);
+    $input = ['source' => 'store_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work')];
+
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', [
+        ...$input, 'plan_gender' => 'male', 'anchor_garment_id' => $foreignTop->id,
+    ])->assertOk()->assertJsonPath('ret', 422);
+    $this->actingAs($employee, 'sanctum')->postJson('/api/employee/outfit-generations', [
+        ...$input, 'plan_gender' => 'female', 'anchor_garment_id' => $dress->id,
+    ])->assertOk()->assertJsonPath('ret', 422);
+
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('ai_tasks', 0);
+    $this->assertDatabaseCount('outfits', 0);
+});
+
+test('an anchored outfit rejects a fabricated candidate key', function () {
+    $customer = Customer::factory()->create();
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'private/top.png']);
+    $pants = Garment::factory()->create(['customer_id' => $customer->id, 'category' => 'bottoms', 'image_ref' => 'private/pants.png']);
+    AnchoredOutfitPlanAgent::fake([['items' => [
+        ['candidate_key' => 'candidate_fabricated', 'position' => 1, 'reason' => '上衣'],
+    ], 'description' => '完整搭配', 'summary' => '日常搭配']]);
+
+    $created = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/outfit-generations', [
+        'plan_gender' => 'male', 'source' => 'personal_wardrobe', 'occasion_id' => taxonomyOptionId('occasion', 'work'),
+        'garment_ids' => [$top->id, $pants->id], 'anchor_garment_id' => $top->id,
+    ])->assertJsonPath('ret', 200);
+
+    $this->actingAs($customer, 'sanctum')->getJson('/api/customer/outfit-generations/'.$created->json('data.task_id'))
+        ->assertJsonPath('data.status', 'failed')->assertJsonPath('data.error_code', 'invalid_model_output');
 });
 
 test('an outfit task rejects database ID fields returned instead of a call-local candidate key', function () {
