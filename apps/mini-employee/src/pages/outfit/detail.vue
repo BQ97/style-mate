@@ -1,166 +1,211 @@
 <script setup lang="ts">
-import type { OutfitDetail, ServiceDetail } from '@/api/outfit'
-import { createServiceClaimLink, getOutfit, getServiceDetail, revokeServiceClaimLink, saveOutfit } from '@/api/outfit'
-import GarmentImage from '@/components/GarmentImage.vue'
+import type { ServiceDetail } from '@/api/outfit'
+import type { RenderTask, SavedDetail } from '@/api/saved-outfits'
+import { createServiceClaimLink, getServiceDetail, revokeServiceClaimLink } from '@/api/service'
+import { createMannequinRender, mannequinRender, savedOutfit } from '@/api/saved-outfits'
 import { requireBusinessAccess } from '@/router/access'
-import { garmentGenderLabels, topRoleLabels } from '../wardrobe/garment-labels'
+import GarmentImage from '@/components/GarmentImage.vue'
+import MannequinImage from './components/MannequinImage.vue'
+import { outfitError } from './errors'
+import { readTask } from './saved-state'
 import {
-  clearLegacyOutfitStorage,
-  getOutfitIdentityKey,
   getOutfitSessionSnapshot,
-  isSameOutfitSession,
+  writeMannequinTaskRecovery,
 } from './session'
-import { resolveOutfitRoleLabels } from './outfit-roles'
 
-definePage({ style: { navigationBarTitleText: '已保存方案详情' } })
+definePage({ style: { navigationBarTitleText: '假人穿搭', navigationBarBackgroundColor: '#f1f1f1' } })
 
-const outfitId = ref<number | null>(null)
-const detail = ref<OutfitDetail | null>(null)
-const actualRoleLabels = computed(() => detail.value
-  ? resolveOutfitRoleLabels(detail.value.items.map(item => ({
-      category: item.item_snapshot.category,
-      top_role: item.item_snapshot.top_role,
-    })))
-  : [])
+const sessionKey = computed(() => {
+  const scope = getOutfitSessionSnapshot()
+  return scope ? `${scope.employeeId}:${scope.storeId}:${scope.accessToken}` : ''
+})
+const detail = ref<SavedDetail | null>(null)
+const task = ref<RenderTask | null>(null)
+const taskId = ref(0)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const taskError = ref('')
+const storageError = ref('')
 const service = ref<ServiceDetail | null>(null)
 const claimUrl = ref('')
 const serviceError = ref('')
-const loading = ref(false)
-const saving = ref(false)
 const sharing = ref(false)
-const errorMessage = ref('')
-let detailGeneration = 0
+const schemeImages = computed(() => detail.value?.items.map(item => item.item_snapshot.image_ref).filter((path): path is string => !!path) ?? [])
+const mannequinImage = computed(() => detail.value?.outfit.mannequin_image_ref || '')
+const generating = computed(() =>
+  busy.value
+  || task.value?.status === 'pending'
+  || task.value?.status === 'processing'
+  || (!!taskId.value && !task.value && !taskError.value),
+)
+let id = 0
+let revision = 0
+let taskRequest = 0
 let shareGeneration = 0
-let pageActive = false
-let observedIdentity = getOutfitIdentityKey()
+let timer: ReturnType<typeof setTimeout> | undefined
+let visible = false
 
-function parseId(value: unknown): number | null {
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+function stop() {
+  if (timer)
+    clearTimeout(timer)
+  timer = undefined
 }
 
-onLoad((query) => {
-  outfitId.value = parseId(query?.id)
-})
+function clearShare() {
+  shareGeneration++
+  claimUrl.value = ''
+  service.value = null
+  serviceError.value = ''
+  sharing.value = false
+}
 
-async function loadDetail() {
-  if (!requireBusinessAccess())
-    return
-  const session = getOutfitSessionSnapshot()
-  if (!session)
-    return
-  if (outfitId.value === null) {
-    errorMessage.value = '缺少有效的方案编号。'
-    return
-  }
+function resetForSession() {
+  revision++
+  stop()
+  detail.value = null
+  task.value = null
+  taskId.value = 0
+  loading.value = false
+  busy.value = false
+  error.value = sessionKey.value ? '' : '请重新登录'
+  taskError.value = ''
+  storageError.value = ''
+  clearShare()
+}
 
-  const generation = ++detailGeneration
-  loading.value = true
-  errorMessage.value = ''
+watch(sessionKey, resetForSession, { flush: 'sync' })
+
+function current(rev: number, start: string) {
+  return visible && rev === revision && !!start && sessionKey.value === start
+}
+
+async function loadService(serviceId: number, rev: number, start: string) {
   try {
-    const response = await getOutfit(outfitId.value)
-    if (!pageActive || generation !== detailGeneration || !isSameOutfitSession(session))
-      return
-    detail.value = response
-    service.value = null
-    serviceError.value = ''
-    if (response.outfit.service_id) {
-      try {
-        const serviceResponse = await getServiceDetail(response.outfit.service_id)
-        if (!pageActive || generation !== detailGeneration || !isSameOutfitSession(session))
-          return
-        service.value = serviceResponse
-      }
-      catch (error) {
-        if (!pageActive || generation !== detailGeneration || !isSameOutfitSession(session))
-          return
-        serviceError.value = error instanceof Error ? error.message : '关联服务暂不可用'
-      }
-    }
+    const result = await getServiceDetail(serviceId)
+    if (current(rev, start))
+      service.value = result
   }
-  catch (error) {
-    if (!pageActive || generation !== detailGeneration || !isSameOutfitSession(session))
+  catch (e) {
+    if (current(rev, start))
+      serviceError.value = outfitError(e, '关联服务暂不可用')
+  }
+}
+
+async function load() {
+  const rev = ++revision
+  stop()
+  const start = sessionKey.value
+  detail.value = null
+  task.value = null
+  taskId.value = 0
+  error.value = ''
+  taskError.value = ''
+  storageError.value = ''
+  clearShare()
+  if (!Number.isSafeInteger(id) || id <= 0 || !start) {
+    error.value = start ? '方案编号无效' : '请先登录'
+    return
+  }
+  loading.value = true
+  try {
+    const result = await savedOutfit(id)
+    if (!current(rev, start))
       return
-    errorMessage.value = error instanceof Error ? error.message : '方案详情加载失败'
+    detail.value = result
+    const scope = getOutfitSessionSnapshot()
+    taskId.value = readTask(scope, id)
+    if (result.outfit.service_id)
+      void loadService(result.outfit.service_id, rev, start)
+    if (taskId.value)
+      void checkTask(rev, start)
+  }
+  catch (e) {
+    if (current(rev, start))
+      error.value = outfitError(e, '加载方案失败')
   }
   finally {
-    if (generation === detailGeneration)
+    if (current(rev, start))
       loading.value = false
   }
 }
 
-onShow(() => {
-  pageActive = true
-  void loadDetail()
-})
-function clearShareUrl() {
-  pageActive = false
-  detailGeneration += 1
-  shareGeneration += 1
-  claimUrl.value = ''
-  detail.value = null
-  service.value = null
-  serviceError.value = ''
-  loading.value = false
-  saving.value = false
-  sharing.value = false
-}
-onHide(clearShareUrl)
-onUnload(clearShareUrl)
-
-watch(getOutfitIdentityKey, (identity) => {
-  if (identity === observedIdentity)
+async function checkTask(rev = revision, start = sessionKey.value) {
+  if (!taskId.value || !current(rev, start))
     return
-  observedIdentity = identity
-  clearLegacyOutfitStorage()
-  clearShareUrl()
-  errorMessage.value = '员工或门店已切换，旧方案内容已清除。'
-  saving.value = false
-  sharing.value = false
-}, { flush: 'sync' })
-
-function openRender() {
-  if (requireBusinessAccess() && detail.value?.outfit.status === 'saved')
-    uni.navigateTo({ url: `/pages/outfit/render?id=${detail.value.outfit.id}` })
-}
-
-function editDraft() {
-  if (requireBusinessAccess() && detail.value?.outfit.status === 'draft')
-    uni.navigateTo({ url: `/pages/outfit/editor?draftId=${detail.value.outfit.id}` })
-}
-
-async function saveDraft() {
-  if (!requireBusinessAccess() || !detail.value || saving.value)
-    return
-  const session = getOutfitSessionSnapshot()
-  if (!session)
-    return
-
-  saving.value = true
+  stop()
+  const requested = taskId.value
+  const request = ++taskRequest
   try {
-    const response = await saveOutfit(detail.value.outfit.id)
-    if (!pageActive || !isSameOutfitSession(session))
+    const result = await mannequinRender(requested, id)
+    if (!current(rev, start) || taskId.value !== requested || taskRequest !== request)
       return
-    uni.showToast({ title: response.status === 'saved' ? '方案已保存' : '未能保存方案', icon: 'none' })
-    await loadDetail()
+    task.value = result
+    taskError.value = ''
+    if (result.status === 'succeeded') {
+      const refreshed = await savedOutfit(id)
+      if (!current(rev, start) || taskId.value !== requested || taskRequest !== request)
+        return
+      detail.value = {
+        ...refreshed,
+        outfit: {
+          ...refreshed.outfit,
+          mannequin_image_ref: refreshed.outfit.mannequin_image_ref || result.image_ref,
+        },
+      }
+    }
+    if (result.status === 'pending' || result.status === 'processing')
+      timer = setTimeout(() => { void checkTask(rev, start) }, 3000)
   }
-  catch (error) {
-    if (!pageActive || !isSameOutfitSession(session))
+  catch (e) {
+    if (current(rev, start) && taskRequest === request)
+      taskError.value = outfitError(e, '任务状态获取失败')
+  }
+}
+
+async function generate() {
+  if (busy.value || !detail.value || !sessionKey.value || !requireBusinessAccess())
+    return
+  const rev = revision
+  const start = sessionKey.value
+  const scope = getOutfitSessionSnapshot()
+  if (!scope)
+    return
+  busy.value = true
+  taskError.value = ''
+  storageError.value = ''
+  try {
+    const created = await createMannequinRender(id)
+    try {
+      writeMannequinTaskRecovery(scope, id, created)
+    }
+    catch {
+      if (current(rev, start))
+        storageError.value = '无法保存任务编号，离开页面后可能无法恢复状态。'
+    }
+    if (!current(rev, start))
       return
-    uni.showToast({ title: error instanceof Error ? error.message : '保存失败，可重试', icon: 'none' })
+    taskId.value = created
+    task.value = null
+    void checkTask(rev, start)
+  }
+  catch (e) {
+    if (current(rev, start))
+      taskError.value = outfitError(e, '提交失败，请检查任务后重试')
   }
   finally {
-    saving.value = false
+    if (current(rev, start))
+      busy.value = false
   }
 }
 
 async function createShareLink() {
   if (!requireBusinessAccess() || !service.value || sharing.value)
     return
-  const session = getOutfitSessionSnapshot()
-  if (!session || !pageActive)
+  const start = sessionKey.value
+  if (!start || !visible)
     return
-
+  const rev = revision
   const generation = ++shareGeneration
   const serviceId = service.value.service.id
   sharing.value = true
@@ -168,7 +213,7 @@ async function createShareLink() {
   try {
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     const response = await createServiceClaimLink(serviceId, expiresAt)
-    if (!pageActive || generation !== shareGeneration || !isSameOutfitSession(session))
+    if (!current(rev, start) || generation !== shareGeneration)
       return
     if (!response.url || !response.link_id)
       throw new Error('服务端未返回有效领取链接。')
@@ -176,20 +221,20 @@ async function createShareLink() {
     copyShareLink()
     try {
       const serviceResponse = await getServiceDetail(serviceId)
-      if (!pageActive || generation !== shareGeneration || !isSameOutfitSession(session))
+      if (!current(rev, start) || generation !== shareGeneration)
         return
       service.value = serviceResponse
     }
-    catch (error) {
-      if (!pageActive || generation !== shareGeneration || !isSameOutfitSession(session))
+    catch (e) {
+      if (!current(rev, start) || generation !== shareGeneration)
         return
-      serviceError.value = error instanceof Error ? error.message : '领取链接已创建，但服务记录刷新失败'
+      serviceError.value = outfitError(e, '领取链接已创建，但服务记录刷新失败')
     }
   }
-  catch (error) {
-    if (!pageActive || generation !== shareGeneration || !isSameOutfitSession(session))
+  catch (e) {
+    if (!current(rev, start) || generation !== shareGeneration)
       return
-    uni.showToast({ title: error instanceof Error ? error.message : '创建分享链接失败', icon: 'none' })
+    uni.showToast({ title: outfitError(e, '创建分享链接失败'), icon: 'none' })
   }
   finally {
     sharing.value = false
@@ -207,8 +252,9 @@ function copyShareLink() {
 }
 
 function revokeLink(linkId: number) {
-  const session = getOutfitSessionSnapshot()
-  if (!service.value || !session || !pageActive)
+  const start = sessionKey.value
+  const rev = revision
+  if (!service.value || !start || !visible || !requireBusinessAccess())
     return
   const generation = ++shareGeneration
   const serviceId = service.value.service.id
@@ -216,189 +262,118 @@ function revokeLink(linkId: number) {
     title: '撤销领取链接',
     content: '撤销后顾客将无法再使用该链接。',
     success: async (result) => {
-      if (!result.confirm || !pageActive || !isSameOutfitSession(session) || generation !== shareGeneration)
+      if (!result.confirm || !current(rev, start) || generation !== shareGeneration)
         return
       try {
         await revokeServiceClaimLink(serviceId, linkId)
-        if (!pageActive || !isSameOutfitSession(session) || generation !== shareGeneration)
+        if (!current(rev, start) || generation !== shareGeneration)
           return
         if (claimUrl.value)
           claimUrl.value = ''
-        await loadDetail()
+        const refreshed = await getServiceDetail(serviceId)
+        if (current(rev, start) && generation === shareGeneration)
+          service.value = refreshed
       }
-      catch (error) {
-        if (!pageActive || !isSameOutfitSession(session) || generation !== shareGeneration)
-          return
-        uni.showToast({ title: error instanceof Error ? error.message : '撤销失败', icon: 'none' })
+      catch (e) {
+        if (current(rev, start) && generation === shareGeneration)
+          uni.showToast({ title: outfitError(e, '撤销失败'), icon: 'none' })
       }
     },
   })
 }
+
+onLoad((query) => {
+  id = typeof query?.id === 'string' && /^[1-9]\d*$/.test(query.id) ? Number(query.id) : 0
+})
+
+onShow(() => {
+  visible = true
+  if (!requireBusinessAccess()) {
+    visible = false
+    return
+  }
+  void load()
+})
+
+onHide(() => {
+  visible = false
+  revision++
+  stop()
+  busy.value = false
+})
+
+onUnmounted(() => {
+  visible = false
+  revision++
+  stop()
+})
 </script>
 
 <template>
-  <view class="detail-page">
-    <text class="eyebrow">SAVED OUTFIT</text>
-    <text class="title">{{ detail?.outfit.title || (outfitId ? `方案 #${outfitId}` : '方案详情') }}</text>
-    <view v-if="loading && !detail" class="card">
-      <text class="card-title">正在加载方案…</text>
-    </view>
-    <view v-else-if="errorMessage" class="card error-card">
-      <text class="card-title">方案暂不可用</text>
-      <text class="card-note">{{ errorMessage }}</text>
-      <wd-button class="card-action" size="small" variant="plain" @click="loadDetail">
-        重新加载
+  <view class="min-h-screen bg-[#f1f1f1] p-4 pb-20 text-[#252b25]">
+    <text v-if="loading && !detail" class="block text-[25rpx] text-[#68756a]">加载中…</text>
+    <view v-if="error" class="mb-3">
+      <text class="block text-[24rpx] text-[#b54747]">{{ error }}</text>
+      <wd-button v-if="!detail" size="small" plain @click="load">
+        重试
       </wd-button>
     </view>
-    <template v-else-if="detail">
-      <view class="card">
-        <text class="card-title">{{ detail.outfit.status === 'saved' ? '已保存方案' : '方案草稿' }}</text>
-        <text v-if="detail.outfit.plan_gender" class="card-note">方案类型：{{ detail.outfit.plan_gender === 'male' ? '男装' : '女装' }}</text>
-        <text class="card-note">{{ detail.outfit.description || '暂无整体说明' }}</text>
-        <view v-for="(item, index) in detail.items" :key="`${item.garment_id}-${item.position}`" class="item-row">
-          <view class="item-image">
-            <GarmentImage :path="item.item_snapshot.image_ref" />
-          </view>
-          <view class="item-copy">
-            <text class="item-title">{{ item.position + 1 }}. {{ item.item_snapshot.subcategory_label || item.item_snapshot.subcategory || item.item_snapshot.category_label || item.item_snapshot.category || `衣物 #${item.garment_id}` }}</text>
-            <text v-if="actualRoleLabels[index]" class="item-note">本次穿着角色：{{ actualRoleLabels[index] }}</text>
-            <text class="item-note">{{ [item.item_snapshot.color_label || item.item_snapshot.color, item.item_snapshot.pattern_label || item.item_snapshot.pattern].filter(Boolean).join(' · ') || '快照中没有额外属性' }}</text>
-            <text v-if="item.item_snapshot.gender || item.item_snapshot.top_role" class="item-note">{{ [item.item_snapshot.gender ? garmentGenderLabels[item.item_snapshot.gender] : '', item.item_snapshot.top_role ? topRoleLabels[item.item_snapshot.top_role] : ''].filter(Boolean).join(' · ') }}</text>
-          </view>
+    <view v-if="detail" class="rounded-[18rpx] bg-white p-4">
+      <text class="block text-[36rpx] font-semibold">{{ detail.outfit.summary || detail.outfit.title || '搭配方案' }}</text>
+      <text class="mt-2 block text-[25rpx]">{{ detail.outfit.description || '暂无说明' }}</text>
+      <scroll-view scroll-x class="mt-3 whitespace-nowrap">
+        <view v-for="(path, index) in schemeImages" :key="`${detail.outfit.id}-${index}`" class="mr-2 inline-block h-[180rpx] w-[180rpx]">
+          <GarmentImage :path="path" :preview-paths="schemeImages" />
+        </view>
+      </scroll-view>
+      <wd-button
+        class="mt-4 w-full" type="primary"
+        :disabled="busy || (!!taskId && !task && !taskError) || task?.status === 'pending' || task?.status === 'processing'"
+        @click="generate"
+      >
+        {{ mannequinImage ? '重试' : '一键假人试穿' }}
+      </wd-button>
+      <view v-if="generating || mannequinImage" class="mt-6">
+        <text class="block text-[29rpx] font-semibold">假人展示图</text>
+        <text class="mt-2 block text-[24rpx] text-[#68756a]">仅为假人搭配视觉预览，并非本人上身效果。</text>
+        <view v-if="generating" class="mt-3 h-[600rpx] flex items-center justify-center rounded-[18rpx] bg-[#e9ebe4]" role="status">
+          <wd-loading type="wave" size="56" color="#4f6f52" text="正在生成假人展示图…" />
+        </view>
+        <view v-else class="mt-3 h-[600rpx] w-full">
+          <MannequinImage :path="mannequinImage" />
         </view>
       </view>
-      <view class="card">
-        <text class="card-title">假人展示图</text>
-        <text class="card-note">{{ detail.outfit.mannequin_image_ref ? '方案已有展示图引用；请从私有图片预览能力加载，引用本身不会作为公开图片地址使用。' : '尚无展示图。生成任务独立于方案保存，失败不会影响文字方案。' }}</text>
-        <wd-button v-if="detail.outfit.status === 'saved'" class="card-action" size="small" variant="plain" @click="openRender">
-          查看生成状态
-        </wd-button>
-      </view>
-      <view v-if="detail.outfit.status === 'draft'" class="card">
-        <text class="card-title">保存草稿</text>
-        <text class="card-note">保存后可进入假人图与既有分享流程；顾客资料为可选项，本页不会要求提供。</text>
-        <wd-button class="card-action" size="small" variant="plain" @click="editDraft">
-          调整单品与条件
-        </wd-button>
-        <wd-button class="card-action" size="small" type="primary" :loading="saving" :disabled="saving" @click="saveDraft">
-          确认保存
-        </wd-button>
-      </view>
-      <view v-if="detail.outfit.status === 'saved'" class="card">
-        <text class="card-title">分享给顾客（可选）</text>
-        <text class="card-note">{{ service ? `关联服务 #${service.service.id}。创建的领取链接有效 24 小时；链接创建不代表顾客已领取。` : serviceError || '该方案没有可用于分享的关联服务。' }}</text>
-        <text v-if="claimUrl" class="claim-url" user-select>{{ claimUrl }}</text>
-        <wd-button v-if="claimUrl" class="card-action" size="small" variant="plain" @click="copyShareLink">
-          复制当前链接
-        </wd-button>
-        <wd-button v-if="service" class="card-action" size="small" type="primary" :loading="sharing" :disabled="sharing" @click="createShareLink">
-          创建并复制领取链接
-        </wd-button>
-        <view v-for="link in service?.claim_links || []" :key="link.id" class="link-row">
-          <view class="link-copy">
-            <text class="link-state">{{ link.revoked_at ? '已撤销' : new Date(link.expires_at).getTime() <= Date.now() ? '已过期' : '有效' }}</text>
-            <text class="item-note">失效时间：{{ link.expires_at }}</text>
-          </view>
-          <text v-if="!link.revoked_at && new Date(link.expires_at).getTime() > Date.now()" class="revoke-link" @click="revokeLink(link.id)">撤销</text>
+      <text v-if="task?.status === 'failed'" class="mt-3 block text-[24rpx] text-[#b54747]">
+        生成失败：{{ task.error_message || task.error_code || '请重试' }}
+      </text>
+      <text v-if="taskError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ taskError }}</text>
+      <text v-if="storageError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ storageError }}</text>
+      <wd-button v-if="taskError && taskId" class="mt-3" size="small" plain @click="checkTask()">
+        刷新任务状态
+      </wd-button>
+    </view>
+
+    <view v-if="detail" class="mt-4 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[29rpx] font-semibold">分享给顾客（可选）</text>
+      <text class="mt-2 block text-[24rpx] text-[#68756a]">{{ service ? `关联服务 #${service.service.id}。创建的领取链接有效 24 小时；链接创建不代表顾客已领取。` : serviceError || '该方案没有可用于分享的关联服务。' }}</text>
+      <text v-if="claimUrl" class="overflow-wrap-anywhere mt-3 block rounded-[12rpx] bg-[#f5f6f2] p-3 text-[22rpx] text-[#48604d]" user-select>
+        {{ claimUrl }}
+      </text>
+      <wd-button v-if="claimUrl" class="mt-3" size="small" variant="plain" @click="copyShareLink">
+        复制当前链接
+      </wd-button>
+      <wd-button v-if="service" class="mt-3" size="small" type="primary" :loading="sharing" :disabled="sharing" @click="createShareLink">
+        创建并复制领取链接
+      </wd-button>
+      <view v-for="link in service?.claim_links || []" :key="link.id" class="mt-3 flex items-center justify-between border-t border-[#f0f1ec] pt-3">
+        <view class="min-w-0 flex-1">
+          <text class="block text-[25rpx] font-semibold">{{ link.revoked_at ? '已撤销' : new Date(link.expires_at).getTime() <= Date.now() ? '已过期' : '有效' }}</text>
+          <text class="mt-1 block text-[22rpx] text-[#818a81]">失效时间：{{ link.expires_at }}</text>
         </view>
+        <text v-if="!link.revoked_at && new Date(link.expires_at).getTime() > Date.now()" class="ml-2 text-[23rpx] text-[#9c6257]" @click="revokeLink(link.id)">
+          撤销
+        </text>
       </view>
-    </template>
+    </view>
   </view>
 </template>
-
-<style scoped lang="scss">
-.detail-page {
-  min-height: 100vh;
-  padding: 34rpx 32rpx 120rpx;
-  box-sizing: border-box;
-  color: #252b25;
-  background: #f1f1f1;
-}
-.eyebrow {
-  display: block;
-  color: #8a938a;
-  font-size: 23rpx;
-  letter-spacing: 2rpx;
-}
-.title {
-  display: block;
-  margin-top: 14rpx;
-  font-size: 40rpx;
-  font-weight: 650;
-}
-.card {
-  margin-top: 28rpx;
-  padding: 28rpx 26rpx;
-  border-radius: 18rpx;
-  background: #fff;
-}
-.card-title {
-  display: block;
-  font-size: 29rpx;
-  font-weight: 600;
-}
-.card-note {
-  display: block;
-  margin-top: 14rpx;
-  color: #818a81;
-  font-size: 25rpx;
-  line-height: 1.6;
-}
-.card-action {
-  margin-top: 20rpx;
-}
-.error-card {
-  border: 1rpx solid #f1d9d3;
-}
-.item-row,
-.link-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 18rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #f0f1ec;
-}
-.item-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 18rpx;
-}
-.item-image {
-  flex-shrink: 0;
-  width: 120rpx;
-  height: 120rpx;
-}
-.item-copy {
-  flex: 1;
-  min-width: 0;
-}
-.item-title,
-.link-state {
-  display: block;
-  font-size: 25rpx;
-  font-weight: 600;
-}
-.item-note {
-  display: block;
-  margin-top: 8rpx;
-  color: #818a81;
-  font-size: 22rpx;
-}
-.claim-url {
-  display: block;
-  margin-top: 16rpx;
-  padding: 16rpx;
-  overflow-wrap: anywhere;
-  border-radius: 12rpx;
-  background: #f5f6f2;
-  color: #48604d;
-  font-size: 22rpx;
-}
-.revoke-link {
-  margin-left: 18rpx;
-  color: #9c6257;
-  font-size: 23rpx;
-}
-</style>

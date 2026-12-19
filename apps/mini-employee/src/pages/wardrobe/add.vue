@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GarmentTaxonomy, TaxonomyOption, TaxonomySnapshot } from '@/api/taxonomy'
+import type { GarmentTaxonomy, TaxonomySnapshot } from '@/api/taxonomy'
 import type { RecognitionSessionScope, RecognitionTask, WardrobeItem, WardrobeItemInput, WardrobeSource } from '@/api/wardrobe'
 import { getGarmentTaxonomy } from '@/api/taxonomy'
 import {
@@ -22,9 +22,11 @@ import { compressImage, fetchPrivateImage, uploadPrivateImage } from '@/api/imag
 import { getErrorMessage } from '@/http/tools/enum'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
 import { requireBusinessAccess } from '@/router/access'
+import TaxonomyMultiSelect from '@/components/taxonomy-select/TaxonomyMultiSelect.vue'
+import TaxonomySingleSelect from '@/components/taxonomy-select/TaxonomySingleSelect.vue'
 import { garmentGenderLabels, topRoleLabels } from './garment-labels'
 
-definePage({ style: { navigationBarTitleText: '门店衣物' } })
+definePage({ style: { navigationBarTitleText: '门店衣物', navigationBarBackgroundColor: '#f1f1f1' } })
 
 const branchStore = useBranchStore()
 const tokenStore = useTokenStore()
@@ -61,24 +63,24 @@ const form = reactive({
   seasonIds: [] as number[],
   occasionIds: [] as number[],
   source: 'manual' as WardrobeSource,
-  brand: '',
-  size: '',
   price: '',
   saleStatus: 'unknown',
   notes: '',
   localImage: '',
 })
-type PickerField = 'category' | 'subcategory' | 'color' | 'secondaryColor' | 'pattern'
-const pickerField = ref<PickerField | null>(null)
-const pickerVisible = computed({
-  get: () => pickerField.value !== null,
-  set: (visible: boolean) => {
-    if (!visible)
-      pickerField.value = null
-  },
-})
+const saleStatusOptions = [
+  { label: '可售', value: 'available' },
+  { label: '不可售', value: 'unavailable' },
+  { label: '未知', value: 'unknown' },
+]
 const canSubmitImage = computed(() => hasRequiredGarmentImage(imageRef.value, form.localImage))
 const topRoleApplicable = computed(() => form.categoryCode === 'tops' || form.categoryCode === 'outerwear')
+const selectedCategory = computed(() => taxonomy.value?.categories.find(item => item.id === form.categoryId) ?? null)
+const subcategoryOptions = computed(() => selectedCategory.value?.subcategories ?? [])
+const formLocked = computed(() => saving.value
+  || recognitionStatus.value === 'uploading'
+  || recognitionStatus.value === 'pending'
+  || recognitionStatus.value === 'processing')
 const recognitionStatusText = computed(() => ({
   idle: '',
   uploading: '正在上传图片并创建识别任务…',
@@ -104,143 +106,14 @@ const confidenceEntries = computed(() => Object.entries(confidence.value)
   .filter(([key, value]) => confidenceLabels[key] && Number.isFinite(value))
   .map(([key, value]) => ({ label: confidenceLabels[key], value: Math.round(value * 100) })))
 
-function taxonomyOptions(options: TaxonomyOption[] | undefined) {
-  return (options ?? []).map(option => ({ label: option.label, value: String(option.id) }))
-}
-
-function optionalTaxonomyOptions(options: TaxonomyOption[] | undefined) {
-  return [{ label: '不设置', value: '' }, ...taxonomyOptions(options)]
-}
-
-const pickerColumns = computed(() => {
-  const category = taxonomy.value?.categories.find(item => item.id === form.categoryId)
-  switch (pickerField.value) {
-    case 'category':
-      return [{ label: '请选择', value: '' }, ...taxonomyOptions(taxonomy.value?.categories)]
-    case 'subcategory':
-      return optionalTaxonomyOptions(category?.subcategories)
-    case 'color':
-    case 'secondaryColor':
-      return optionalTaxonomyOptions(taxonomy.value?.colors)
-    case 'pattern':
-      return optionalTaxonomyOptions(taxonomy.value?.patterns)
-    default:
-      return []
-  }
-})
-
-const pickerTitle = computed(() => ({
-  category: '选择类别',
-  subcategory: '选择子类别',
-  color: '选择主色',
-  secondaryColor: '选择辅色',
-  pattern: '选择图案',
-} as Record<PickerField, string>)[pickerField.value ?? 'category'])
-
-function pickerIdValue(field: PickerField) {
-  switch (field) {
-    case 'category':
-      return form.categoryId
-    case 'subcategory':
-      return form.subcategoryId
-    case 'color':
-      return form.colorId
-    case 'secondaryColor':
-      return form.secondaryColorId
-    case 'pattern':
-      return form.patternId
-  }
-}
-
-function setPickerId(field: PickerField, id: number | null) {
-  switch (field) {
-    case 'category': {
-      if (form.categoryId === id)
-        return
-      form.categoryId = id
-      form.categoryCode = taxonomy.value?.categories.find(category => category.id === id)?.code ?? ''
-      form.subcategoryId = null
-      if (form.topRole && !topRoleApplicable.value)
-        form.topRole = ''
-      break
-    }
-    case 'subcategory':
-      form.subcategoryId = id
-      break
-    case 'color':
-      form.colorId = id
-      break
-    case 'secondaryColor':
-      form.secondaryColorId = id
-      break
-    case 'pattern':
-      form.patternId = id
-      break
-  }
-}
-
-const pickerValue = computed({
-  get: () => {
-    const field = pickerField.value
-    if (!field)
-      return []
-    const id = pickerIdValue(field)
-    return [id === null ? '' : String(id)]
-  },
-  set: (values: string[]) => {
-    const field = pickerField.value
-    if (!field)
-      return
-    const value = values[0] || ''
-    setPickerId(field, value ? Number(value) : null)
-  },
-})
-
-function optionLabel(options: TaxonomyOption[] | undefined, id: number | null, emptyLabel: string) {
-  if (id === null)
-    return emptyLabel
-  return options?.find(option => option.id === id)?.label ?? '已选'
-}
-
-const categoryDisplay = computed(() => optionLabel(taxonomy.value?.categories, form.categoryId, '请选择'))
-const subcategoryDisplay = computed(() => {
-  if (form.categoryId === null)
-    return '请先选择类别'
-  const category = taxonomy.value?.categories.find(item => item.id === form.categoryId)
-  return optionLabel(category?.subcategories, form.subcategoryId, '未设置')
-})
-const colorDisplay = computed(() => optionLabel(taxonomy.value?.colors, form.colorId, '未设置'))
-const secondaryColorDisplay = computed(() => optionLabel(taxonomy.value?.colors, form.secondaryColorId, '未设置'))
-const patternDisplay = computed(() => optionLabel(taxonomy.value?.patterns, form.patternId, '未设置'))
-
-function openPicker(field: PickerField) {
-  if (saving.value)
+function chooseCategory(id: number | null) {
+  if (formLocked.value || form.categoryId === id)
     return
-  if (!taxonomy.value) {
-    uni.showToast({ title: '分类规则尚未加载，请稍后重试', icon: 'none' })
-    return
-  }
-  if (field === 'subcategory' && form.categoryId === null) {
-    uni.showToast({ title: '请先选择衣物类别', icon: 'none' })
-    return
-  }
-  pickerField.value = field
-}
-
-function toggleId(list: number[], id: number) {
-  const index = list.indexOf(id)
-  if (index >= 0)
-    list.splice(index, 1)
-  else
-    list.push(id)
-}
-
-function toggleSeason(id: number) {
-  toggleId(form.seasonIds, id)
-}
-
-function toggleOccasion(id: number) {
-  toggleId(form.occasionIds, id)
+  form.categoryId = id
+  form.categoryCode = taxonomy.value?.categories.find(category => category.id === id)?.code ?? ''
+  form.subcategoryId = null
+  if (form.topRole && !topRoleApplicable.value)
+    form.topRole = ''
 }
 
 async function loadTaxonomy() {
@@ -288,8 +161,6 @@ function resetFormForSessionChange() {
   form.seasonIds = []
   form.occasionIds = []
   form.source = 'manual'
-  form.brand = ''
-  form.size = ''
   form.price = ''
   form.saleStatus = 'unknown'
   form.notes = ''
@@ -354,8 +225,6 @@ function applyRecognitionTask(task: RecognitionTask) {
     form.gender = attributes.gender || ''
     form.topRole = attributes.top_role || ''
     form.source = 'recognition'
-    form.brand = attributes.brand || ''
-    form.size = attributes.size || ''
     form.price = attributes.price == null ? '' : String(attributes.price)
     form.saleStatus = 'unknown'
     form.notes = ''
@@ -588,17 +457,6 @@ function removePhoto() {
   saveError.value = ''
 }
 
-function chooseSource(source: 'manual' | 'store_product') {
-  if (!saving.value && !garmentId.value) {
-    form.source = source
-    if (recognitionTaskId.value) {
-      clearRecoverableTask()
-      recognitionStatus.value = 'idle'
-      candidate.value = null
-    }
-  }
-}
-
 function applyTaxonomyFields(item: TaxonomySnapshot) {
   form.categoryId = item.category_id
   form.categoryCode = item.category || ''
@@ -615,8 +473,6 @@ function applyItem(item: WardrobeItem) {
   form.gender = item.gender || ''
   form.topRole = item.top_role || ''
   form.source = item.source
-  form.brand = item.brand || ''
-  form.size = item.size || ''
   form.price = item.price == null ? '' : String(item.price)
   form.saleStatus = item.sale_status || 'unknown'
   form.notes = item.notes || ''
@@ -810,8 +666,6 @@ async function savePiece() {
       season_ids: form.seasonIds,
       occasion_ids: form.occasionIds,
       source: form.source,
-      brand: form.brand.trim() || null,
-      size: form.size.trim() || null,
       notes: form.notes.trim() || null,
       ...(imageRef.value ? { image_ref: imageRef.value } : {}),
       ...(form.source === 'store_product'
@@ -837,8 +691,6 @@ async function savePiece() {
         top_role: payload.top_role,
         season_ids: payload.season_ids,
         occasion_ids: payload.occasion_ids,
-        brand: payload.brand,
-        size: payload.size,
         notes: payload.notes,
         ...(form.source === 'store_product'
           ? { price: payload.price, sale_status: payload.sale_status }
@@ -874,294 +726,242 @@ async function savePiece() {
 </script>
 
 <template>
-  <view class="add-page">
-    <view class="intro">
-      <text class="eyebrow">{{ garmentId ? 'EDIT PIECE' : 'NEW PIECE' }}</text>
-      <text class="title">{{ garmentId ? '编辑门店衣物' : '添加一件门店衣物' }}</text>
-      <text class="desc">{{ garmentId ? '补充照片后再保存；现存无图衣物补图前不能用于新生图。' : '新建衣物必须先上传有效照片，再填写或确认属性。' }}</text>
+  <view class="add-page min-h-screen px-4 pb-28 pt-5 text-[#252b25]">
+    <text class="block text-[40rpx] font-semibold">{{ garmentId ? '编辑门店衣物' : '添加一件门店衣物' }}</text>
+    <text class="mt-2 block text-[24rpx] text-[#818a81]">{{ garmentId ? '补充照片后再保存；现存无图衣物补图前不能用于新生图。' : '新建衣物必须先上传有效照片，再填写或确认属性。' }}</text>
+    <text v-if="taxonomyState === 'loading'" class="mt-2 block text-[23rpx] text-[#818a81]">分类规则加载中…</text>
+    <view v-else-if="taxonomyState === 'error'" class="mt-2 flex items-center gap-2">
+      <text class="text-[23rpx] text-[#b54747]">分类规则加载失败，无法选择类别与标签。</text>
+      <wd-button size="small" plain @click="loadTaxonomy">
+        重试
+      </wd-button>
     </view>
 
-    <view class="photo-card" :class="{ disabled: saving || pageState !== 'ready' }" @click="chooseImage">
-      <image v-if="form.localImage" :src="form.localImage" class="preview-image" mode="aspectFill" />
+    <view class="photo-card mt-5" :class="{ disabled: saving || pageState !== 'ready' }" @click="chooseImage">
+      <image v-if="form.localImage" :src="form.localImage" class="preview-image" mode="aspectFit" />
       <view v-else class="photo-placeholder">
-        <text class="photo-icon">＋</text><text class="photo-title">添加衣物照片</text><text class="photo-note">拍照或从相册选择</text>
+        <text class="photo-title">添加衣物照片</text>
+        <text class="photo-note">拍照或从相册选择</text>
       </view>
     </view>
-    <wd-button v-if="imageRef && form.localImage" block variant="plain" :disabled="saving" @click="removePhoto">
-      移除照片
-    </wd-button>
-
-    <view v-if="recognitionStatusText" class="task-status" :class="`status-${recognitionStatus}`">
-      <view v-if="recognitionStatus === 'uploading' || recognitionStatus === 'pending' || recognitionStatus === 'processing'" class="loading-indicator" role="status">
-        <view class="loading-spinner" aria-hidden="true" />
-        <text>{{ recognitionStatusText }}</text>
-      </view>
-      <text v-else>{{ recognitionStatusText }}</text>
-      <text v-if="recognitionTaskId" class="task-id">任务编号：{{ recognitionTaskId }}</text>
-    </view>
-    <view v-if="recognitionStatus === 'failed' || recognitionStatus === 'timeout' || recognitionStatus === 'error'" class="recognition-actions">
-      <wd-button block type="primary" :loading="saving" :disabled="saving || (!recognitionTaskId && !form.localImage && !imageRef)" @click="queryOrRetryRecognition">
-        {{ recognitionStatus === 'failed' ? '重试识别' : '重新查询 / 重试识别' }}
+    <view class="mt-3 flex flex-wrap gap-2">
+      <wd-button size="small" plain :disabled="saving || pageState !== 'ready'" @click="chooseImage">
+        选择照片
       </wd-button>
-      <wd-button v-if="recognitionStatus === 'failed'" block variant="plain" :disabled="saving" @click="switchToManualEntry">
-        改为手动录入
+      <wd-button v-if="imageRef && form.localImage" size="small" plain :disabled="saving" @click="removePhoto">
+        移除照片
       </wd-button>
     </view>
-    <view v-if="candidate" class="candidate-summary">
-      <view class="candidate-heading">
-        <text class="candidate-title">检查识别建议</text>
-        <text v-if="needsReview" class="review-tag">建议复核</text>
-      </view>
-      <view v-if="confidenceEntries.length" class="confidence-list">
-        <text v-for="entry in confidenceEntries" :key="entry.label" class="confidence-pill">{{ entry.label }} {{ entry.value }}%</text>
-      </view>
-    </view>
 
-    <view v-if="pageState === 'loading'" class="form-card status-card">
+    <view v-if="pageState === 'loading'" class="mt-6 rounded-[18rpx] bg-white p-4 text-center text-[24rpx] text-[#68756a]">
       正在读取衣物信息…
     </view>
-    <view v-else-if="pageState === 'error'" class="form-card status-card">
-      <text>{{ saveError || '衣物信息加载失败。' }}</text>
-      <wd-button v-if="!recognitionTaskId" class="manual-button" size="small" @click="loadEditItem(garmentId || 0)">
+    <view v-else-if="pageState === 'error'" class="mt-6 rounded-[18rpx] bg-white p-4 text-center">
+      <text class="block text-[24rpx] text-[#b54747]">{{ saveError || '衣物信息加载失败。' }}</text>
+      <wd-button v-if="!recognitionTaskId" class="mt-3" size="small" plain @click="loadEditItem(garmentId || 0)">
         重试
       </wd-button>
     </view>
 
     <template v-else>
-      <view v-if="taxonomyState === 'error'" class="taxonomy-error">
-        分类规则加载失败，无法选择类别与标签。{{ ' ' }}<text class="retry-link" @click="loadTaxonomy">点击重试</text>
-      </view>
-      <view class="form-card">
-        <wd-cell title="类别" :value="categoryDisplay" is-link clickable @click="openPicker('category')" />
-        <wd-cell title="子类别" :value="subcategoryDisplay" is-link clickable @click="openPicker('subcategory')" />
-        <wd-cell title="主色" :value="colorDisplay" is-link clickable @click="openPicker('color')" />
-        <view class="source-row">
-          <text class="source-label">适用性别</text>
-          <text :class="{ selected: form.gender === '' }" @click="form.gender = ''">未设置</text>
-          <text v-for="(label, value) in garmentGenderLabels" :key="value" :class="{ selected: form.gender === value }" @click="form.gender = value">{{ label }}</text>
+      <view v-if="!garmentId || recognitionStatus !== 'idle' || candidate" class="mt-5 rounded-[18rpx] bg-white p-4">
+        <text class="block text-[26rpx] font-semibold">单件衣物识别</text>
+        <text class="mt-2 block text-[23rpx]">请先选择并上传一张单件衣物照片。结果仅为候选，确认前不会入橱。</text>
+        <view v-if="recognitionStatus === 'uploading' || recognitionStatus === 'pending' || recognitionStatus === 'processing'" class="mt-2 flex items-center gap-2 text-[23rpx]" role="status">
+          <view class="loading-spinner" aria-hidden="true" />
+          <text>{{ recognitionStatusText }}</text>
         </view>
-        <view v-if="topRoleApplicable" class="source-row">
-          <text class="source-label">上身角色</text>
-          <text :class="{ selected: form.topRole === '' }" @click="form.topRole = ''">未设置</text>
-          <text v-for="(label, value) in topRoleLabels" :key="value" :class="{ selected: form.topRole === value }" @click="form.topRole = value">{{ label }}</text>
-        </view>
-        <view class="source-row">
-          <text class="source-label">适用季节</text>
-          <text :class="{ selected: !form.seasonIds.length }" @click="form.seasonIds = []">不限</text>
-          <text v-for="season in taxonomy?.seasons || []" :key="season.id" :class="{ selected: form.seasonIds.includes(season.id) }" @click="toggleSeason(season.id)">{{ season.label }}</text>
+        <text v-else-if="recognitionStatus !== 'idle'" class="mt-2 block text-[23rpx]" :class="{ 'text-[#b54747]': recognitionStatus === 'failed' || recognitionStatus === 'timeout' || recognitionStatus === 'error' }">{{ recognitionStatusText }}</text>
+        <text v-if="recognitionTaskId" class="mt-2 block text-[22rpx] text-[#818a81]">任务编号：{{ recognitionTaskId }}</text>
+        <template v-if="candidate">
+          <view class="mt-2 flex items-center justify-between">
+            <text class="text-[23rpx] font-semibold">检查识别建议</text>
+            <text v-if="needsReview" class="review-tag">建议复核</text>
+          </view>
+          <text class="mt-2 block text-[23rpx]">候选属性均需人工复核，可修改后确认。</text>
+          <text v-if="confidenceEntries.length" class="mt-2 block text-[23rpx]">
+            候选置信度：{{ confidenceEntries.map(entry => `${entry.label} ${entry.value}%`).join('；') }}（{{ needsReview ? '建议逐项复核' : '可复核确认' }}）
+          </text>
+        </template>
+        <view v-if="recognitionStatus === 'failed' || recognitionStatus === 'timeout' || recognitionStatus === 'error'" class="mt-3 flex flex-wrap gap-2">
+          <wd-button size="small" plain :loading="saving" :disabled="saving || (!recognitionTaskId && !form.localImage && !imageRef)" @click="queryOrRetryRecognition">
+            {{ recognitionStatus === 'failed' ? '重试识别' : '重新查询 / 重试识别' }}
+          </wd-button>
+          <wd-button v-if="recognitionStatus === 'failed'" size="small" plain :disabled="saving" @click="switchToManualEntry">
+            改为手动录入
+          </wd-button>
         </view>
       </view>
 
-      <view class="extra-card">
-        <text class="extra-title">更多属性（选填）</text>
-        <wd-cell title="辅色" :value="secondaryColorDisplay" is-link clickable @click="openPicker('secondaryColor')" />
-        <wd-cell title="图案" :value="patternDisplay" is-link clickable @click="openPicker('pattern')" />
-        <view class="source-row">
-          <text class="source-label">适用场合</text>
-          <text :class="{ selected: !form.occasionIds.length }" @click="form.occasionIds = []">不限</text>
-          <text v-for="occasion in taxonomy?.occasions || []" :key="occasion.id" :class="{ selected: form.occasionIds.includes(occasion.id) }" @click="toggleOccasion(occasion.id)">{{ occasion.label }}</text>
-        </view>
-        <wd-input v-model="form.brand" :disabled="saving" label="品牌" placeholder="选填" />
-        <wd-input v-model="form.size" :disabled="saving" label="尺码" placeholder="选填" />
-        <wd-input v-model="form.notes" :disabled="saving" label="备注" placeholder="选填" />
-        <template v-if="!garmentId">
-          <view class="source-row">
-            <text :class="{ selected: form.source === 'manual' }" @click="chooseSource('manual')">手动录入</text>
-            <text :class="{ selected: form.source === 'store_product' }" @click="chooseSource('store_product')">门店商品候选</text>
+      <view class="mt-6 overflow-hidden rounded-[18rpx] bg-white px-4">
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">分类 *</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomySingleSelect :model-value="form.categoryId" :options="taxonomy?.categories ?? []" :disabled="formLocked" @update:model-value="chooseCategory" />
           </view>
-        </template>
-        <template v-else>
-          <wd-cell title="衣物来源" :value="form.source === 'store_product' ? '门店商品候选' : form.source === 'recognition' ? '识别录入' : '手动录入'" />
-        </template>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">二级分类</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomySingleSelect v-model="form.subcategoryId" :options="subcategoryOptions" :disabled="formLocked || !selectedCategory" />
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">主色</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomySingleSelect v-model="form.colorId" :options="taxonomy?.colors ?? []" :disabled="formLocked" />
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">辅色</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomySingleSelect v-model="form.secondaryColorId" :options="taxonomy?.colors ?? []" :disabled="formLocked" />
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">图案</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomySingleSelect v-model="form.patternId" :options="taxonomy?.patterns ?? []" :disabled="formLocked" />
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">适用性别</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <view class="flex flex-wrap justify-start gap-1">
+              <wd-button v-for="(label, value) in garmentGenderLabels" :key="value" size="small" :disabled="formLocked" :type="form.gender === value ? 'primary' : 'default'" :variant="form.gender === value ? 'base' : 'plain'" @click="form.gender = value">
+                {{ label }}
+              </wd-button>
+            </view>
+          </view>
+        </view>
+        <view v-if="topRoleApplicable" class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">上身角色</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <view class="flex flex-wrap justify-start gap-1">
+              <wd-button v-for="(label, value) in topRoleLabels" :key="value" size="small" :disabled="formLocked" :type="form.topRole === value ? 'primary' : 'default'" :variant="form.topRole === value ? 'base' : 'plain'" @click="form.topRole = value">
+                {{ label }}
+              </wd-button>
+            </view>
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">季节</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomyMultiSelect v-model="form.seasonIds" :options="taxonomy?.seasons ?? []" :disabled="formLocked" />
+          </view>
+        </view>
+        <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+          <text class="garment-form-field-title block text-[25rpx]">场合</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <TaxonomyMultiSelect v-model="form.occasionIds" :options="taxonomy?.occasions ?? []" :disabled="formLocked" />
+          </view>
+        </view>
         <template v-if="form.source === 'store_product'">
-          <wd-input v-model="form.price" :disabled="saving" label="参考价格" type="digit" placeholder="选填，单位元" />
-          <wd-cell title="可售状态" :value="form.saleStatus === 'available' ? '可售' : form.saleStatus === 'unavailable' ? '不可售' : '未知'" />
-          <view class="source-row">
-            <text v-for="status in ['available', 'unavailable', 'unknown']" :key="status" :class="{ selected: form.saleStatus === status }" @click="form.saleStatus = status">{{ status === 'available' ? '可售' : status === 'unavailable' ? '不可售' : '未知' }}</text>
+          <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+            <text class="garment-form-field-title block text-[25rpx]">参考价格</text>
+            <view class="garment-form-field-content mt-2 w-full">
+              <input v-model="form.price" :disabled="formLocked" class="form-input" type="digit" placeholder="可选，单位元">
+            </view>
+          </view>
+          <view class="garment-form-field border-b border-[#f0f1ec] py-3">
+            <text class="garment-form-field-title block text-[25rpx]">可售状态</text>
+            <view class="garment-form-field-content mt-2 w-full">
+              <view class="flex flex-wrap justify-start gap-1">
+                <wd-button v-for="option in saleStatusOptions" :key="option.value" size="small" :disabled="formLocked" :type="form.saleStatus === option.value ? 'primary' : 'default'" :variant="form.saleStatus === option.value ? 'base' : 'plain'" @click="form.saleStatus = option.value">
+                  {{ option.label }}
+                </wd-button>
+              </view>
+            </view>
           </view>
         </template>
-        <text v-if="saveError" class="save-error">{{ saveError }}</text>
+        <view class="garment-form-field py-3">
+          <text class="garment-form-field-title block text-[25rpx]">备注</text>
+          <view class="garment-form-field-content mt-2 w-full">
+            <textarea v-model="form.notes" :disabled="formLocked" class="form-textarea" :maxlength="5000" placeholder="可选" auto-height />
+          </view>
+        </view>
       </view>
+      <text v-if="saveError" class="mt-4 block text-[24rpx] text-red-600">{{ saveError }}</text>
+      <wd-button
+        v-if="pageState === 'ready'"
+        class="save-button mt-6 w-full"
+        type="primary"
+        size="large"
+        round
+        :loading="saving"
+        :disabled="saving || !canSubmitImage || (form.source === 'recognition' && (recognitionStatus !== 'succeeded' || !imageRef))"
+        @click="savePiece"
+      >
+        {{ saving ? '正在保存…' : '保存衣物' }}
+      </wd-button>
     </template>
-
-    <wd-picker v-model="pickerValue" v-model:visible="pickerVisible" :columns="pickerColumns" :title="pickerTitle" />
-    <wd-button
-      v-if="pageState === 'ready'"
-      class="save-button"
-      type="primary"
-      size="large"
-      round
-      :loading="saving"
-      :disabled="saving || !canSubmitImage || (form.source === 'recognition' && (recognitionStatus !== 'succeeded' || !imageRef))"
-      @click="savePiece"
-    >
-      {{ saving ? '正在保存…' : '保存衣物 ↗' }}
-    </wd-button>
   </view>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .add-page {
-  --wot-cell-bg: #fff;
-  --wot-cell-padding: 24rpx 0;
-  --wot-cell-title-font-size: 27rpx;
-  --wot-cell-title-color: #252b25;
-  --wot-cell-border-color: #f0f1ec;
-  --wot-cell-value-color: #536751;
   --wot-button-primary-bg: #435b49;
   --wot-button-primary-bg-active: #354a38;
   --wot-button-height-large: 44px;
   --wot-button-font-size-large: 30rpx;
-  padding: 34rpx 32rpx 170rpx;
   background: #f1f1f1;
-  color: #252b25;
-  box-sizing: border-box;
-}
-.intro {
-  display: flex;
-  flex-direction: column;
-}
-.eyebrow {
-  font-size: 23rpx;
-  color: #8a938a;
-  letter-spacing: 2rpx;
-}
-.title {
-  margin-top: 14rpx;
-  font-size: 40rpx;
-  line-height: 1.3;
-  font-weight: 650;
-}
-.desc {
-  margin-top: 12rpx;
-  font-size: 26rpx;
-  line-height: 1.5;
-  color: #818a81;
 }
 .photo-card {
-  height: 300rpx;
-  margin-top: 30rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 25vh;
   overflow: hidden;
   border-radius: 18rpx;
   background: #e9ebe4;
+}
+.photo-card.disabled {
+  opacity: 0.6;
 }
 .preview-image {
   width: 100%;
   height: 100%;
 }
 .photo-placeholder {
-  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  color: #798579;
-}
-.photo-icon {
-  font-size: 54rpx;
-  line-height: 1;
+  color: #899189;
 }
 .photo-title {
-  margin-top: 16rpx;
-  font-size: 29rpx;
+  font-size: 24rpx;
 }
 .photo-note {
   margin-top: 8rpx;
-  font-size: 23rpx;
   color: #9aa39a;
+  font-size: 22rpx;
 }
-.form-card {
-  margin-top: 28rpx;
-  overflow: hidden;
-  border: 1px solid #e9ede9;
-  border-radius: 18rpx;
-  background: #fff;
+.review-tag {
+  padding: 6rpx 12rpx;
+  border-radius: 20rpx;
+  color: #90513d;
+  background: #faeee8;
+  font-size: 20rpx;
 }
-.save-button {
-  position: fixed;
-  left: 32rpx;
-  right: 32rpx;
-  bottom: calc(66px + env(safe-area-inset-bottom));
-  width: auto;
-  margin: 0;
-  --wot-button-radius-main: 45rpx;
-  box-shadow: 0 8rpx 22rpx #354a3826;
-}
-.form-card {
-  --wot-cell-padding: 24rpx;
-  --wot-cell-border-margin-horizontal: 24rpx;
-}
-.extra-card {
-  margin-top: 28rpx;
-  padding: 20rpx 24rpx;
-  border: 1px solid #e9ede9;
-  border-radius: 18rpx;
-  background: #fff;
-}
-.extra-title {
-  display: block;
-  padding: 10rpx 0;
-  color: #596e5d;
-  font-size: 26rpx;
-  font-weight: 600;
-}
-.source-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14rpx;
-  margin: 18rpx 0;
-}
-.source-row text {
-  padding: 12rpx 18rpx;
-  border-radius: 30rpx;
-  background: #f2f3ee;
-  color: #7e887e;
-  font-size: 23rpx;
-}
-.source-row .selected {
-  background: #e2ebe1;
-  color: #46624d;
-}
-.source-label {
-  padding-left: 0 !important;
-  background: transparent !important;
-  color: #252b25 !important;
-  font-weight: 600;
-}
-.status-card {
-  margin-top: 28rpx;
-  padding: 32rpx;
-  color: #68756a;
-  line-height: 1.6;
-}
-.manual-button {
-  margin-top: 20rpx;
-}
-.save-error {
-  display: block;
-  margin: 20rpx 0;
-  color: #a64b42;
+.form-input {
+  width: 100%;
+  height: 64rpx;
+  padding: 0 20rpx;
+  border-radius: 12rpx;
+  background: #f7f8f5;
+  color: #252b25;
   font-size: 24rpx;
+  box-sizing: border-box;
 }
-.photo-card.disabled {
-  opacity: 0.6;
-}
-.task-status {
-  display: flex;
-  flex-direction: column;
-  gap: 8rpx;
-  margin-top: 22rpx;
-  padding: 22rpx;
-  border-radius: 14rpx;
-  background: #e9eee9;
-  color: #526554;
+.form-textarea {
+  width: 100%;
+  min-height: 140rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #f7f8f5;
+  color: #252b25;
   font-size: 24rpx;
-  line-height: 1.5;
-}
-.loading-indicator {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
+  box-sizing: border-box;
 }
 .loading-spinner {
   width: 28rpx;
@@ -1176,56 +976,5 @@ async function savePiece() {
   to {
     transform: rotate(360deg);
   }
-}
-.status-failed,
-.status-error,
-.status-timeout {
-  color: #8e493f;
-  background: #f6e8e5;
-}
-.task-id {
-  color: #8b948b;
-  font-size: 21rpx;
-}
-.recognition-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 14rpx;
-  margin-top: 24rpx;
-}
-.candidate-summary {
-  margin-top: 28rpx;
-  padding: 24rpx;
-  border-radius: 18rpx;
-  background: #fff;
-}
-.candidate-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.candidate-title {
-  font-size: 29rpx;
-  font-weight: 650;
-}
-.review-tag {
-  padding: 8rpx 14rpx;
-  border-radius: 24rpx;
-  color: #90513d;
-  background: #faeee8;
-  font-size: 21rpx;
-}
-.confidence-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 16rpx;
-}
-.confidence-pill {
-  padding: 8rpx 12rpx;
-  border-radius: 22rpx;
-  color: #536751;
-  background: #edf2eb;
-  font-size: 20rpx;
 }
 </style>

@@ -1,5 +1,5 @@
 import type { TaxonomySnapshot } from '@/api/taxonomy'
-import { http, httpGet, httpPost } from '@/http/http'
+import { httpGet, httpPost } from '@/http/http'
 
 export { createServiceClaimLink, getServiceDetail, revokeServiceClaimLink } from './service'
 export type { ClaimLink, ClaimLinkCreated, ClaimLinkRevoked, ServiceDetail } from './service'
@@ -39,7 +39,9 @@ export interface OutfitTask {
   task_id: number
   status: OutfitTaskStatus
   is_simulated?: false
-  result: OutfitPlanResult | null
+  outfit_id: number | null
+  summary: string
+  result: (OutfitPlanResult & { outfit_id?: number | null, summary?: string }) | null
   error_code: string | null
   error_message: string | null
 }
@@ -56,6 +58,7 @@ export interface OutfitRecord {
   customer_id: number | null
   status: OutfitStatus
   title: string | null
+  summary?: string | null
   description: string | null
   plan_gender: PlanGender | null
   conditions: Record<string, unknown> | null
@@ -325,6 +328,52 @@ export interface OutfitRenderCreated {
 export interface SavedOutfitResponse {
   outfit_id: number
   status: 'saved'
+  summary?: string
+}
+
+export function parseOutfitTask(value: unknown): OutfitTask {
+  if (!value || typeof value !== 'object')
+    throw new Error('搭配任务数据格式无效')
+  const raw = value as Record<string, unknown>
+  if (typeof raw.task_id !== 'number' || !Number.isSafeInteger(raw.task_id) || raw.task_id <= 0
+    || !['pending', 'processing', 'succeeded', 'failed'].includes(String(raw.status))
+    || raw.is_simulated !== false
+    || !(raw.error_code === null || typeof raw.error_code === 'string')
+    || !(raw.error_message === null || typeof raw.error_message === 'string')) {
+    throw new Error('搭配任务数据格式无效')
+  }
+  const status = raw.status as OutfitTaskStatus
+  const summary = typeof raw.summary === 'string' ? raw.summary : ''
+  const resultValue = raw.result
+  if (status === 'succeeded') {
+    const parsed = parseOutfitPlanResult(resultValue)
+    if (!parsed)
+      throw new Error('搭配结果格式无效')
+    const rawResult = resultValue as Record<string, unknown>
+    const outfitId = raw.outfit_id ?? rawResult.outfit_id
+    if (typeof outfitId !== 'number' || !Number.isSafeInteger(outfitId) || outfitId <= 0)
+      throw new Error('搭配结果缺少方案编号')
+    return {
+      task_id: raw.task_id,
+      status,
+      outfit_id: outfitId,
+      summary: typeof rawResult.summary === 'string' && rawResult.summary ? rawResult.summary : summary,
+      result: { ...parsed, outfit_id: outfitId },
+      error_code: raw.error_code as string | null,
+      error_message: raw.error_message as string | null,
+    }
+  }
+  if (resultValue !== null)
+    throw new Error('搭配任务数据格式无效')
+  return {
+    task_id: raw.task_id,
+    status,
+    outfit_id: null,
+    summary,
+    result: null,
+    error_code: raw.error_code as string | null,
+    error_message: raw.error_message as string | null,
+  }
 }
 
 export function parseOutfitPlanResult(value: unknown): OutfitPlanResult | null {
@@ -370,48 +419,38 @@ export function parseOutfitPlanResult(value: unknown): OutfitPlanResult | null {
   }
 }
 
-export function createOutfitGeneration(input: OutfitGenerationInput) {
-  return httpPost<OutfitGenerationCreated>('/employee/outfit-generations', input)
+export async function createOutfitGeneration(input: OutfitGenerationInput): Promise<OutfitGenerationCreated> {
+  const value = await httpPost<unknown>('/employee/outfit-generations', input)
+  if (!value || typeof value !== 'object')
+    throw new Error('任务提交结果无法确认，请检查后再试')
+  const raw = value as Record<string, unknown>
+  if (typeof raw.task_id !== 'number' || !Number.isSafeInteger(raw.task_id) || raw.task_id <= 0
+    || !['pending', 'processing', 'succeeded', 'failed'].includes(String(raw.status))
+    || raw.is_simulated !== false) {
+    throw new Error('任务提交结果无法确认，请检查后再试')
+  }
+  return { task_id: raw.task_id, status: raw.status as OutfitTaskStatus, is_simulated: false }
 }
 
-export function getOutfitGeneration(taskId: number) {
-  return httpGet<OutfitTask>(`/employee/outfit-generations/${taskId}`)
+export async function getOutfitGeneration(taskId: number) {
+  const task = parseOutfitTask(await httpGet<unknown>(`/employee/outfit-generations/${taskId}`))
+  if (task.task_id !== taskId)
+    throw new Error('任务编号不匹配')
+  return task
 }
 
-export function listOutfits(query: { current_page: number, per_page: number }) {
-  return httpGet<OutfitPage>('/employee/outfits', query)
-}
-
-export function getOutfit(outfitId: number) {
-  return httpGet<OutfitDetail>(`/employee/outfits/${outfitId}`)
-}
-
-export function createOutfitDraft(input: {
-  title: string
-  description: string
-  plan_gender: PlanGender
-  conditions: Record<string, unknown>
-  items: Array<{ garment_id: number, position: number }>
-}) {
-  return httpPost<OutfitDetail>('/employee/outfits', input)
-}
-
-export function updateOutfitDraft(outfitId: number, input: Partial<{
-  title: string | null
-  description: string | null
-  plan_gender: PlanGender
-  conditions: Record<string, unknown>
-  items: Array<{ garment_id: number, position: number }>
-}>) {
-  return http<OutfitDetail>({
-    url: `/employee/outfits/${outfitId}`,
-    method: 'PATCH' as unknown as UniApp.RequestOptions['method'],
-    data: input,
-  })
-}
-
-export function saveOutfit(outfitId: number) {
-  return httpPost<SavedOutfitResponse>(`/employee/outfits/${outfitId}/save`, {})
+export async function saveOutfit(outfitId: number): Promise<SavedOutfitResponse> {
+  const value = await httpPost<unknown>(`/employee/outfits/${outfitId}/save`, {})
+  if (!value || typeof value !== 'object')
+    throw new Error('保存结果无法确认，请重试')
+  const raw = value as Record<string, unknown>
+  if (raw.outfit_id !== outfitId || raw.status !== 'saved')
+    throw new Error('保存结果无法确认，请重试')
+  return {
+    outfit_id: outfitId,
+    status: 'saved',
+    ...(typeof raw.summary === 'string' ? { summary: raw.summary } : {}),
+  }
 }
 
 export function listStoreGarments(query: {
@@ -420,16 +459,4 @@ export function listStoreGarments(query: {
   source?: 'store_product'
 }) {
   return httpGet<GarmentPage>('/employee/wardrobe/items', query)
-}
-
-export function getStoreGarment(garmentId: number) {
-  return httpGet<{ garment: Garment }>(`/employee/wardrobe/items/${garmentId}`)
-}
-
-export function createMannequinRender(outfitId: number) {
-  return httpPost<OutfitRenderCreated>(`/employee/outfits/${outfitId}/mannequin-renders`, {})
-}
-
-export function getMannequinRender(taskId: number) {
-  return httpGet<OutfitRenderTask>(`/employee/outfit-renders/${taskId}`)
 }

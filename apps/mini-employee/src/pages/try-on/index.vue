@@ -1,838 +1,795 @@
 <script setup lang="ts">
-import type { Garment, OutfitRecord } from '@/api/outfit'
-import type { TryOnTask } from '@/api/try-on'
+import type { Garment } from '@/api/outfit'
+import type { SavedDetail } from '@/api/saved-outfits'
 import type { SubjectPhotoUpload } from '@/api/images'
+import type { TryOnInput, TryOnTask } from '@/api/try-on'
 import { fetchPrivateImage, getSubjectPhoto, retrySubjectPhoto, uploadSubjectPhoto } from '@/api/images'
-import { getOutfit, listOutfits, listStoreGarments } from '@/api/outfit'
-import { createTryOnTask, deleteTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
-import {
-  createTryOnTaskRecoveryRecord,
-  getOutfitSessionSnapshot,
-  getTryOnTaskStorageKey,
-  isSameOutfitSession,
-  parseTryOnTaskRecoveryRecord,
-} from '@/pages/outfit/session'
+import { listStoreGarments } from '@/api/outfit'
+import { savedOutfit } from '@/api/saved-outfits'
+import { createTryOnTask, getTryOnTask, listTryOnTasks } from '@/api/try-on'
 import { requireBusinessAccess } from '@/router/access'
+import GarmentImage from '@/components/GarmentImage.vue'
+import { outfitError } from '@/pages/outfit/errors'
+import {
+  clearOutfitTryOnRecovery,
+  getOutfitSessionSnapshot,
+  readOutfitTryOnRecovery,
+  writeOutfitTryOnRecovery,
+} from '@/pages/outfit/session'
 
-definePage({ style: { navigationBarTitleText: '本人照片试穿' } })
-
-const selectionMode = ref<'outfit' | 'garments'>('outfit')
-const outfits = ref<OutfitRecord[]>([])
-const garments = ref<Garment[]>([])
-const selectedOutfit = ref<OutfitRecord | null>(null)
-const selectedGarments = ref<Garment[]>([])
-const imagePreview = ref('')
-const personPhoto = ref('')
-const subjectId = ref<number | null>(null)
-const subjectTaskId = ref<number | null>(null)
-const subjectStatus = ref<'pending' | 'processing' | 'succeeded' | 'failed' | null>(null)
-const subjectAppearanceGender = ref<'male' | 'female' | 'unknown' | null>(null)
-const subjectUsed = ref(false)
-const subjectError = ref('')
-const subjectUploading = ref(false)
-const subjectRetrying = ref(false)
-const resultImage = ref('')
-const resultImageError = ref('')
-const submitError = ref('')
-const submitting = ref(false)
-const selectionError = ref('')
-const selectionLoading = ref(false)
-const selectionPage = ref(1)
-const selectionLastPage = ref(1)
-const history = ref<TryOnTask[]>([])
-const historyPage = ref(1)
-const historyLastPage = ref(1)
-const historyError = ref('')
-const historyLoading = ref(false)
-const task = ref<TryOnTask | null>(null)
-const taskError = ref('')
-const taskLoading = ref(false)
-const deleting = ref(false)
-const timedOut = ref(false)
-let active = false
-let generation = 0
-let selectionRequest = 0
-let taskRequest = 0
-let historyRequest = 0
-let previewRequest = 0
-let resultRequest = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-let subjectTimer: ReturnType<typeof setTimeout> | undefined
-let attempts = 0
-let subjectAttempts = 0
-let requestedTaskId: number | null = null
+definePage({ style: { navigationBarTitleText: '本人虚拟试穿', navigationBarBackgroundColor: '#f1f1f1' } })
 
 const sessionKey = computed(() => {
   const scope = getOutfitSessionSnapshot()
   return scope ? `${scope.employeeId}:${scope.storeId}:${scope.accessToken}` : ''
 })
-const subjectBusy = computed(() => subjectUploading.value
-  || subjectRetrying.value
-  || subjectStatus.value === 'pending'
-  || subjectStatus.value === 'processing')
-const tryOnSubmitDisabled = computed(() => subjectBusy.value
-  || submitting.value
-  || subjectStatus.value !== 'succeeded'
-  || subjectUsed.value)
+const mode = ref<'outfit' | 'garments'>('outfit')
+const outfitId = ref(0)
+const detail = ref<SavedDetail | null>(null)
+const schemeImages = computed(() => detail.value?.items.map(item => item.item_snapshot.image_ref).filter((path): path is string => !!path) ?? [])
+const garments = ref<Garment[]>([])
+const selectedGarments = ref<Garment[]>([])
+const garmentPage = ref(1)
+const garmentLastPage = ref(1)
+const garmentLoading = ref(false)
+const garmentError = ref('')
+const personPhoto = reactive({
+  localPath: '',
+  status: 'empty' as 'empty' | 'choosing' | 'uploading' | 'succeeded' | 'failed',
+  error: '',
+})
+const subject = ref<SubjectPhotoUpload | null>(null)
+const history = ref<TryOnTask[]>([])
+const current = ref<TryOnTask | null>(null)
+const resultImage = ref('')
+const resultImageError = ref('')
+const resultImageFailed = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const generating = ref(false)
+const createUncertain = ref(false)
+const uncertainHistoryChecked = ref(false)
+const historyLoading = ref(false)
+const pageError = ref('')
+const historyError = ref('')
+const taskError = ref('')
+const subjectError = ref('')
+let revision = 0
+let historyRevision = 0
+let taskRevision = 0
+let subjectRevision = 0
+let photoRevision = 0
+let resultRequest = 0
+let taskTimer: ReturnType<typeof setTimeout> | undefined
+let subjectTimer: ReturnType<typeof setTimeout> | undefined
+let visible = false
 
-function stopPolling() {
-  if (timer)
-    clearTimeout(timer)
-  timer = undefined
-  taskRequest++
-  taskLoading.value = false
+function message(error: unknown, fallback: string) {
+  return outfitError(error, fallback)
+}
+
+function routeId(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value))
+    return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+function active(start: string, rev: number) {
+  return visible && !!start && sessionKey.value === start && rev === revision
+}
+
+function photoRequestActive(start: string, photoRequest: number) {
+  return !!start && sessionKey.value === start && photoRequest === photoRevision
+}
+
+function stopTaskPolling() {
+  taskRevision++
+  if (taskTimer)
+    clearTimeout(taskTimer)
+  taskTimer = undefined
 }
 
 function stopSubjectPolling() {
+  subjectRevision++
   if (subjectTimer)
     clearTimeout(subjectTimer)
   subjectTimer = undefined
 }
 
-function clearState() {
-  generation++
-  selectionRequest++
-  historyRequest++
-  previewRequest++
-  resultRequest++
-  stopPolling()
+function reset() {
+  revision++
+  historyRevision++
+  photoRevision++
+  taskRevision++
+  subjectRevision++
+  stopTaskPolling()
   stopSubjectPolling()
-  outfits.value = []
+  detail.value = null
   garments.value = []
-  selectedOutfit.value = null
   selectedGarments.value = []
-  imagePreview.value = ''
-  personPhoto.value = ''
-  subjectId.value = null
-  subjectTaskId.value = null
-  subjectStatus.value = null
-  subjectAppearanceGender.value = null
-  subjectUsed.value = false
-  subjectError.value = ''
-  subjectUploading.value = false
-  subjectRetrying.value = false
+  garmentPage.value = 1
+  garmentLastPage.value = 1
+  garmentLoading.value = false
+  garmentError.value = ''
+  history.value = []
+  current.value = null
+  subject.value = null
+  Object.assign(personPhoto, { localPath: '', status: 'empty', error: '' })
   resultImage.value = ''
   resultImageError.value = ''
-  submitError.value = ''
-  submitting.value = false
-  selectionError.value = ''
-  selectionLoading.value = false
-  history.value = []
-  selectionPage.value = 1
-  selectionLastPage.value = 1
-  historyPage.value = 1
-  historyLastPage.value = 1
-  historyError.value = ''
+  resultImageFailed.value = false
+  loading.value = false
+  busy.value = false
+  generating.value = false
+  createUncertain.value = false
+  uncertainHistoryChecked.value = false
   historyLoading.value = false
-  task.value = null
+  pageError.value = ''
+  historyError.value = ''
   taskError.value = ''
-  timedOut.value = false
-  deleting.value = false
+  subjectError.value = ''
 }
 
-watch(sessionKey, () => {
-  clearState()
-  requestedTaskId = null
+watch(sessionKey, reset, { flush: 'sync' })
+
+function taskMatchesScope(task: TryOnTask) {
+  if (mode.value === 'outfit')
+    return task.outfit_id === outfitId.value
+  return current.value?.task_id === task.task_id || task.outfit_id === null
+}
+
+const latestResultRef = computed(() => {
+  const tasks = [...history.value]
+  if (current.value)
+    tasks.unshift(current.value)
+  const seen = new Set<number>()
+  for (const task of tasks) {
+    if (!taskMatchesScope(task) || task.status !== 'succeeded' || !task.result || seen.has(task.task_id))
+      continue
+    seen.add(task.task_id)
+    return task.result.image_ref
+  }
+  return ''
 })
 
-function current(scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  return active && epoch === generation && isSameOutfitSession(scope)
-}
-
-function applySubjectResult(result: SubjectPhotoUpload) {
-  subjectId.value = result.subject_id
-  subjectTaskId.value = result.subject_analysis_task_id
-  subjectStatus.value = result.status
-  subjectAppearanceGender.value = result.appearance_gender
-  subjectUsed.value = false
-}
-
-function startSubjectPolling(scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  stopSubjectPolling()
-  subjectAttempts = 0
-  const id = subjectId.value
-  if (!id)
-    return
-  subjectTimer = setTimeout(() => void pollSubjectAnalysis(id, scope, epoch), 3000)
-}
-
-async function createTryOnForSubject(id: number, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  if (!current(scope, epoch) || subjectUsed.value || submitting.value)
-    return
-  const outfit = selectionMode.value === 'outfit' ? selectedOutfit.value : null
-  const garmentIds = selectionMode.value === 'garments' ? selectedGarments.value.map(item => item.id) : []
-  if ((!outfit && garmentIds.length === 0)) {
-    submitError.value = '请选择试穿对象。'
-    return
-  }
-  submitting.value = true
-  subjectUsed.value = true
-  submitError.value = ''
-  try {
-    const taskId = outfit
-      ? await createTryOnTask({ subject_id: id, outfit_id: outfit.id })
-      : await createTryOnTask({ subject_id: id, garment_ids: garmentIds })
-    if (!current(scope, epoch))
-      return
-    personPhoto.value = ''
-    openTask(taskId)
-    void loadHistory()
-  }
-  catch (error) {
-    if (current(scope, epoch))
-      submitError.value = errorMessage(error, '试穿任务创建失败，请重新选择照片重试。')
-  }
-  finally {
-    if (current(scope, epoch))
-      submitting.value = false
-  }
-}
-
-async function pollSubjectAnalysis(id: number, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  if (!current(scope, epoch) || subjectId.value !== id)
-    return
-  if (++subjectAttempts > 120) {
-    subjectStatus.value = 'failed'
-    subjectError.value = '主体分析等待超时，请重试。'
+watch(latestResultRef, async (ref) => {
+  resultImageError.value = ''
+  resultImageFailed.value = false
+  const request = ++resultRequest
+  if (!ref) {
+    resultImage.value = ''
     return
   }
   try {
-    const result = await getSubjectPhoto(id)
-    if (!current(scope, epoch) || subjectId.value !== id)
-      return
-    applySubjectResult(result)
-    if (result.status === 'pending' || result.status === 'processing') {
-      subjectTimer = setTimeout(() => void pollSubjectAnalysis(id, scope, epoch), 3000)
-      return
-    }
-    if (result.status === 'succeeded')
-      await createTryOnForSubject(id, scope, epoch)
-    else
-      subjectError.value = result.error_message || '人物主体分析失败，请重试。'
+    const url = await fetchPrivateImage(ref)
+    if (request === resultRequest)
+      resultImage.value = url
   }
-  catch (error) {
-    if (current(scope, epoch) && subjectId.value === id) {
-      subjectStatus.value = 'failed'
-      subjectError.value = errorMessage(error, '主体分析查询失败，请重试。')
+  catch (e) {
+    if (request === resultRequest) {
+      resultImage.value = ''
+      resultImageError.value = message(e, '试穿结果图片读取失败。')
     }
+  }
+})
+
+const subjectBusy = computed(() =>
+  personPhoto.status === 'choosing'
+  || personPhoto.status === 'uploading'
+  || subject.value?.status === 'pending'
+  || subject.value?.status === 'processing',
+)
+const submitLocked = computed(() =>
+  busy.value
+  || createUncertain.value
+  || loading.value
+  || garmentLoading.value
+  || subjectBusy.value
+  || !personPhoto.localPath
+  || personPhoto.status !== 'succeeded'
+  || subject.value?.status !== 'succeeded'
+  || !subject.value?.subject_id
+  || (mode.value === 'outfit' ? !detail.value : selectedGarments.value.length < 1 || selectedGarments.value.some(item => !item.image_ref)),
+)
+
+async function loadOutfit(start: string, rev: number) {
+  try {
+    const result = await savedOutfit(outfitId.value)
+    if (!active(start, rev))
+      return
+    if (result.items.length < 1 || result.items.length > 4
+      || result.items.some(item => !item.item_snapshot.image_ref)) {
+      throw new Error('方案中没有可用的 1–4 件衣物图片')
+    }
+    detail.value = result
+  }
+  catch (e) {
+    if (active(start, rev))
+      pageError.value = message(e, '加载方案失败')
   }
 }
 
-async function loadSelection(page = 1) {
-  if (!requireBusinessAccess())
+async function loadGarments(start: string, rev: number, page = 1, append = false) {
+  if (garmentLoading.value)
     return
   const scope = getOutfitSessionSnapshot()
-  if (!scope) {
-    selectionError.value = '无法确认当前员工和门店，请重新登录。'
+  if (!scope)
     return
-  }
-  const epoch = generation
-  const request = ++selectionRequest
-  const mode = selectionMode.value
-  selectionLoading.value = true
-  selectionError.value = ''
+  garmentLoading.value = true
+  garmentError.value = ''
   try {
-    if (mode === 'outfit') {
-      const result = await listOutfits({ current_page: page, per_page: 20 })
-      if (!current(scope, epoch) || request !== selectionRequest)
-        return
-      outfits.value = result.data.filter(item => item.status === 'saved' && item.store_id === scope.storeId)
-      selectionPage.value = result.current_page
-      selectionLastPage.value = result.last_page
-    }
-    else {
-      const result = await listStoreGarments({ current_page: page, per_page: 20 })
-      if (!current(scope, epoch) || request !== selectionRequest)
-        return
-      garments.value = result.data.filter(item => item.store_id === scope.storeId)
-      selectionPage.value = result.current_page
-      selectionLastPage.value = result.last_page
-    }
+    const result = await listStoreGarments({ current_page: page, per_page: 20 })
+    if (!active(start, rev))
+      return
+    const rows = result.data.filter(item => item.store_id === scope.storeId && !!item.image_ref)
+    garments.value = append ? [...garments.value, ...rows] : rows
+    garmentPage.value = result.current_page
+    garmentLastPage.value = result.last_page
   }
-  catch (error) {
-    if (current(scope, epoch) && request === selectionRequest)
-      selectionError.value = errorMessage(error, '选品加载失败，请重试。')
+  catch (e) {
+    if (active(start, rev))
+      garmentError.value = message(e, '门店衣物加载失败，请重试')
   }
   finally {
-    if (current(scope, epoch) && request === selectionRequest)
-      selectionLoading.value = false
+    if (active(start, rev))
+      garmentLoading.value = false
   }
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string')
-    return error.message
-  return fallback
-}
-
-function changeMode(mode: 'outfit' | 'garments') {
-  if (submitting.value)
+function loadGarmentPage(page: number) {
+  const start = sessionKey.value
+  const rev = revision
+  if (!start || page < 1 || page > garmentLastPage.value)
     return
-  selectionMode.value = mode
-  selectedOutfit.value = null
-  selectedGarments.value = []
-  imagePreview.value = ''
-  previewRequest++
-  void loadSelection()
+  void loadGarments(start, rev, page, page > 1)
 }
 
-async function selectOutfit(item: OutfitRecord) {
-  if (submitting.value)
+function toggleGarment(item: Garment) {
+  if (busy.value || generating.value)
     return
   const scope = getOutfitSessionSnapshot()
-  if (!scope || !active)
+  if (!scope || item.store_id !== scope.storeId)
     return
-  const epoch = generation
-  const request = ++selectionRequest
-  selectionLoading.value = true
-  selectedOutfit.value = null
-  selectionError.value = ''
-  try {
-    const detail = await getOutfit(item.id)
-    if (!current(scope, epoch) || request !== selectionRequest)
-      return
-    const ids = detail.items.map(entry => entry.garment_id)
-    if (detail.outfit.id !== item.id || detail.outfit.store_id !== scope.storeId || detail.outfit.status !== 'saved'
-      || ids.length < 1 || ids.length > 4 || ids.some(id => !Number.isSafeInteger(id) || id < 1) || new Set(ids).size !== ids.length
-      || detail.items.some(entry => !entry.item_snapshot?.image_ref)) {
-      selectionError.value = '方案须已保存且包含 1–4 件不同、带原图的衣物。'
-      return
-    }
-    selectedOutfit.value = detail.outfit
-  }
-  catch (error) {
-    if (current(scope, epoch) && request === selectionRequest)
-      selectionError.value = errorMessage(error, '方案读取失败，请重试。')
-  }
-  finally {
-    if (current(scope, epoch) && request === selectionRequest)
-      selectionLoading.value = false
-  }
-}
-
-async function toggleGarment(item: Garment) {
-  if (submitting.value)
-    return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active || item.store_id !== scope.storeId)
-    return
-  selectionError.value = ''
+  garmentError.value = ''
   if (selectedGarments.value.some(entry => entry.id === item.id)) {
     selectedGarments.value = selectedGarments.value.filter(entry => entry.id !== item.id)
-    imagePreview.value = ''
-    previewRequest++
     return
   }
-  if (!item.image_ref || selectedGarments.value.length >= 4) {
-    selectionError.value = item.image_ref ? '一次最多选择 4 件衣物。' : '此衣物没有原图，请先补图。'
+  if (!item.image_ref) {
+    garmentError.value = '此衣物没有原图，请先补图。'
+    return
+  }
+  if (selectedGarments.value.length >= 4) {
+    garmentError.value = '一次最多选择 4 件衣物。'
     return
   }
   selectedGarments.value = [...selectedGarments.value, item]
-  const epoch = generation
-  const request = ++previewRequest
-  imagePreview.value = ''
-  try {
-    const preview = await fetchPrivateImage(item.image_ref)
-    if (current(scope, epoch) && request === previewRequest)
-      imagePreview.value = preview
-  }
-  catch (error) {
-    if (current(scope, epoch) && request === previewRequest)
-      selectionError.value = errorMessage(error, '衣物图片读取失败。')
-  }
 }
 
-function choosePersonPhoto() {
-  if (submitting.value || subjectUploading.value || subjectRetrying.value || !requireBusinessAccess())
-    return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active)
-    return
-  const epoch = generation
-  uni.chooseImage({
-    count: 1,
-    sizeType: ['compressed'],
-    sourceType: ['album', 'camera'],
-    success: (result) => {
-      if (current(scope, epoch)) {
-        personPhoto.value = result.tempFilePaths[0] || ''
-        subjectId.value = null
-        subjectTaskId.value = null
-        subjectStatus.value = null
-        subjectAppearanceGender.value = null
-        subjectUsed.value = false
-        subjectError.value = ''
-        submitError.value = ''
-        void uploadAndSubmitSubject(result.tempFilePaths[0] || '', scope, epoch)
-      }
-    },
-    fail: (error) => {
-      if (current(scope, epoch) && !error.errMsg.includes('cancel'))
-        submitError.value = '选择照片失败，请重试。'
-    },
-  })
-}
-
-async function uploadAndSubmitSubject(photo: string, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  if (!photo || !current(scope, epoch))
-    return
-  subjectUploading.value = true
-  subjectError.value = ''
-  try {
-    const uploaded = await uploadSubjectPhoto(photo)
-    if (!current(scope, epoch))
-      return
-    applySubjectResult(uploaded)
-    if (uploaded.status === 'succeeded') {
-      await createTryOnForSubject(uploaded.subject_id, scope, epoch)
-      return
-    }
-    if (uploaded.status === 'pending' || uploaded.status === 'processing') {
-      startSubjectPolling(scope, epoch)
-      return
-    }
-    subjectError.value = uploaded.error_message || '人物主体分析失败，请重试。'
-  }
-  catch (error) {
-    if (current(scope, epoch))
-      subjectError.value = errorMessage(error, '人物照片上传失败，请重试。')
-  }
-  finally {
-    if (current(scope, epoch))
-      subjectUploading.value = false
-  }
-}
-
-async function retrySubjectAnalysis() {
-  if (!subjectId.value || subjectRetrying.value || submitting.value)
-    return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active)
-    return
-  const epoch = generation
-  subjectRetrying.value = true
-  subjectError.value = ''
-  try {
-    const result = await retrySubjectPhoto(subjectId.value)
-    if (!current(scope, epoch))
-      return
-    applySubjectResult(result)
-    if (result.status === 'succeeded')
-      await createTryOnForSubject(result.subject_id, scope, epoch)
-    else if (result.status === 'pending' || result.status === 'processing')
-      startSubjectPolling(scope, epoch)
-    else
-      subjectError.value = result.error_message || '人物主体分析仍未完成，请稍后重试。'
-  }
-  catch (error) {
-    if (current(scope, epoch))
-      subjectError.value = errorMessage(error, '主体分析重试失败，请重试。')
-  }
-  finally {
-    if (current(scope, epoch))
-      subjectRetrying.value = false
-  }
-}
-
-async function submitTryOn() {
-  if (tryOnSubmitDisabled.value || !requireBusinessAccess())
-    return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active || !subjectId.value)
-    return
-  await createTryOnForSubject(subjectId.value, scope, generation)
-}
-
-async function loadResultImage(ref: string, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, epoch: number) {
-  const request = ++resultRequest
-  resultImage.value = ''
-  resultImageError.value = ''
-  try {
-    const image = await fetchPrivateImage(ref)
-    if (current(scope, epoch) && request === resultRequest)
-      resultImage.value = image
-  }
-  catch (error) {
-    if (current(scope, epoch) && request === resultRequest)
-      resultImageError.value = errorMessage(error, '试穿结果图片读取失败。')
-  }
-}
-
-async function loadHistory(page = 1) {
-  if (!requireBusinessAccess())
-    return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope) {
-    historyError.value = '无法确认当前员工和门店，请重新登录。'
+async function loadHistory(start: string, rev: number) {
+  if (mode.value !== 'outfit') {
+    history.value = current.value ? [current.value] : []
+    historyError.value = ''
     return
   }
-  const epoch = generation
-  const request = ++historyRequest
+  const request = ++historyRevision
   historyLoading.value = true
   historyError.value = ''
+  const items: TryOnTask[] = []
   try {
-    const result = await listTryOnTasks(page)
-    if (!current(scope, epoch) || request !== historyRequest)
-      return
-    history.value = result.data
-    historyPage.value = result.current_page
-    historyLastPage.value = result.last_page
+    let page = 1
+    let last = 1
+    do {
+      const result = await listTryOnTasks(page, outfitId.value)
+      if (!active(start, rev) || request !== historyRevision)
+        return
+      items.push(...result.data.filter(task => task.outfit_id === outfitId.value))
+      last = result.lastPage
+      page++
+    } while (page <= last)
+    if (active(start, rev) && request === historyRevision)
+      history.value = items.sort((a, b) => b.task_id - a.task_id)
   }
-  catch (error) {
-    if (current(scope, epoch) && request === historyRequest) {
-      history.value = []
-      historyError.value = errorMessage(error, '历史读取失败，请重试。')
-    }
+  catch (e) {
+    if (active(start, rev) && request === historyRevision)
+      historyError.value = message(e, '试穿历史加载失败')
   }
   finally {
-    if (current(scope, epoch) && request === historyRequest)
+    if (active(start, rev) && request === historyRevision)
       historyLoading.value = false
   }
 }
 
-async function pollTask(id: number, request: number, epoch: number, scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>) {
-  if (!current(scope, epoch) || request !== taskRequest)
-    return
-  if (++attempts > 120) {
-    timedOut.value = true
-    taskError.value = '查询等待超时；任务可能仍在运行，可重新查询。'
-    return
-  }
-  taskLoading.value = true
+function handleTask(task: TryOnTask) {
+  current.value = task
+  history.value = [task, ...history.value.filter(item => item.task_id !== task.task_id)]
+    .sort((a, b) => b.task_id - a.task_id)
+  if (task.status === 'pending' || task.status === 'processing')
+    generating.value = true
+  else
+    generating.value = false
+}
+
+async function loadTask(id: number, start: string, rev: number) {
+  stopTaskPolling()
+  const request = taskRevision
+  taskError.value = ''
   try {
-    const result = await getTryOnTask(id)
-    if (!current(scope, epoch) || request !== taskRequest)
+    const task = await getTryOnTask(id, mode.value === 'outfit' ? outfitId.value : undefined)
+    if (!active(start, rev) || request !== taskRevision || !taskMatchesScope(task))
       return
-    task.value = result
-    history.value = history.value.map(entry => entry.task_id === result.task_id ? result : entry)
-    taskError.value = ''
-    if (result.status === 'pending' || result.status === 'processing')
-      timer = setTimeout(() => void pollTask(id, request, epoch, scope), 2000)
-    else if (result.result)
-      void loadResultImage(result.result.image_ref, scope, epoch)
+    handleTask(task)
+    if (task.status === 'pending' || task.status === 'processing') {
+      taskTimer = setTimeout(() => {
+        taskTimer = undefined
+        void loadTask(id, start, rev)
+      }, 3000)
+    }
   }
-  catch (error) {
-    if (current(scope, epoch) && request === taskRequest)
-      taskError.value = errorMessage(error, '任务状态读取失败，请重试。')
-  }
-  finally {
-    if (current(scope, epoch) && request === taskRequest)
-      taskLoading.value = false
+  catch (e) {
+    if (active(start, rev) && request === taskRevision)
+      taskError.value = message(e, '任务状态获取失败')
   }
 }
 
-function openTask(id: number) {
+async function recoverTask(scope: NonNullable<ReturnType<typeof getOutfitSessionSnapshot>>, start: string, rev: number) {
+  const storedTaskId = readOutfitTryOnRecovery(scope, outfitId.value)
+  if (storedTaskId) {
+    try {
+      const task = await getTryOnTask(storedTaskId, mode.value === 'outfit' ? outfitId.value : undefined)
+      if (!active(start, rev))
+        return
+      if (taskMatchesScope(task) || mode.value === 'garments')
+        handleTask(task)
+      else
+        clearOutfitTryOnRecovery(scope, outfitId.value)
+    }
+    catch {
+      if (active(start, rev))
+        clearOutfitTryOnRecovery(scope, outfitId.value)
+    }
+  }
+  await loadHistory(start, rev)
+  if (!active(start, rev))
+    return
+  if (mode.value === 'outfit' && !current.value && history.value[0])
+    handleTask(history.value[0])
+  if (mode.value === 'garments' && current.value?.outfit_id !== null) {
+    current.value = null
+    history.value = []
+  }
+  if (current.value && (current.value.status === 'pending' || current.value.status === 'processing'))
+    await loadTask(current.value.task_id, start, rev)
+}
+
+async function loadPage() {
+  const rev = ++revision
+  const start = sessionKey.value
+  pageError.value = ''
+  if (!start) {
+    pageError.value = '请先登录'
+    return
+  }
+  if (mode.value === 'outfit' && !outfitId.value) {
+    pageError.value = '方案编号无效'
+    return
+  }
   if (!requireBusinessAccess())
     return
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active)
-    return
-  uni.setStorageSync(getTryOnTaskStorageKey(scope), createTryOnTaskRecoveryRecord(scope, id))
-  stopPolling()
-  resultRequest++
-  resultImage.value = ''
-  resultImageError.value = ''
-  task.value = null
-  taskError.value = ''
-  resultRequest++
-  resultImage.value = ''
-  resultImageError.value = ''
-  timedOut.value = false
-  attempts = 0
-  requestedTaskId = id
-  void pollTask(id, taskRequest, generation, scope)
+  loading.value = true
+  try {
+    if (mode.value === 'outfit')
+      await loadOutfit(start, rev)
+    else
+      await loadGarments(start, rev, 1)
+    if (!active(start, rev))
+      return
+    if (mode.value === 'outfit' && !detail.value)
+      return
+    const scope = getOutfitSessionSnapshot()
+    if (scope)
+      await recoverTask(scope, start, rev)
+    if (active(start, rev) && personPhoto.localPath && personPhoto.status === 'uploading'
+      && subject.value && (subject.value.status === 'pending' || subject.value.status === 'processing')) {
+      void pollSubject(subject.value.subject_id, start, photoRevision)
+    }
+  }
+  finally {
+    if (active(start, rev))
+      loading.value = false
+  }
 }
 
-function confirmDelete(id: number) {
-  const scope = getOutfitSessionSnapshot()
-  if (!scope || !active || deleting.value)
+function choosePersonPhoto() {
+  if (busy.value || personPhoto.status === 'choosing' || personPhoto.status === 'uploading' || !requireBusinessAccess())
     return
-  const epoch = generation
-  uni.showModal({
-    title: '删除试穿任务',
-    content: '确认删除该任务及其结果？此操作不可撤销。',
-    success: async (result) => {
-      if (!result.confirm || !current(scope, epoch) || deleting.value || !requireBusinessAccess())
+  const start = sessionKey.value
+  const photoRequest = ++photoRevision
+  personPhoto.status = 'choosing'
+  personPhoto.error = ''
+  subjectError.value = ''
+  uni.chooseMedia({
+    count: 1,
+    mediaType: ['image'],
+    sizeType: ['compressed'],
+    success(result) {
+      if (!photoRequestActive(start, photoRequest))
         return
-      deleting.value = true
-      try {
-        await deleteTryOnTask(id)
-        if (!current(scope, epoch))
-          return
-        const recoveryKey = getTryOnTaskStorageKey(scope)
-        const recoveryTaskId = parseTryOnTaskRecoveryRecord(uni.getStorageSync(recoveryKey), scope)
-        if (recoveryTaskId === id)
-          uni.removeStorageSync(recoveryKey)
-        if (requestedTaskId === id) {
-          stopPolling()
-          requestedTaskId = null
-          task.value = null
-          taskError.value = ''
-        }
-        await loadHistory(historyPage.value)
+      const file = result.tempFiles[0]
+      if (!file?.tempFilePath || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 10 * 1024 * 1024) {
+        personPhoto.status = 'failed'
+        personPhoto.error = '请选择不超过 10 MB 的本人照片'
+        return
       }
-      catch (error) {
-        if (current(scope, epoch))
-          historyError.value = errorMessage(error, '删除失败，请重试。')
-      }
-      finally {
-        if (current(scope, epoch))
-          deleting.value = false
+      personPhoto.localPath = file.tempFilePath
+      personPhoto.status = 'empty'
+      subject.value = null
+      void uploadPersonPhoto()
+    },
+    fail() {
+      if (photoRequestActive(start, photoRequest)) {
+        personPhoto.status = 'failed'
+        personPhoto.error = '未能选择本人照片，请重试'
       }
     },
   })
 }
 
-function statusText(status: TryOnTask['status']) {
-  return { pending: '排队中', processing: '处理中', succeeded: '已完成', failed: '失败' }[status]
+function handleSubjectResult(result: SubjectPhotoUpload, start: string, photoRequest: number) {
+  if (!photoRequestActive(start, photoRequest) || subject.value?.subject_id !== result.subject_id)
+    return
+  subject.value = result
+  if (result.status === 'succeeded') {
+    personPhoto.status = 'succeeded'
+    personPhoto.error = ''
+    subjectError.value = ''
+  }
+  else if (result.status === 'failed') {
+    personPhoto.status = 'failed'
+    personPhoto.error = result.error_message || '本人照片分析失败，可重试'
+  }
+  else {
+    personPhoto.status = 'uploading'
+    void pollSubject(result.subject_id, start, photoRequest)
+  }
+}
+
+async function pollSubject(subjectId: number, start: string, photoRequest: number) {
+  stopSubjectPolling()
+  const request = subjectRevision
+  if (!photoRequestActive(start, photoRequest) || subject.value?.subject_id !== subjectId)
+    return
+  try {
+    const result = await getSubjectPhoto(subjectId)
+    if (!photoRequestActive(start, photoRequest) || request !== subjectRevision || subject.value?.subject_id !== subjectId)
+      return
+    if (result.status === 'pending' || result.status === 'processing') {
+      subject.value = result
+      subjectTimer = setTimeout(() => void pollSubject(subjectId, start, photoRequest), 2000)
+      return
+    }
+    handleSubjectResult(result, start, photoRequest)
+  }
+  catch (e) {
+    if (photoRequestActive(start, photoRequest) && request === subjectRevision) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '本人照片分析查询失败，请重试')
+    }
+  }
+}
+
+async function uploadPersonPhoto() {
+  if (!personPhoto.localPath || personPhoto.status === 'uploading' || !sessionKey.value)
+    return
+  const start = sessionKey.value
+  const photoRequest = photoRevision
+  const filePath = personPhoto.localPath
+  personPhoto.status = 'uploading'
+  personPhoto.error = ''
+  subjectError.value = ''
+  try {
+    const result = await uploadSubjectPhoto(filePath)
+    if (!photoRequestActive(start, photoRequest) || personPhoto.localPath !== filePath)
+      return
+    subject.value = result
+    handleSubjectResult(result, start, photoRequest)
+  }
+  catch (e) {
+    if (photoRequestActive(start, photoRequest) && personPhoto.localPath === filePath) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '本人照片上传或分析失败')
+    }
+  }
+}
+
+async function retryPersonSubject() {
+  if (!subject.value || busy.value || !sessionKey.value)
+    return
+  const start = sessionKey.value
+  const photoRequest = photoRevision
+  const subjectId = subject.value.subject_id
+  personPhoto.status = 'uploading'
+  personPhoto.error = ''
+  try {
+    const result = await retrySubjectPhoto(subjectId)
+    if (!photoRequestActive(start, photoRequest) || subject.value?.subject_id !== subjectId)
+      return
+    subject.value = result
+    handleSubjectResult(result, start, photoRequest)
+  }
+  catch (e) {
+    if (photoRequestActive(start, photoRequest) && subject.value?.subject_id === subjectId) {
+      personPhoto.status = 'failed'
+      personPhoto.error = message(e, '本人照片分析重试失败')
+    }
+  }
+}
+
+function clearPersonPhoto() {
+  if (busy.value)
+    return
+  photoRevision++
+  stopSubjectPolling()
+  Object.assign(personPhoto, { localPath: '', status: 'empty', error: '' })
+  subject.value = null
+  subjectError.value = ''
+}
+
+function networkUncertain(e: unknown) {
+  const code = e as { code?: number, statusCode?: number }
+  return ![401, 403, 404, 422, 429].includes(code?.code || code?.statusCode || 0)
+}
+
+async function submit() {
+  if (submitLocked.value || !requireBusinessAccess())
+    return
+  const start = sessionKey.value
+  const rev = revision
+  const scope = getOutfitSessionSnapshot()
+  const subjectId = subject.value?.status === 'succeeded' ? subject.value.subject_id : null
+  if (!scope || !subjectId) {
+    subjectError.value = '请先上传并完成本人照片分析'
+    return
+  }
+  const input: TryOnInput = mode.value === 'outfit'
+    ? { subject_id: subjectId, outfit_id: outfitId.value }
+    : { subject_id: subjectId, garment_ids: selectedGarments.value.map(item => item.id) }
+  busy.value = true
+  generating.value = true
+  taskError.value = ''
+  try {
+    const id = await createTryOnTask(input)
+    if (!active(start, rev))
+      return
+    writeOutfitTryOnRecovery(scope, outfitId.value, id)
+    handleTask({
+      task_id: id,
+      status: 'pending',
+      is_simulated: false,
+      subject_id: subjectId,
+      binding_status: 'not_applicable',
+      outfit_id: mode.value === 'outfit' ? outfitId.value : null,
+      result: null,
+      error_code: null,
+      error_message: null,
+    })
+    await loadTask(id, start, rev)
+    if (active(start, rev))
+      await loadHistory(start, rev)
+  }
+  catch (e) {
+    if (active(start, rev)) {
+      taskError.value = message(e, '提交失败，请重试')
+      if (networkUncertain(e)) {
+        createUncertain.value = true
+        uncertainHistoryChecked.value = false
+        if (mode.value === 'outfit') {
+          await loadHistory(start, rev)
+          uncertainHistoryChecked.value = !historyError.value
+        }
+      }
+    }
+  }
+  finally {
+    if (active(start, rev)) {
+      busy.value = false
+      generating.value = current.value?.status === 'pending' || current.value?.status === 'processing'
+    }
+  }
+}
+
+function retryUncertainCreate() {
+  if (!uncertainHistoryChecked.value)
+    return
+  const start = sessionKey.value
+  const rev = revision
+  uni.showModal({
+    title: '确认重新提交',
+    content: '请先检查本方案已有试穿结果。若之前的请求已创建任务，再次提交会产生重复任务。',
+    success(result) {
+      if (result.confirm && active(start, rev)) {
+        createUncertain.value = false
+        uncertainHistoryChecked.value = false
+        void submit()
+      }
+    },
+  })
+}
+
+function refreshHistory() {
+  const start = sessionKey.value
+  const rev = revision
+  if (!start)
+    return
+  void loadHistory(start, rev).then(() => {
+    if (active(start, rev))
+      uncertainHistoryChecked.value = !historyError.value
+  })
+}
+
+function previewResult() {
+  if (!resultImage.value || resultImageFailed.value)
+    return
+  uni.previewImage({ urls: [resultImage.value], current: resultImage.value })
+}
+
+function previewPersonPhoto() {
+  if (!personPhoto.localPath)
+    return
+  uni.previewImage({ urls: [personPhoto.localPath], current: personPhoto.localPath })
 }
 
 onLoad((query) => {
-  const id = Number(query?.taskId)
-  requestedTaskId = Number.isSafeInteger(id) && id > 0 ? id : null
-})
-onShow(() => {
-  active = true
-  void loadSelection()
-  void loadHistory()
-  if (!requestedTaskId) {
-    const scope = getOutfitSessionSnapshot()
-    if (scope) {
-      const key = getTryOnTaskStorageKey(scope)
-      const value: unknown = uni.getStorageSync(key)
-      requestedTaskId = parseTryOnTaskRecoveryRecord(value, scope)
-      if (value !== undefined && value !== null && requestedTaskId === null)
-        uni.removeStorageSync(key)
-    }
+  if (query?.outfit_id !== undefined) {
+    mode.value = 'outfit'
+    const id = routeId(query.outfit_id)
+    outfitId.value = id ?? 0
+    if (!id)
+      pageError.value = '方案编号无效'
   }
-  if (requestedTaskId)
-    openTask(requestedTaskId)
+  else {
+    mode.value = 'garments'
+    outfitId.value = 0
+  }
 })
+
+onShow(() => {
+  visible = true
+  void loadPage()
+})
+
 onHide(() => {
-  active = false
-  clearState()
+  visible = false
+  revision++
+  stopTaskPolling()
+  stopSubjectPolling()
+  busy.value = false
+  generating.value = false
 })
-onUnload(() => {
-  active = false
-  clearState()
-})
+
+onUnload(reset)
 </script>
 
 <template>
-  <view class="try-on-page">
-    <text class="eyebrow">VIRTUAL TRY-ON</text>
-    <text class="title">本人照片试穿</text>
-    <text class="description">选择已保存方案，或 1–4 件本店衣物。顾客须主动提供并授权使用本人照片。</text>
+  <view class="min-h-screen bg-[#f1f1f1] p-4 pb-20 text-[#252b25]">
+    <text class="block text-[36rpx] font-semibold">本人虚拟试穿</text>
+    <text class="mt-2 block text-[24rpx]">仅为视觉预览，不承诺尺码、合身度、面料质感或与实物一致。</text>
 
-    <view class="card">
-      <text class="card-title">选择试穿对象</text>
-      <view class="mode-row">
-        <text :class="{ active: selectionMode === 'outfit' }" @click="changeMode('outfit')">已保存方案</text>
-        <text :class="{ active: selectionMode === 'garments' }" @click="changeMode('garments')">1–4 件衣物</text>
-      </view>
-      <text class="card-note">方案与衣物列表二选一；须有可用原图。</text>
-      <text v-if="selectionLoading" class="card-note">正在读取…</text>
-      <text v-if="selectionError" class="privacy-note">{{ selectionError }}</text>
-      <template v-if="selectionMode === 'outfit'">
-        <text v-for="item in outfits" :key="item.id" class="item" @click="selectOutfit(item)">{{ selectedOutfit?.id === item.id ? '✓ ' : '' }}{{ item.title || `方案 #${item.id}` }} (#{{ item.id }})</text>
-        <text v-if="!selectionLoading && !outfits.length" class="card-note">本页没有已保存方案。</text>
-      </template>
-      <template v-else>
-        <text v-for="item in garments" :key="item.id" class="item" @click="toggleGarment(item)">{{ selectedGarments.some(entry => entry.id === item.id) ? '✓ ' : '' }}{{ item.category_label || item.category || '衣物' }} · {{ item.color_label || item.color || '颜色未填写' }} (#{{ item.id }}){{ item.image_ref ? '' : ' · 缺少原图' }}</text>
-        <text v-if="!selectionLoading && !garments.length" class="card-note">本页没有衣物。</text>
-        <text class="card-note">已选 {{ selectedGarments.length }} / 4 件</text>
-        <image v-if="imagePreview" class="preview" :src="imagePreview" mode="aspectFit" />
-      </template>
-      <view class="mode-row">
-        <wd-button size="small" variant="plain" :disabled="selectionLoading || selectionPage <= 1" @click="loadSelection(selectionPage - 1)">
+    <view v-if="detail" class="scheme-card mt-4 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[36rpx] font-semibold">{{ detail.outfit.summary || detail.outfit.title || '搭配方案' }}</text>
+      <text class="mt-2 block">{{ detail.outfit.description || '暂无方案说明' }}</text>
+      <scroll-view scroll-x class="mt-3 whitespace-nowrap">
+        <view v-for="item in detail.items" :key="item.position" class="mr-2 inline-block h-[180rpx] w-[180rpx]">
+          <GarmentImage :path="item.item_snapshot.image_ref" :preview-paths="schemeImages" />
+        </view>
+      </scroll-view>
+    </view>
+
+    <view v-if="mode === 'garments'" class="garment-card mt-4 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[30rpx] font-semibold">选择试穿衣物（1–4 件）</text>
+      <text class="mt-2 block text-[24rpx] text-[#68756a]">仅可使用当前门店衣橱中有原图的衣物。</text>
+      <text v-if="garmentLoading" class="mt-2 block text-[24rpx] text-[#68756a]">正在读取门店衣物…</text>
+      <text v-if="garmentError" class="mt-2 block text-[24rpx] text-[#b54747]">{{ garmentError }}</text>
+      <scroll-view scroll-x class="mt-3 whitespace-nowrap">
+        <view v-for="item in garments" :key="item.id" class="mr-3 inline-block w-[180rpx]" @click="toggleGarment(item)">
+          <view class="select-garment relative h-[180rpx] w-[180rpx]">
+            <GarmentImage :path="item.image_ref" preview-disabled />
+            <text v-if="selectedGarments.some(entry => entry.id === item.id)" class="absolute right-1 top-1 text-[24rpx] text-[#4f6f52]">✓</text>
+          </view>
+          <text class="mt-1 block text-[23rpx]">{{ item.category_label || item.category || '衣物' }} · {{ item.color_label || '未填写颜色' }}</text>
+        </view>
+      </scroll-view>
+      <text v-if="!garmentLoading && !garmentError && !garments.length" class="mt-2 block text-[24rpx] text-[#68756a]">当前门店暂无可试穿衣物。</text>
+      <view class="mt-3 flex items-center gap-2">
+        <wd-button size="small" variant="plain" :disabled="garmentLoading || garmentPage <= 1" @click="loadGarmentPage(garmentPage - 1)">
           上一页
         </wd-button>
-        <text>{{ selectionPage }} / {{ selectionLastPage }}</text>
-        <wd-button size="small" variant="plain" :disabled="selectionLoading || selectionPage >= selectionLastPage" @click="loadSelection(selectionPage + 1)">
+        <text class="text-[24rpx]">{{ garmentPage }} / {{ garmentLastPage }}</text>
+        <wd-button size="small" variant="plain" :disabled="garmentLoading || garmentPage >= garmentLastPage" @click="loadGarmentPage(garmentPage + 1)">
           下一页
         </wd-button>
-        <wd-button size="small" variant="plain" @click="loadSelection(selectionPage)">
-          重新加载
-        </wd-button>
+        <text class="text-[24rpx] text-[#68756a]">已选 {{ selectedGarments.length }} / 4 件</text>
       </view>
     </view>
 
-    <view class="card">
-      <text class="card-title">本人照片与隐私</text>
-      <text class="card-note">仅可在顾客主动提供本人照片并明确授权后使用。生成需将照片发送给图片供应商；任务和结果仅发起员工在当前门店可查看。</text>
-      <text class="privacy-note">照片和生成图保存在公开存储，持有图片直链的人无需登录即可访问；删除任务不会自动删除上传原图。</text>
-      <text class="card-note">试穿仅供视觉预览，不保证身份、衣物还原、尺码、合身度或面料效果。</text>
-      <wd-button class="card-action" variant="plain" :disabled="submitting" @click="choosePersonPhoto">
-        {{ personPhoto ? '重新选择本人照片' : '选择本人照片' }}
-      </wd-button>
-      <image v-if="personPhoto" class="preview" :src="personPhoto" mode="aspectFit" />
-      <view v-if="subjectUploading || subjectRetrying || subjectStatus === 'processing' || subjectStatus === 'pending'" class="card-note loading-indicator" role="status">
-        <view class="loading-spinner" aria-hidden="true" />
-        <text>正在分析您的体型与主体特征</text>
+    <view v-if="mode === 'outfit' ? !!detail : true" class="subject-card mt-4 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[32rpx] font-semibold">本人照片</text>
+      <text class="mt-2 block text-[24rpx] text-[#6b716b]">
+        请上传本次顾客本人照片，分析成功后再点击一键试穿。
+      </text>
+      <text class="mt-2 block text-[22rpx] text-[#6b716b]">
+        仅可在顾客主动提供本人照片并明确授权后使用。照片和生成图保存在公开存储，持有图片直链的人无需登录即可访问。
+      </text>
+
+      <view
+        v-if="personPhoto.status === 'choosing' || personPhoto.status === 'uploading'"
+        class="subject-photo-loading mt-3 h-[300rpx] flex flex-col items-center justify-center rounded-[16rpx] bg-[#f7f7f3]"
+        role="status"
+      >
+        <wd-loading type="wave" size="56" color="#4f6f52" />
+        <text class="mt-2 text-[24rpx] text-[#6b716b]">
+          {{ personPhoto.status === 'choosing' ? '正在选择本人照片' : '正在分析您的体型与主体特征' }}
+        </text>
       </view>
-      <text v-if="subjectStatus === 'succeeded' && subjectAppearanceGender" class="card-note">照片外观候选：{{ subjectAppearanceGender === 'male' ? '男' : subjectAppearanceGender === 'female' ? '女' : '无法判断' }}</text>
-      <text v-if="subjectStatus === 'failed' || subjectError" class="privacy-note">{{ subjectError || '人物主体分析失败，请重试。' }}</text>
-      <wd-button v-if="subjectId && subjectStatus !== 'succeeded'" class="card-action" variant="plain" :disabled="subjectRetrying || submitting" @click="retrySubjectAnalysis">
-        {{ subjectRetrying ? '正在重试主体分析…' : '重试主体分析' }}
-      </wd-button>
-      <text v-if="submitError" class="privacy-note">{{ submitError }}</text>
-      <text v-if="submitting" class="card-note">正在为您生成专属试穿效果</text>
-      <wd-button class="card-action" type="primary" :disabled="tryOnSubmitDisabled" @click="submitTryOn">
-        {{ submitting ? '正在创建试穿任务…' : '开始试穿' }}
+      <image v-else-if="personPhoto.status === 'succeeded' && personPhoto.localPath" class="subject-photo-preview mt-3 h-[300rpx] w-full rounded-[16rpx] bg-[#f7f7f3]" :src="personPhoto.localPath" mode="aspectFit" @click="previewPersonPhoto" />
+
+      <text v-if="personPhoto.error" class="mt-3 block text-[24rpx] text-[#b54747]">{{ personPhoto.error }}</text>
+      <text v-if="subjectError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ subjectError }}</text>
+
+      <view class="mt-3 flex gap-2">
+        <wd-button size="small" plain :disabled="busy || personPhoto.status === 'uploading' || personPhoto.status === 'choosing'" @click="choosePersonPhoto">
+          选择本人照片
+        </wd-button>
+        <wd-button v-if="personPhoto.localPath" size="small" plain :disabled="busy" @click="clearPersonPhoto">
+          清除照片
+        </wd-button>
+      </view>
+      <wd-button
+        v-if="personPhoto.status === 'failed' && subject" class="mt-2 w-full" size="small" plain
+        @click="retryPersonSubject"
+      >
+        重试本人照片分析
       </wd-button>
     </view>
 
-    <view class="card">
-      <text class="card-title">本人发起的任务</text>
-      <text class="card-note">仅显示当前员工在当前门店发起的任务。</text>
-      <text v-if="historyLoading" class="card-note">正在读取历史…</text>
-      <text v-if="historyError" class="privacy-note">{{ historyError }}</text>
-      <text v-if="!historyLoading && !historyError && !history.length" class="card-note">暂无任务。</text>
-      <view v-for="entry in history" :key="entry.task_id" class="task-row">
-        <text @click="openTask(entry.task_id)">任务 #{{ entry.task_id }} · {{ statusText(entry.status) }}</text>
-        <wd-button size="small" variant="plain" :disabled="deleting" @click="confirmDelete(entry.task_id)">
-          删除
+    <wd-button class="mt-4 w-full" type="primary" :disabled="submitLocked" @click="submit">
+      {{ generating ? '处理中' : current?.status === 'failed' ? '重试试穿' : '一键试穿' }}
+    </wd-button>
+
+    <view v-if="createUncertain" class="mt-3 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[24rpx] text-[#b54747]">网络状态不确定，本次试穿可能已创建。请先核对本方案已有任务，避免重复提交。</text>
+      <view class="mt-2 flex gap-2">
+        <wd-button v-if="mode === 'outfit'" size="small" plain :disabled="historyLoading" @click="refreshHistory">
+          刷新本方案结果核对
+        </wd-button>
+        <wd-button size="small" plain :disabled="!uncertainHistoryChecked" @click="retryUncertainCreate">
+          已检查，确认重新提交
         </wd-button>
       </view>
-      <view class="mode-row">
-        <wd-button size="small" variant="plain" :disabled="historyLoading || historyPage <= 1" @click="loadHistory(historyPage - 1)">
-          上一页
-        </wd-button>
-        <text>{{ historyPage }} / {{ historyLastPage }}</text>
-        <wd-button size="small" variant="plain" :disabled="historyLoading || historyPage >= historyLastPage" @click="loadHistory(historyPage + 1)">
-          下一页
-        </wd-button>
-        <wd-button size="small" variant="plain" @click="loadHistory(historyPage)">
-          刷新
-        </wd-button>
+    </view>
+    <text v-if="pageError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ pageError }}</text>
+    <text v-if="taskError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ taskError }}</text>
+    <text v-if="historyError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ historyError }}</text>
+
+    <view v-if="generating || resultImage || resultImageError" class="mt-6 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[29rpx] font-semibold">{{ mode === 'outfit' ? '本方案真人试穿结果' : '本次真人试穿结果' }}</text>
+      <view
+        v-if="generating"
+        class="mt-3 h-[600rpx] flex flex-col items-center justify-center rounded-[18rpx] bg-[#e9ebe4]" role="status"
+      >
+        <wd-loading type="wave" size="56" color="#4f6f52" />
+        <text class="mt-2 block">正在为本方案生成本人试穿效果</text>
       </view>
-      <view v-if="task || taskError || taskLoading" class="task-detail">
-        <text v-if="taskLoading && !task" class="card-note">正在查询任务…</text>
-        <text v-if="task" class="card-note">任务 #{{ task.task_id }}：{{ statusText(task.status) }}</text>
-        <text v-if="task?.status === 'failed'" class="privacy-note">{{ task.error_message || `任务失败（${task.error_code || '未知错误'}）` }}。可重新选择照片并创建任务。</text>
-        <image v-if="resultImage" class="result-image" :src="resultImage" mode="widthFix" @error="resultImage = ''; resultImageError = '试穿结果图片加载失败。'" />
-        <text v-if="resultImageError" class="privacy-note">{{ resultImageError }}</text>
-        <wd-button v-if="resultImageError && task?.result" size="small" variant="plain" @click="requestedTaskId && openTask(requestedTaskId)">
-          重新读取结果
-        </wd-button>
-        <text v-if="taskError" class="privacy-note">{{ taskError }}</text>
-        <wd-button v-if="taskError || timedOut" size="small" variant="plain" @click="requestedTaskId && openTask(requestedTaskId)">
-          重新查询
-        </wd-button>
-      </view>
+      <image v-else-if="resultImage" class="latest-result-image mt-2 h-[600rpx] w-full" :src="resultImage" mode="aspectFit" @click="previewResult" @error="resultImageFailed = true" />
+      <text v-if="resultImageError" class="block text-[24rpx] text-[#b54747]">{{ resultImageError }}</text>
+      <text v-if="resultImageFailed" class="block text-[24rpx] text-[#b54747]">结果图片加载失败，请刷新状态重试。</text>
+    </view>
+    <view v-if="current?.status === 'failed'" class="mt-4 rounded-[18rpx] bg-white p-4">
+      <text class="block text-[24rpx] text-[#b54747]">{{ current.error_message || current.error_code || '试穿生成失败' }}</text>
+      <wd-button class="mt-2" size="small" plain :disabled="submitLocked" @click="submit">
+        重试试穿
+      </wd-button>
     </view>
   </view>
 </template>
-
-<style scoped lang="scss">
-.try-on-page {
-  min-height: 100vh;
-  padding: 34rpx 32rpx 80rpx;
-  box-sizing: border-box;
-  color: #252b25;
-  background: #f1f1f1;
-}
-.eyebrow {
-  display: block;
-  color: #8a938a;
-  font-size: 23rpx;
-  letter-spacing: 2rpx;
-}
-.title {
-  display: block;
-  margin-top: 14rpx;
-  font-size: 40rpx;
-  font-weight: 650;
-}
-.description,
-.card-note {
-  display: block;
-  margin-top: 14rpx;
-  color: #68756a;
-  font-size: 25rpx;
-  line-height: 1.6;
-}
-.card {
-  margin-top: 28rpx;
-  padding: 28rpx 26rpx;
-  border-radius: 18rpx;
-  background: #fff;
-}
-.card-title {
-  display: block;
-  font-size: 29rpx;
-  font-weight: 600;
-}
-.mode-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14rpx;
-  margin-top: 24rpx;
-}
-.mode-row text {
-  padding: 12rpx;
-  color: #637263;
-  font-size: 25rpx;
-}
-.mode-row .active {
-  border-radius: 32rpx;
-  background: #e2ebe1;
-  font-weight: 600;
-}
-.item {
-  display: block;
-  padding: 18rpx 0;
-  border-bottom: 1px solid #eee;
-  font-size: 25rpx;
-}
-.preview {
-  width: 180rpx;
-  height: 180rpx;
-}
-.result-image {
-  display: block;
-  width: 100%;
-  margin-top: 20rpx;
-}
-.privacy-note {
-  display: block;
-  margin-top: 16rpx;
-  color: #a36747;
-  font-size: 24rpx;
-  line-height: 1.5;
-}
-.card-action {
-  margin-top: 20rpx;
-}
-.loading-indicator {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-.loading-spinner {
-  width: 28rpx;
-  height: 28rpx;
-  flex: 0 0 28rpx;
-  border: 3rpx solid #d7dfd6;
-  border-top-color: #435b49;
-  border-radius: 50%;
-  animation: loading-spin 0.8s linear infinite;
-}
-@keyframes loading-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.task-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-  padding: 16rpx 0;
-  font-size: 25rpx;
-}
-.task-detail {
-  margin-top: 18rpx;
-}
-</style>

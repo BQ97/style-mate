@@ -251,12 +251,14 @@ test('a configured recognition task stores mapped SDK output without unobservabl
     $customer = Customer::factory()->create();
     $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
     RecognitionAgent::fake([[
+        'suggested_title' => '  蓝色基础款上衣  ',
         'attributes' => [
             'category' => '上衣', 'subcategory' => null, 'color' => 'blue',
             'secondary_color' => null, 'pattern' => null, 'gender' => 'unisex', 'top_role' => 'base',
             'seasons' => ['winter'], 'occasions' => [], 'brand' => 'fabricated',
         ],
         'confidence' => [
+            'suggested_title' => 0.9,
             'category' => 0.95, 'subcategory' => 0.8, 'color' => 0.9,
             'secondary_color' => 0.8, 'pattern' => 0.8,
             'gender' => 0.9, 'top_role' => 0.9,
@@ -272,11 +274,147 @@ test('a configured recognition task stores mapped SDK output without unobservabl
         ->getJson('/api/customer/ai-tasks/'.$created->json('data.task_id'))
         ->assertOk()
         ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.result.suggested_title', '蓝色基础款上衣')
         ->assertJsonPath('data.result.attributes.category', 'tops')
         ->assertJsonPath('data.result.attributes.brand', null)
         ->assertJsonPath('data.result.needs_review', false);
 
+    $this->assertDatabaseCount('garments', 0);
     RecognitionAgent::assertPromptedTimes(1);
+});
+
+test('a recognition task keeps the user submitted title on confirmation and never auto-creates a garment', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    RecognitionAgent::fake([[
+        'suggested_title' => '模型建议标题',
+        'attributes' => [
+            'category' => 'tops', 'subcategory' => null, 'color' => 'blue',
+            'secondary_color' => null, 'pattern' => null, 'gender' => 'unisex', 'top_role' => 'base',
+            'seasons' => ['winter'], 'occasions' => [],
+        ],
+        'confidence' => [
+            'suggested_title' => 0.92,
+            'category' => 0.95, 'subcategory' => 0.8, 'color' => 0.9,
+            'secondary_color' => 0.8, 'pattern' => 0.8,
+            'gender' => 0.9, 'top_role' => 0.9,
+            'seasons' => 0.9, 'occasions' => 0.8,
+        ],
+    ]]);
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
+        ->assertOk();
+    $taskId = $created->json('data.task_id');
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/ai-tasks/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.result.suggested_title', '模型建议标题');
+
+    $this->assertDatabaseCount('garments', 0);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category_id' => taxonomyOptionId('category', 'tops'),
+            'source' => 'recognition',
+            'recognition_task_id' => $taskId,
+            'image_ref' => $imageRef,
+            'title' => '用户确认标题',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.title', '用户确认标题');
+
+    $this->assertDatabaseHas('garments', ['recognition_task_id' => $taskId, 'title' => '用户确认标题']);
+});
+
+test('a recognition task with an unreliable suggested title drops it for manual entry', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    RecognitionAgent::fake([[
+        'suggested_title' => str_repeat('衣', 51),
+        'attributes' => [
+            'category' => 'tops', 'subcategory' => null, 'color' => 'blue',
+            'secondary_color' => null, 'pattern' => null, 'gender' => 'unisex', 'top_role' => 'base',
+            'seasons' => ['winter'], 'occasions' => [],
+        ],
+        'confidence' => [
+            'suggested_title' => 0.9,
+            'category' => 0.95, 'subcategory' => 0.8, 'color' => 0.9,
+            'secondary_color' => 0.8, 'pattern' => 0.8,
+            'gender' => 0.9, 'top_role' => 0.9,
+            'seasons' => 0.9, 'occasions' => 0.8,
+        ],
+    ]]);
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
+        ->assertOk();
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson('/api/customer/ai-tasks/'.$created->json('data.task_id'))
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded')
+        ->assertJsonPath('data.result.suggested_title', null)
+        ->assertJsonPath('data.result.needs_review', true);
+
+    $this->assertDatabaseCount('garments', 0);
+});
+
+test('a recognition task with invalid suggested title fails safely and allows manual entry', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $imageRef = storeTestImage(UploadedFile::fake()->image('coat.png'));
+    RecognitionAgent::fake([[
+        'suggested_title' => ['非法标题'],
+        'attributes' => [
+            'category' => 'tops', 'subcategory' => null, 'color' => 'blue',
+            'secondary_color' => null, 'pattern' => null, 'gender' => 'unisex', 'top_role' => 'base',
+            'seasons' => ['winter'], 'occasions' => [],
+        ],
+        'confidence' => [
+            'suggested_title' => 0.9,
+            'category' => 0.95, 'subcategory' => 0.8, 'color' => 0.9,
+            'secondary_color' => 0.8, 'pattern' => 0.8,
+            'gender' => 0.9, 'top_role' => 0.9,
+            'seasons' => 0.9, 'occasions' => 0.8,
+        ],
+    ]]);
+
+    $created = $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/recognition-tasks', ['image_ref' => $imageRef])
+        ->assertOk();
+    $taskId = $created->json('data.task_id');
+
+    $this->actingAs($customer, 'sanctum')
+        ->getJson("/api/customer/ai-tasks/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'failed')
+        ->assertJsonPath('data.error_code', 'invalid_model_output')
+        ->assertJsonPath('data.result', null);
+
+    $this->actingAs(Manager::factory()->create(), 'sanctum')
+        ->getJson("/api/admin/ai-tasks/{$taskId}")
+        ->assertOk()
+        ->assertJsonPath('data.task.error_code', 'invalid_model_output')
+        ->assertJsonPath('data.task.business_detail.suggested_title', null);
+
+    $this->assertDatabaseCount('garments', 0);
+
+    $this->actingAs($customer, 'sanctum')
+        ->postJson('/api/customer/wardrobe/items', [
+            'category_id' => taxonomyOptionId('category', 'tops'),
+            'source' => 'manual',
+            'image_ref' => $imageRef,
+            'title' => '手工录入标题',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 200)
+        ->assertJsonPath('data.garment.title', '手工录入标题');
 });
 
 test('a recognition task rejects a result when its image disappears during model processing', function () {

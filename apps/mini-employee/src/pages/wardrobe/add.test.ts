@@ -100,9 +100,6 @@ function openPage(options: Record<string, string> = {}) {
     global: {
       stubs: {
         'wd-button': { template: `<button :disabled="$attrs.disabled" @click="$emit('click')"><slot /></button>` },
-        'wd-cell': true,
-        'wd-input': true,
-        'wd-picker': true,
       },
     },
   })
@@ -214,10 +211,15 @@ describe('wardrobe add recognition', () => {
     expect(wrapper.text()).toContain('改为手动录入')
     expect(wrapper.find('.loading-spinner').exists()).toBe(false)
     expect(wrapper.find('.save-button').attributes('disabled')).toBeDefined()
+    expect(mocks.createWardrobeItem).not.toHaveBeenCalled()
     await wrapper.findAll('button').find(item => item.text().includes('改为手动录入'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('.source-row text.selected').some(item => item.text() === '手动录入')).toBe(true)
-    expect(mocks.createWardrobeItem).not.toHaveBeenCalled()
+    expect(wrapper.find('.save-button').attributes('disabled')).toBeUndefined()
+    await wrapper.findAll('button').find(item => item.text() === '上衣')!.trigger('click')
+    await wrapper.find('.save-button').trigger('click')
+    await flushPromises()
+    expect(mocks.createWardrobeItem).toHaveBeenCalledWith(expect.objectContaining({ source: 'manual' }))
+    expect(mocks.createWardrobeItem.mock.calls[0][0]).not.toHaveProperty('recognition_task_id')
     wrapper.unmount()
   })
 
@@ -298,6 +300,48 @@ describe('wardrobe add recognition', () => {
     wrapper.unmount()
   })
 
+  it('selects taxonomy options through the form chips without brand, size, or source fields', async () => {
+    mocks.getGarmentTaxonomy.mockResolvedValue({
+      categories: [{ id: 1, code: 'tops', label: '上衣', subcategories: [{ id: 11, code: 'shirt', label: '衬衫' }] }],
+      colors: [{ id: 2, code: 'black', label: '黑色' }],
+      patterns: [{ id: 6, code: 'striped', label: '条纹' }],
+      seasons: [{ id: 3, code: 'spring', label: '春季' }],
+      occasions: [{ id: 5, code: 'daily', label: '日常' }],
+    })
+    const wrapper = openPage()
+    await flushPromises()
+    const button = (text: string) => wrapper.findAll('button').find(node => node.text() === text)!
+
+    expect(wrapper.text()).not.toContain('品牌')
+    expect(wrapper.text()).not.toContain('尺码')
+    expect(wrapper.text()).not.toContain('来源')
+    expect(wrapper.text()).not.toContain('门店商品候选')
+
+    await button('上衣').trigger('click')
+    await button('衬衫').trigger('click')
+    expect(wrapper.text()).toContain('上身角色')
+    await button('仅单穿').trigger('click')
+    await button('黑色').trigger('click')
+    await button('条纹').trigger('click')
+    await button('春季').trigger('click')
+    await button('日常').trigger('click')
+    await wrapper.find('.save-button').trigger('click')
+    await flushPromises()
+    expect(mocks.createWardrobeItem).toHaveBeenCalledWith(expect.objectContaining({
+      category_id: 1,
+      subcategory_id: 11,
+      color_id: 2,
+      pattern_id: 6,
+      top_role: 'base',
+      season_ids: [3],
+      occasion_ids: [5],
+      source: 'manual',
+    }))
+    expect(mocks.createWardrobeItem.mock.calls[0][0]).not.toHaveProperty('brand')
+    expect(mocks.createWardrobeItem.mock.calls[0][0]).not.toHaveProperty('size')
+    wrapper.unmount()
+  })
+
   it('loads an authorized garment and submits only editable fields on update', async () => {
     mocks.getWardrobeItem.mockResolvedValue({
       garment: {
@@ -326,6 +370,9 @@ describe('wardrobe add recognition', () => {
 
     expect(mocks.getWardrobeItem).toHaveBeenCalledWith(41)
     expect(wrapper.text()).toContain('编辑门店衣物')
+    expect(wrapper.text()).not.toContain('品牌')
+    expect(wrapper.text()).not.toContain('尺码')
+    expect(wrapper.text()).not.toContain('来源')
     await wrapper.findAll('button').find(item => item.text().includes('保存衣物'))!.trigger('click')
     await flushPromises()
 
@@ -340,8 +387,6 @@ describe('wardrobe add recognition', () => {
       top_role: 'base',
       season_ids: [],
       occasion_ids: [],
-      brand: 'Example',
-      size: 'M',
       notes: 'Before edit',
     })
     expect(mocks.createWardrobeItem).not.toHaveBeenCalled()

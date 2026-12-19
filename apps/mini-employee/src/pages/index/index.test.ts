@@ -18,7 +18,6 @@ vi.mock('@/store', () => ({
   }),
   useUserStore: () => ({ userInfo: { nickname: '员工' } }),
 }))
-vi.mock('@/api/images', () => ({ fetchPrivateImage: vi.fn() }))
 vi.mock('@/api/wardrobe', () => ({ getWardrobeItems: mocks.getWardrobeItems }))
 
 vi.stubGlobal('ref', ref)
@@ -38,9 +37,10 @@ function openPage() {
         'wd-cell-group': { template: '<div><slot /></div>' },
         'wd-cell': {
           props: ['title'],
-          template: '<button @click="$emit(\'click\')">{{ title }}<slot name="prefix" /><slot name="suffix" /></button>',
+          template: '<button @click="$emit(\'click\')"><span class="cell-title">{{ title }}</span><slot name="prefix" /><slot name="suffix" /></button>',
         },
         'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        'GarmentImage': { name: 'GarmentImage', props: { path: String, previewDisabled: Boolean }, template: '<div class="garment-image-stub" />' },
       },
     },
   })
@@ -59,23 +59,22 @@ afterEach(() => {
 
 describe('首页快捷入口', () => {
   const actions = [
-    { title: 'AI 搭配', path: '/pages/outfit/editor' },
-    { title: '虚拟试穿', path: '/pages/try-on/index' },
     { title: '添加衣物', path: '/pages/wardrobe/add' },
+    { title: '智能穿搭', path: '/pages/outfit/editor' },
+    { title: '虚拟试穿', path: '/pages/outfit/index' },
   ]
 
-  it('访客只看到三个快捷入口，登录状态变化后显示或隐藏已保存方案', async () => {
+  it('按确认顺序展示快捷入口，访客隐藏门店订阅', async () => {
     const wrapper = openPage()
-    expect(wrapper.findAll('.action-row')).toHaveLength(3)
-    expect(wrapper.text()).not.toContain('已保存方案')
+    const guestTitles = wrapper.findAll('.action-row .cell-title').map(item => item.text())
+    expect(guestTitles).toEqual(['添加衣物', '智能穿搭', '虚拟试穿'])
     mocks.loggedIn!.value = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('.action-row')).toHaveLength(5)
-    expect(wrapper.text()).toContain('已保存方案')
-    expect(wrapper.text()).toContain('门店订阅')
+    const titles = wrapper.findAll('.action-row .cell-title').map(item => item.text())
+    expect(titles).toEqual(['添加衣物', '智能穿搭', '虚拟试穿', '门店订阅'])
+    expect(wrapper.text()).not.toContain('已保存方案')
     mocks.loggedIn!.value = false
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).not.toContain('已保存方案')
     expect(wrapper.text()).not.toContain('门店订阅')
     wrapper.unmount()
   })
@@ -90,7 +89,7 @@ describe('首页快捷入口', () => {
     wrapper.unmount()
   })
 
-  it.each([...actions, { title: '已保存方案', path: '/pages/outfit/index' }, { title: '门店订阅', path: '/pages/subscription/index' }])('登录后点击$title进入对应页面', async ({ title, path }) => {
+  it.each([...actions, { title: '门店订阅', path: '/pages/subscription/index' }])('登录后点击$title进入对应页面', async ({ title, path }) => {
     mocks.loggedIn!.value = true
     const wrapper = openPage()
     const action = wrapper.findAll('.action-row').find(item => item.text().includes(title))
@@ -120,18 +119,25 @@ describe('首页快捷入口', () => {
     wrapper.unmount()
   })
 
-  it('只展示真实最近衣物，并在切店后丢弃旧门店响应', async () => {
+  it('按客户端首页卡片排版展示真实最近衣物，并在切店后丢弃旧门店响应', async () => {
     mocks.loggedIn!.value = true
     mocks.branch!.value = { id: '2', name: '真实门店 A', role: 'employee' }
     mocks.getWardrobeItems
-      .mockResolvedValueOnce({ data: [{ id: 11, image_ref: null, category_label: '真实上衣', subcategory_label: null, color_label: null }] })
-      .mockResolvedValueOnce({ data: [{ id: 22, image_ref: null, category_label: '真实裤子', subcategory_label: null, color_label: null }] })
+      .mockResolvedValueOnce({ data: [{ id: 11, image_ref: 'private/11.png', category_label: '上衣', subcategory_label: '衬衫', color_label: '白色', season_labels: ['春季', '秋季'] }] })
+      .mockResolvedValueOnce({ data: [{ id: 22, image_ref: null, category_label: '裤装', subcategory_label: null, color_label: null, season_labels: [] }] })
 
     const wrapper = openPage()
     mocks.hooks.onShow()
     await flushPromises()
+    expect(mocks.getWardrobeItems).toHaveBeenCalledWith({ current_page: 1, per_page: 2 })
     expect(wrapper.text()).toContain('真实门店 A')
-    expect(wrapper.text()).toContain('真实上衣')
+    expect(wrapper.text()).toContain('上衣 · 衬衫')
+    expect(wrapper.text()).toContain('白色 · 春季 / 秋季')
+    const image = wrapper.findComponent({ name: 'GarmentImage' })
+    expect(image.props('path')).toBe('private/11.png')
+    expect(image.props('previewDisabled')).toBe(true)
+    await wrapper.find('.recent-item').trigger('click')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/wardrobe/detail?id=11' })
 
     mocks.branch!.value = { id: '3', name: '真实门店 B', role: 'store_manager' }
     await nextTick()
@@ -139,8 +145,9 @@ describe('首页快捷入口', () => {
 
     expect(mocks.getWardrobeItems).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('真实门店 B')
-    expect(wrapper.text()).toContain('真实裤子')
-    expect(wrapper.text()).not.toContain('真实上衣')
+    expect(wrapper.text()).toContain('裤装')
+    expect(wrapper.text()).toContain('未填写颜色 · 未填写季节')
+    expect(wrapper.text()).not.toContain('上衣 · 衬衫')
     expect(wrapper.text()).not.toContain('今日搭配灵感')
     expect(wrapper.text()).not.toContain('假人展示图 · 视觉预览')
     wrapper.unmount()

@@ -139,14 +139,13 @@ describe('employee wardrobe detail', () => {
     unavailable.unmount()
   })
 
-  it('routes to edit and outfit selection with the current garment id', async () => {
+  it('routes to edit with the current garment id and no longer offers old manual outfit selection', async () => {
     const wrapper = openPage()
     await flushPromises()
-
     await wrapper.findAll('button')[0].trigger('click')
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/wardrobe/add?id=31' })
-    await wrapper.findAll('button')[1].trigger('click')
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/outfit/select?garmentId=31' })
+    expect(wrapper.text()).not.toContain('加入搭配')
+    expect(uni.navigateTo).not.toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('/pages/outfit/select') }))
     wrapper.unmount()
   })
 
@@ -156,7 +155,7 @@ describe('employee wardrobe detail', () => {
     const wrapper = openPage()
     await flushPromises()
 
-    await wrapper.findAll('button')[2].trigger('click')
+    await wrapper.findAll('button')[1].trigger('click')
     expect(uni.showModal).toHaveBeenCalledWith(expect.objectContaining({
       title: '删除衣物',
       content: expect.stringContaining('已保存方案中的衣物快照不受影响'),
@@ -177,12 +176,12 @@ describe('employee wardrobe detail', () => {
   it('does not delete after cancellation and reports a failed delete', async () => {
     const wrapper = openPage()
     await flushPromises()
-    await wrapper.findAll('button')[2].trigger('click')
+    await wrapper.findAll('button')[1].trigger('click')
     vi.mocked(uni.showModal).mock.calls.at(-1)?.[0].success?.({ confirm: false, cancel: true, errMsg: 'showModal:ok' })
     await flushPromises()
     expect(mocks.deleteWardrobeItem).not.toHaveBeenCalled()
 
-    await wrapper.findAll('button')[2].trigger('click')
+    await wrapper.findAll('button')[1].trigger('click')
     mocks.deleteWardrobeItem.mockRejectedValueOnce(new Error('forbidden'))
     vi.mocked(uni.showModal).mock.calls.at(-1)?.[0].success?.({ confirm: true, cancel: false, errMsg: 'showModal:ok' })
     await flushPromises()

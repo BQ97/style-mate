@@ -41,13 +41,14 @@ async function invoke(url: string, authenticated = false, member = false) {
 }
 
 describe('员工端页面访问', () => {
-  it('访客直达工作台时转到登录页', async () => {
-    expect(await invoke('/pages/index/index')).toBe(false)
-    expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
+  it('访客可直达工作台、衣橱列表和个人页浏览模式', async () => {
+    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/me/me'])
+      expect(await invoke(path)).not.toBe(false)
+    expect(uni.reLaunch).not.toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 
-  it('访客直达门店衣橱时转到登录页', async () => {
-    expect(await invoke('/pages/wardrobe/index')).toBe(false)
+  it('访客直达受保护业务页时转到登录页', async () => {
+    expect(await invoke('/pages/wardrobe/add')).toBe(false)
     expect(uni.reLaunch).toHaveBeenCalledWith({ url: '/pages/login/index' })
   })
 

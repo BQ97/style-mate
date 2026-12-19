@@ -374,6 +374,8 @@ test('admin recognition detail exposes english values with chinese taxonomy labe
         'status' => 'succeeded',
         'input' => ['operation' => 'recognition', 'image_ref' => 'garments/recognition.png'],
         'result' => [
+            'suggested_title' => '藏青色基础款上衣',
+            'needs_review' => false,
             'attributes' => [
                 'category' => 'tops',
                 'color' => 'navy',
@@ -385,6 +387,8 @@ test('admin recognition detail exposes english values with chinese taxonomy labe
 
     $this->actingAs($manager, 'sanctum')->getJson("/api/admin/ai-tasks/{$task->id}")
         ->assertOk()
+        ->assertJsonPath('data.task.business_detail.suggested_title', '藏青色基础款上衣')
+        ->assertJsonPath('data.task.business_detail.needs_review', false)
         ->assertJsonPath('data.task.business_detail.attributes.category', 'tops')
         ->assertJsonPath('data.task.business_detail.attributes.category_label', $categoryLabel)
         ->assertJsonPath('data.task.business_detail.attributes.seasons.0', 'spring')

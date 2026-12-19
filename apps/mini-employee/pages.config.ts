@@ -5,9 +5,9 @@ export default defineUniPages({
   globalStyle: {
     navigationStyle: 'default',
     navigationBarTitleText: 'unibest',
-    navigationBarBackgroundColor: '#FFFFFF',
+    navigationBarBackgroundColor: '#f1f1f1',
     navigationBarTextStyle: 'black',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#f1f1f1',
   },
   easycom: {
     autoscan: true,

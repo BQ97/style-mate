@@ -527,6 +527,8 @@ class AiTaskDiagnostics
                     'garment_image_url' => $inputUrl,
                     'input_image_ref' => $inputRef,
                     'input_image_url' => $inputUrl,
+                    'suggested_title' => is_string($taskResult['suggested_title'] ?? null) ? $taskResult['suggested_title'] : null,
+                    'needs_review' => is_bool($taskResult['needs_review'] ?? null) ? $taskResult['needs_review'] : null,
                     'attributes' => $this->presentAttributes(
                         is_array($taskResult['attributes'] ?? null) ? $taskResult['attributes'] : null,
                         $context['taxonomy_labels'] ?? [],

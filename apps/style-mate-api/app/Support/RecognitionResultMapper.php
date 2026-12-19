@@ -8,7 +8,7 @@ class RecognitionResultMapper
 
     /**
      * @param  array<string, mixed>  $response
-     * @return array{attributes: array<string, mixed>, confidence: array<string, float>, needs_review: bool}|null
+     * @return array{suggested_title: string|null, attributes: array<string, mixed>, confidence: array<string, float>, needs_review: bool}|null
      */
     public function map(array $response, ?int $versionId = null): ?array
     {
@@ -212,8 +212,51 @@ class RecognitionResultMapper
             }
         }
 
+        $rawTitle = array_key_exists('suggested_title', $response)
+            ? $response['suggested_title']
+            : ($rawAttributes['suggested_title'] ?? null);
+
+        if ($rawTitle !== null && ! is_string($rawTitle)) {
+            return null;
+        }
+
+        $suggestedTitle = null;
+
+        if ($rawTitle !== null) {
+            $normalizedTitle = preg_replace('/\s+/u', ' ', trim($rawTitle));
+
+            if (! is_string($normalizedTitle) || $normalizedTitle === '' || mb_strlen($normalizedTitle) > 50) {
+                $needsReview = true;
+            } else {
+                $suggestedTitle = $normalizedTitle;
+            }
+        } else {
+            $needsReview = true;
+        }
+
+        $titleScore = $rawConfidence['suggested_title'] ?? null;
+
+        if ($titleScore === null) {
+            $confidence['suggested_title'] = 0.0;
+            $suggestedTitle = null;
+            $needsReview = true;
+        } else {
+            if ((! is_int($titleScore) && ! is_float($titleScore)) || $titleScore < 0 || $titleScore > 1) {
+                return null;
+            }
+
+            $confidence['suggested_title'] = (float) $titleScore;
+
+            if ($titleScore < 0.7) {
+                $suggestedTitle = null;
+                $needsReview = true;
+            } elseif ($suggestedTitle === null) {
+                $needsReview = true;
+            }
+        }
+
         $attributes += ['brand' => null, 'size' => null, 'price' => null];
 
-        return ['attributes' => $attributes, 'confidence' => $confidence, 'needs_review' => $needsReview];
+        return ['suggested_title' => $suggestedTitle, 'attributes' => $attributes, 'confidence' => $confidence, 'needs_review' => $needsReview];
     }
 }

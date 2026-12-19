@@ -14,8 +14,10 @@ beforeEach(() => {
 })
 
 describe('员工业务权限', () => {
-  it('访客的业务页和店长管理页都要求登录，说明页仍可公开访问', () => {
-    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/outfit/editor', '/pages/try-on/index', '/pages/subscription/index', '/pages/membership/manage'])
+  it('访客可浏览工作台、衣橱列表和个人页，受保护业务页与店长管理页要求登录，说明页仍可公开访问', () => {
+    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/me/me'])
+      expect(getAccessRedirect(path, false, false)).toBe('')
+    for (const path of ['/pages/wardrobe/add', '/pages/wardrobe/detail', '/pages/outfit/editor', '/pages/outfit/index', '/pages/try-on/index', '/pages/subscription/index', '/pages/membership/manage'])
       expect(getAccessRedirect(path, false, false)).toBe('/pages/login/index')
     expect(getAccessRedirect('/pages/help/index', false, false)).toBe('')
     expect(getAccessRedirect('/pages/outfit/editor', true, false)).toBe('/pages/membership/index')
@@ -92,12 +94,20 @@ describe('员工业务权限', () => {
     expect(useBranchStore().currentBranch).toBeNull()
   })
 
-  it('无令牌访客访问业务布局页时清掉残留门店状态并进入登录页', async () => {
+  it('无令牌访客访问受保护业务页时清掉残留门店状态并进入登录页', async () => {
     useBranchStore().setCurrentBranch({ id: 'old-store', name: '旧门店' })
 
-    await expect(resolveAccessRedirect('/pages/wardrobe/index')).resolves.toBe('/pages/login/index')
+    await expect(resolveAccessRedirect('/pages/wardrobe/add')).resolves.toBe('/pages/login/index')
 
     expect(useBranchStore().currentBranch).toBeNull()
+  })
+
+  it('无令牌访客可进入工作台、衣橱列表和个人页浏览模式并清掉残留门店状态', async () => {
+    for (const path of ['/pages/index/index', '/pages/wardrobe/index', '/pages/me/me']) {
+      useBranchStore().setCurrentBranch({ id: 'old-store', name: '旧门店' })
+      await expect(resolveAccessRedirect(path)).resolves.toBe('')
+      expect(useBranchStore().currentBranch).toBeNull()
+    }
   })
 
   it('已过期令牌不会在个人页暴露残留门店', async () => {

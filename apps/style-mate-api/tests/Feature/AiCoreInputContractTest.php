@@ -5,6 +5,7 @@ use App\Ai\Agents\RecognitionAgent;
 use App\Ai\Agents\SubjectAnalysisAgent;
 use App\Ai\PromptContract;
 use App\Support\VisualGenerationInput;
+use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Laravel\Ai\Files\Image as ImageAttachment;
@@ -123,6 +124,7 @@ test('recognition agent can run independently from a public image path with a mo
     Storage::fake('public');
     Storage::disk('public')->put('standalone/coat.png', 'image-bytes');
     RecognitionAgent::fake([[
+        'suggested_title' => '藏青色毛呢大衣',
         'attributes' => [
             'category' => 'outerwear',
             'subcategory' => 'coat',
@@ -133,6 +135,7 @@ test('recognition agent can run independently from a public image path with a mo
             'occasions' => [],
         ],
         'confidence' => [
+            'suggested_title' => 0.9,
             'category' => 0.9,
             'subcategory' => 0.8,
             'color' => 0.95,
@@ -143,12 +146,28 @@ test('recognition agent can run independently from a public image path with a mo
         ],
     ]]);
 
-    $response = (new RecognitionAgent)->prompt(
+    $agent = new RecognitionAgent;
+    $schema = $agent->schema(new JsonSchemaTypeFactory);
+
+    expect($schema)->toHaveKey('suggested_title')
+        ->and($schema['confidence']->toArray()['properties'] ?? [])->toHaveKey('suggested_title')
+        ->and($agent->instructions())
+        ->toContain('suggested_title')
+        ->toContain('材质')
+        ->toContain('品牌')
+        ->toContain('尺码')
+        ->toContain('价格')
+        ->and(PromptContract::recognition())
+        ->toContain('建议标题')
+        ->toContain('材质');
+
+    $response = $agent->prompt(
         PromptContract::recognition(),
         attachments: [ImageAttachment::fromStorage('standalone/coat.png', 'public')],
     );
 
-    expect($response->toArray()['attributes']['category'])->toBe('outerwear');
+    expect($response->toArray()['suggested_title'])->toBe('藏青色毛呢大衣')
+        ->and($response->toArray()['attributes']['category'])->toBe('outerwear');
     RecognitionAgent::assertPrompted(fn (AgentPrompt $prompt): bool => $prompt->attachments->count() === 1
         && $prompt->attachments->first()->path === 'standalone/coat.png'
         && str_contains($prompt->agent->instructions(), '单件衣物'));

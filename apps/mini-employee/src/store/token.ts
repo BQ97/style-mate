@@ -31,7 +31,6 @@ const tokenInfoState = isDoubleTokenMode
     }
   : {
       token: '',
-      expiresIn: 0,
     }
 
 export const useTokenStore = defineStore(

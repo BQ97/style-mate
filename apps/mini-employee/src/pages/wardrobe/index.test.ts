@@ -1,9 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Page from './index.vue'
 
 const mocks = vi.hoisted(() => ({
+  loggedIn: null as { value: boolean } | null,
   hooks: {} as Record<string, () => void>,
   getGarmentTaxonomy: vi.fn(),
   getWardrobeItems: vi.fn(),
@@ -23,13 +24,14 @@ vi.mock('@/api/images', () => ({ fetchPrivateImage: mocks.fetchPrivateImage }))
 vi.mock('@/router/access', () => ({ requireBusinessAccess: mocks.requireBusinessAccess }))
 vi.mock('@/store', () => ({
   useBranchStore: () => ({ currentBranch: { id: '10', name: '示例门店' } }),
-  useTokenStore: () => ({ updateNowTime: () => ({ hasLogin: true }) }),
+  useTokenStore: () => ({ updateNowTime: () => ({ hasLogin: mocks.loggedIn?.value ?? false }) }),
   useUserStore: () => ({ userInfo: { userId: 7 } }),
 }))
 
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('reactive', reactive)
+vi.stubGlobal('watch', watch)
 vi.stubGlobal('definePage', () => {})
 for (const name of ['onShow', 'onReachBottom', 'onPullDownRefresh'])
   vi.stubGlobal(name, (callback: () => void) => { mocks.hooks[name] = callback })
@@ -88,9 +90,8 @@ function openPage() {
     global: {
       stubs: {
         'wd-search': { props: ['modelValue'], template: '<input :value="modelValue" />' },
-        'wd-tabs': { template: '<div><slot /></div>' },
-        'wd-tab': { template: '<span />' },
-        'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        'wd-empty': { props: ['tip'], template: '<div>{{ tip }}</div>' },
+        'wd-button': { props: ['disabled'], template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>' },
       },
     },
   })
@@ -100,6 +101,7 @@ function openPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.loggedIn = ref(true)
   mocks.hooks = {}
   Object.assign(uni, { stopPullDownRefresh: vi.fn() })
   mocks.getGarmentTaxonomy.mockResolvedValue(taxonomy)
@@ -149,17 +151,31 @@ describe('employee wardrobe list', () => {
     wrapper.unmount()
   })
 
-  it('sends selected source filters to the server and exposes access and network states', async () => {
+  it('visitor only sees the guest prompt and skips authenticated taxonomy and wardrobe requests', async () => {
+    mocks.loggedIn!.value = false
     const wrapper = openPage()
     await flushPromises()
-    const sourceRow = wrapper.findAll('.filter-row')[3]
-    await sourceRow.findAll('.filter-chip')[3].trigger('click')
+
+    expect(mocks.getGarmentTaxonomy).not.toHaveBeenCalled()
+    expect(mocks.getWardrobeItems).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('登录后查看门店衣物')
+    expect(wrapper.text()).toContain('浏览模式不会展示门店私有衣物')
+    wrapper.unmount()
+  })
+
+  it('sends selected taxonomy filters to the server and exposes access and network states', async () => {
+    const wrapper = openPage()
     await flushPromises()
-    expect(mocks.getWardrobeItems).toHaveBeenLastCalledWith({ current_page: 1, per_page: 20, source: 'store_product' })
+    const button = (text: string) => wrapper.findAll('button').find(node => node.text() === text)!
+    expect(wrapper.text()).not.toContain('来源')
+    await button('上衣').trigger('click')
+    await flushPromises()
+    expect(mocks.getWardrobeItems).toHaveBeenLastCalledWith({ current_page: 1, per_page: 20, category_id: 3 })
 
     mocks.getWardrobeItems.mockRejectedValueOnce(new Error('offline'))
-    await sourceRow.findAll('.filter-chip')[0].trigger('click')
+    await button('全部分类').trigger('click')
     await flushPromises()
+    expect(mocks.getWardrobeItems).toHaveBeenLastCalledWith({ current_page: 1, per_page: 20 })
     expect(wrapper.text()).toContain('衣物列表加载失败')
     wrapper.unmount()
 

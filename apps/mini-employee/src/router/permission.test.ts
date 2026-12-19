@@ -26,18 +26,18 @@ beforeEach(() => {
 })
 
 describe('h5 页面身份恢复守卫', () => {
-  it('访客直达业务页时在 H5 路由确认前跳转登录页', async () => {
+  it('访客直达受保护业务页时在 H5 路由确认前跳转登录页', async () => {
     const guard = installGuard()
 
-    await expect(guard({ path: '/pages/wardrobe/index' })).resolves.toBe('/pages/login/index')
+    await expect(guard({ path: '/pages/wardrobe/add' })).resolves.toBe('/pages/login/index')
     expect(getEmployeeMembership).not.toHaveBeenCalled()
   })
 
-  it('访客仍可查看登录和说明页', async () => {
+  it('访客仍可查看登录、说明、工作台、衣橱列表和个人页', async () => {
     const guard = installGuard()
 
-    await expect(guard({ path: '/pages/login/index' })).resolves.toBe(true)
-    await expect(guard({ path: '/pages/help/index' })).resolves.toBe(true)
+    for (const path of ['/pages/login/index', '/pages/help/index', '/pages/index/index', '/pages/wardrobe/index', '/pages/me/me'])
+      await expect(guard({ path })).resolves.toBe(true)
     expect(getEmployeeMembership).not.toHaveBeenCalled()
   })
 

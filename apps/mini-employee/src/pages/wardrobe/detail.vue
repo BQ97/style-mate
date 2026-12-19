@@ -141,12 +141,6 @@ function openEdit() {
   uni.navigateTo({ url: `/pages/wardrobe/add?id=${item.value.id}` })
 }
 
-function openOutfitSelection() {
-  if (!item.value || !requireBusinessAccess() || !isSameRecognitionScope(pageScope, currentPageScope()))
-    return
-  uni.navigateTo({ url: `/pages/outfit/select?garmentId=${item.value.id}` })
-}
-
 function confirmDelete() {
   if (!item.value || deleting.value || !requireBusinessAccess() || !isSameRecognitionScope(pageScope, currentPageScope()))
     return
@@ -264,9 +258,6 @@ function confirmDelete() {
       <view class="actions">
         <wd-button type="primary" block @click="openEdit">
           编辑衣物
-        </wd-button>
-        <wd-button block @click="openOutfitSelection">
-          加入搭配
         </wd-button>
         <wd-button variant="plain" block :disabled="deleting" @click="confirmDelete">
           删除衣物

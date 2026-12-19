@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   createMannequinTaskRecoveryRecord,
+  createOutfitTryOnRecoveryRecord,
+  createPlanTaskRecoveryRecord,
   createTryOnTaskRecoveryRecord,
   getMannequinTaskStorageKey,
   getOutfitStorageKey,
+  getOutfitTryOnStorageKey,
+  getPlanTaskStorageKey,
   getTryOnTaskStorageKey,
   isSameOutfitSession,
   parseMannequinTaskRecoveryRecord,
+  parseOutfitTryOnRecoveryRecord,
+  parsePlanTaskRecoveryRecord,
   parseTryOnTaskRecoveryRecord,
 } from './session'
 
@@ -50,5 +56,23 @@ describe('outfit session scoping', () => {
     expect(isSameOutfitSession(original, { ...original, accessToken: 'new-session-token' })).toBe(false)
     expect(isSameOutfitSession(original, { ...original, storeId: 5 })).toBe(false)
     expect(isSameOutfitSession(original, null)).toBe(false)
+  })
+
+  it('scopes plan task recovery by employee and store', () => {
+    const record = createPlanTaskRecoveryRecord(employeeScope, { taskId: 31, outfitId: 77, createUncertain: true })
+    expect(getPlanTaskStorageKey(employeeScope)).not.toBe(getPlanTaskStorageKey({ employeeId: 18, storeId: 4 }))
+    expect(parsePlanTaskRecoveryRecord(record, employeeScope)).toEqual(record)
+    expect(parsePlanTaskRecoveryRecord(record, { employeeId: 18, storeId: 4 })).toBeNull()
+    expect(parsePlanTaskRecoveryRecord(record, { employeeId: 17, storeId: 5 })).toBeNull()
+    expect(parsePlanTaskRecoveryRecord({ ...record, taskId: -1 }, employeeScope)).toBeNull()
+  })
+
+  it('scopes try-on recovery by employee, store and outfit', () => {
+    const record = createOutfitTryOnRecoveryRecord(employeeScope, 91, 203)
+    expect(getOutfitTryOnStorageKey(employeeScope, 91)).toContain(':17:4:91')
+    expect(parseOutfitTryOnRecoveryRecord(record, employeeScope, 91)).toBe(203)
+    expect(parseOutfitTryOnRecoveryRecord(record, employeeScope, 92)).toBeNull()
+    expect(parseOutfitTryOnRecoveryRecord(record, { employeeId: 18, storeId: 4 }, 91)).toBeNull()
+    expect(parseOutfitTryOnRecoveryRecord({ ...record, version: 1 }, employeeScope, 91)).toBeNull()
   })
 })

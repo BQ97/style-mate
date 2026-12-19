@@ -6,7 +6,7 @@
 
 | 范围 | 当前自动化证据 | 覆盖边界 |
 | --- | --- | --- |
-| 身份、成员与路由 | `src/store/token.test.ts`、`src/router/access.test.ts`、`src/router/interceptor.test.ts`、`src/router/permission.test.ts`、`src/http/http.test.ts` | 覆盖登录恢复、访客拦截、无/过期成员、普通员工管理页权限、403 清理门店等模拟响应；不验证真实账号角色、跨店服务端授权或并发设备会话。 |
+| 身份、成员与路由 | `src/store/token.test.ts`、`src/router/access.test.ts`、`src/router/interceptor.test.ts`、`src/router/permission.test.ts`、`src/http/http.test.ts` | 覆盖登录恢复、访客浏览与受保护页面拦截、无/过期成员、普通员工管理页权限、403 清理门店等模拟响应；不验证真实账号角色、跨店服务端授权或并发设备会话。 |
 | 衣橱与识别 | `src/api/wardrobe.test.ts`、`src/pages/wardrobe/add.test.ts`、`src/pages/wardrobe/index.test.ts`、`src/pages/wardrobe/detail.test.ts`、`src/http/private-image.test.ts` | 覆盖图片必填、识别任务响应校验、识别失败后手动录入、衣物编辑/删除确认、门店隔离和图片引用校验；不验证真实识别模型、真实文件存储或服务端删除快照。 |
 | 搭配、任务恢复与快照 | `src/pages/outfit/outfit.test.ts`、`src/pages/outfit/session.test.ts`、`src/pages/outfit/result-images.test.ts`、`src/pages/outfit/detail-images.test.ts`、`src/pages/outfit/outfit-roles.test.ts`、`src/api/outfit-update.test.ts` | 覆盖衣物有效性、任务恢复作用域、保存与重复提交保护、失败重试状态、详情快照展示；不验证真实生成服务、图片供应商可用性或跨重启的设备存储差异。 |
 | 虚拟试穿 | `src/pages/try-on/page.test.ts`、`src/pages/try-on/try-on.test.ts` | 覆盖当前照片上传、主体分析后创建任务、单任务提交、最多四件当前门店衣物、任务恢复/轮询/超时和结果校验；不验证真实试穿模型、供应商响应或最终图像质量。 |

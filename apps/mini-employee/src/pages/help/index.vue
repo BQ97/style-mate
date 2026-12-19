@@ -11,15 +11,15 @@ const steps = [
 </script>
 
 <template>
-  <view class="min-h-screen bg-#f5f6f3 px-4 pb-20 pt-5 text-#253128">
+  <view class="min-h-screen bg-[#f1f1f1] px-4 pb-20 pt-5 text-[#252b25]">
     <text class="block text-2xl font-semibold">使用说明</text>
     <view v-for="step in steps" :key="step.title" class="mt-4 rounded-xl bg-white p-5">
       <text class="block text-base font-semibold">{{ step.title }}</text>
-      <text class="mt-2 block text-sm text-#657367 leading-6">{{ step.description }}</text>
+      <text class="mt-2 block text-sm text-[#68756a] leading-6">{{ step.description }}</text>
     </view>
-    <view class="mt-6 rounded-xl bg-#e9eee9 p-5">
+    <view class="mt-6 rounded-xl bg-[#e9ede9] p-5">
       <text class="block text-base font-semibold">照片与结果</text>
-      <text class="mt-2 block text-sm text-#526554 leading-6">衣物图、假人展示图和本人试穿照用途不同。未提供本人照片，也能管理衣物、生成文字方案和查看假人展示图。试穿照片会发送给图片供应商；照片和结果存储于公开存储，持有直链者无需登录即可访问。删除试穿任务不会自动删除上传原图。</text>
+      <text class="mt-2 block text-sm text-[#68756a] leading-6">衣物图、假人展示图和本人试穿照用途不同。未提供本人照片，也能管理衣物、生成文字方案和查看假人展示图。试穿照片会发送给图片供应商；照片和结果存储于公开存储，持有直链者无需登录即可访问。删除试穿任务不会自动删除上传原图。</text>
     </view>
   </view>
 </template>

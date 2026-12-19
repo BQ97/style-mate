@@ -12,7 +12,7 @@ class PromptContract
 
     public static function recognition(string $extra = ''): string
     {
-        return '识别附件中的单件衣物，只输出可观察候选属性和置信度，不分析人物、不推断品牌尺码价格。'.trim($extra);
+        return '识别附件中的单件衣物，只输出可观察的建议标题、候选属性和置信度，不分析人物、不推断品牌尺码价格或材质。'.trim($extra);
     }
 
     public static function subjectAnalysis(string $extra = ''): string

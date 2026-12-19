@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { WardrobeItem } from '@/api/wardrobe'
-import { fetchPrivateImage } from '@/api/images'
 import { getWardrobeItems } from '@/api/wardrobe'
 import { useBranchStore, useTokenStore, useUserStore } from '@/store'
+import GarmentImage from '@/components/GarmentImage.vue'
 
 definePage({
   type: 'home',
@@ -16,16 +16,14 @@ const isGuest = computed(() => !tokenStore.updateNowTime().hasLogin)
 const displayName = computed(() => isGuest.value ? '访客' : userStore.userInfo.nickname || '员工')
 const avatarInitial = computed(() => displayName.value.slice(0, 1))
 const recentItems = ref<WardrobeItem[]>([])
-const recentImages = ref<Record<number, string>>({})
 const recentState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 let visible = false
 let requestId = 0
 
 const quickActions = [
-  { icon: '✦', title: 'AI 搭配', note: '从门店衣物开始', tone: 'sage', path: '/pages/outfit/editor' },
-  { icon: '◉', title: '虚拟试穿', note: '本人照片的独立预览', tone: 'rose', path: '/pages/try-on/index' },
   { icon: '＋', title: '添加衣物', note: '拍照或手动录入', tone: 'sand', path: '/pages/wardrobe/add' },
-  { icon: '▤', title: '已保存方案', note: '查看搭配和假人预览', tone: 'sage', path: '/pages/outfit/index', guestHidden: true },
+  { icon: '✦', title: '智能穿搭', note: '从门店衣物开始', tone: 'sage', path: '/pages/outfit/editor' },
+  { icon: '◉', title: '虚拟试穿', note: '从已保存方案开始', tone: 'rose', path: '/pages/outfit/index' },
   { icon: '◇', title: '门店订阅', note: '查看套餐与服务权益', tone: 'sand', path: '/pages/subscription/index', guestHidden: true },
 ]
 const visibleQuickActions = computed(() => quickActions.filter(action => !action.guestHidden || !isGuest.value))
@@ -33,30 +31,17 @@ const visibleQuickActions = computed(() => quickActions.filter(action => !action
 async function loadRecentItems() {
   const id = ++requestId
   recentItems.value = []
-  recentImages.value = {}
   if (!visible || isGuest.value || !branchStore.currentBranch) {
     recentState.value = 'idle'
     return
   }
   recentState.value = 'loading'
   try {
-    const response = await getWardrobeItems({ current_page: 1, per_page: 3 })
+    const response = await getWardrobeItems({ current_page: 1, per_page: 2 })
     if (id !== requestId || !visible)
       return
     recentItems.value = response.data
     recentState.value = 'ready'
-    await Promise.all(response.data.map(async (item) => {
-      if (!item.image_ref)
-        return
-      try {
-        const image = await fetchPrivateImage(item.image_ref)
-        if (id === requestId && visible)
-          recentImages.value[item.id] = image
-      }
-      catch {
-        // 图片不可用时保留衣物文字，图片可在详情中重试。
-      }
-    }))
   }
   catch {
     if (id === requestId && visible)
@@ -83,7 +68,6 @@ onHide(() => {
   visible = false
   requestId += 1
   recentItems.value = []
-  recentImages.value = {}
 })
 
 function openAction(path: string) {
@@ -103,6 +87,10 @@ function openQuickAction(path: string) {
 
 function openWardrobe() {
   uni.switchTab({ url: '/pages/wardrobe/index' })
+}
+
+function openWardrobeDetail(id: number) {
+  uni.navigateTo({ url: `/pages/wardrobe/detail?id=${id}` })
 }
 
 function openStoreStatus() {
@@ -172,15 +160,14 @@ function openStoreStatus() {
         重试
       </wd-button>
     </view>
-    <view v-else class="recent-empty">
-      <wd-cell v-for="item in recentItems" :key="item.id" :title="item.category_label || item.category" :label="[item.subcategory_label || item.subcategory, item.color_label || item.color].filter(Boolean).join(' · ')" is-link @click="openAction(`/pages/wardrobe/detail?id=${item.id}`)">
-        <template #prefix>
-          <image v-if="recentImages[item.id]" :src="recentImages[item.id]" mode="aspectFill" class="mr-3 h-14 w-14 rounded" />
-          <view v-else class="mr-3 h-14 w-14 flex items-center justify-center rounded bg-#f1f1f1 text-2xs text-#818a81">
-            {{ item.image_ref ? '图片不可用' : '无图' }}
-          </view>
-        </template>
-      </wd-cell>
+    <view v-else class="grid grid-cols-2 gap-2">
+      <view v-for="item in recentItems" :key="item.id" class="recent-item" @click="openWardrobeDetail(item.id)">
+        <view class="h-[240rpx]">
+          <GarmentImage :path="item.image_ref" preview-disabled />
+        </view>
+        <text class="mt-2 block text-[27rpx]">{{ item.subcategory_label ? `${item.category_label} · ${item.subcategory_label}` : item.category_label || item.category || '未分类' }}</text>
+        <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ item.color_label || item.color || '未填写颜色' }} · {{ (item.season_labels || []).join(' / ') || '未填写季节' }}</text>
+      </view>
     </view>
   </view>
 </template>

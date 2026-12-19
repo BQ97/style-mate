@@ -1,4 +1,7 @@
+import { createPinia } from 'pinia'
+import { createPersistedState } from 'pinia-plugin-persistedstate'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp } from 'vue'
 import { getRememberedRecognitionImage, rememberRecognitionImage } from '@/api/wardrobe'
 import {
   logout as apiLogout,
@@ -101,6 +104,27 @@ describe('员工退出登录', () => {
 })
 
 describe('员工微信手机号登录与身份恢复', () => {
+  it('应用重启从持久化恢复未设置有效期的单 token 时不误判过期', () => {
+    const getStorageSync = vi.mocked(uni.getStorageSync)
+    getStorageSync.mockImplementation((key: string) => key === 'token'
+      ? JSON.stringify({ tokenInfo: { token: 'persisted-token' } })
+      : null)
+    try {
+      const pinia = createPinia()
+      pinia.use(createPersistedState({
+        storage: { getItem: uni.getStorageSync, setItem: uni.setStorageSync },
+      }))
+      createApp({ render: () => null }).use(pinia)
+      const tokenStore = useTokenStore()
+      expect(tokenStore.updateNowTime().hasLogin).toBe(true)
+      expect(tokenStore.updateNowTime().validToken).toBe('persisted-token')
+    }
+    finally {
+      getStorageSync.mockReset()
+      getStorageSync.mockReturnValue(null)
+    }
+  })
+
   it('应用重启后按有效令牌重新拉取并恢复服务端门店', async () => {
     const tokenStore = useTokenStore()
     tokenStore.setTokenInfo({ token: 'persisted-token' })

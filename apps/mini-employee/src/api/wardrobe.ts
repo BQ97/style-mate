@@ -7,6 +7,7 @@ export type SaleStatus = 'available' | 'unavailable' | 'unknown'
 
 export interface WardrobeItem extends TaxonomySnapshot {
   id: number
+  store_id?: number | null
   image_ref: string | null
   recognition_task_id: number | null
   taxonomy_version_id: number | null

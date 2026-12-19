@@ -4,6 +4,11 @@ import { useBranchStore, useTokenStore } from '@/store'
 const LOGIN_PATH = '/pages/login/index'
 const MEMBERSHIP_PATH = '/pages/membership/index'
 const PRIVATE_PATHS = new Set(['/pages/membership/manage'])
+const GUEST_VIEWABLE_PATHS = new Set([
+  '/pages/index/index',
+  '/pages/wardrobe/index',
+  '/pages/me/me',
+])
 const BUSINESS_PATH_PREFIXES = [
   '/pages/index/index',
   '/pages/wardrobe/',
@@ -35,9 +40,9 @@ export function getAccessRedirect(path: string, hasLogin: boolean, hasStore: boo
     return ''
   }
   if (isEmployeeBusinessPath(target)) {
-    if (!hasLogin)
+    if (!hasLogin && !GUEST_VIEWABLE_PATHS.has(target))
       return LOGIN_PATH
-    if (!hasStore)
+    if (hasLogin && !hasStore)
       return MEMBERSHIP_PATH
   }
   return ''
