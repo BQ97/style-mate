@@ -26,7 +26,7 @@ test('customer store products require a prior service claim from that store', fu
         'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
     ]);
     $pantsProduct = Garment::factory()->create([
-        'store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms',
+        'store_id' => $store->id, 'customer_id' => null, 'category' => 'bottoms', 'title' => '门店长裤',
         'source' => 'store_product', 'sale_status' => 'available', 'image_ref' => $imageRef,
     ]);
     $generation = ['plan_gender' => 'male', 'source' => 'store_products', 'occasion_id' => taxonomyOptionId('occasion', 'work'), 'garment_ids' => [$product->id, $pantsProduct->id]];
@@ -66,7 +66,8 @@ test('customer store products require a prior service claim from that store', fu
         'items' => [['garment_id' => $product->id, 'position' => 0], ['garment_id' => $pantsProduct->id, 'position' => 1]],
     ])->assertOk()->assertJsonPath('ret', 200);
     $this->actingAs($customer, 'sanctum')->getJson('/api/customer/products')
-        ->assertOk()->assertJsonPath('data.data.0.image_ref', $imageRef);
+        ->assertOk()->assertJsonPath('data.data.0.image_ref', $imageRef)
+        ->assertJsonPath('data.data.0.title', '门店长裤');
 });
 
 test('customer product list includes only available products from claimed stores', function () {

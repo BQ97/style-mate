@@ -2,12 +2,14 @@
 
 namespace App\Http\Requests\Shared;
 
+use Illuminate\Support\Str;
+
 trait ValidatesGarmentTitle
 {
     protected function prepareForValidation(): void
     {
         if (is_string($this->input('title'))) {
-            $this->merge(['title' => trim($this->input('title'))]);
+            $this->merge(['title' => Str::trim($this->input('title'))]);
         }
     }
 

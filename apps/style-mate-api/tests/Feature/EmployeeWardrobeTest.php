@@ -204,7 +204,7 @@ test('a store product can be filtered by sale state and price without listing ot
     $employee = Employee::factory()->create();
     $store = Store::factory()->create();
     StoreMembership::factory()->create(['employee_id' => $employee->id, 'store_id' => $store->id]);
-    $product = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'source' => 'store_product', 'price' => 80, 'sale_status' => 'available']);
+    $product = Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'source' => 'store_product', 'title' => '门店上衣', 'price' => 80, 'sale_status' => 'available']);
     Garment::factory()->create(['store_id' => $store->id, 'customer_id' => null, 'created_by_employee_id' => $employee->id, 'source' => 'manual']);
     Garment::factory()->create(['store_id' => Store::factory(), 'customer_id' => null, 'created_by_employee_id' => Employee::factory(), 'source' => 'store_product', 'price' => 80]);
 
@@ -212,7 +212,8 @@ test('a store product can be filtered by sale state and price without listing ot
         ->getJson('/api/employee/products?min_price=70&max_price=90&sale_status=available')
         ->assertOk()
         ->assertJsonPath('data.total', 1)
-        ->assertJsonPath('data.data.0.id', $product->id);
+        ->assertJsonPath('data.data.0.id', $product->id)
+        ->assertJsonPath('data.data.0.title', '门店上衣');
 });
 
 test('an employee can assign another employee image to a store garment', function () {
