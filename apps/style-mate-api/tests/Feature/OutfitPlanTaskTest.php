@@ -489,6 +489,7 @@ test('a successful customer outfit plan is saved with snapshots and idempotent r
         'customer_id' => $customer->id,
         'status' => 'saved',
         'summary' => '清爽通勤搭配',
+        'origin' => 'ai_selected',
         'description' => '适合日常通勤的完整搭配。',
     ]);
     $this->assertDatabaseCount('outfit_items', 2);
@@ -497,6 +498,7 @@ test('a successful customer outfit plan is saved with snapshots and idempotent r
         ->assertOk()
         ->assertJsonPath('data.outfit.id', $outfitId)
         ->assertJsonPath('data.outfit.summary', '清爽通勤搭配')
+        ->assertJsonPath('data.outfit.origin', 'ai_selected')
         ->assertJsonPath('data.items.0.item_snapshot.title', '浅蓝衬衫')
         ->assertJsonPath('data.items.1.item_snapshot.title', '深色长裤')
         ->assertJsonPath('data.items.0.item_snapshot.reason', '清爽基础上衣');
@@ -693,6 +695,7 @@ test('an employee one-click plan uses current store garments with unset attribut
         ->assertJsonPath('data.result.items.0.garment_id', $top->id)
         ->assertJsonPath('data.result.items.1.garment_id', $pants->id);
     $outfitId = $result->json('data.outfit_id');
+    $this->assertDatabaseHas('outfits', ['id' => $outfitId, 'origin' => 'ai_wardrobe', 'summary' => '门店一键搭配']);
 
     $this->actingAs($employee, 'sanctum')
         ->postJson("/api/employee/outfits/{$outfitId}/save", [])

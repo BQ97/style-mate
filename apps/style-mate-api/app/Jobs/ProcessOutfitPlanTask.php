@@ -304,6 +304,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
                     $planGender,
                     $task->taxonomy_version_id,
                     $taxonomy->withConditionCodes($task->input, $task->taxonomy_version_id),
+                    ! empty($task->input['garment_ids']),
                 );
                 $outfitId = $outfit->id;
             }

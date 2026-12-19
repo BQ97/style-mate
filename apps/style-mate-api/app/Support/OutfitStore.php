@@ -72,6 +72,7 @@ class OutfitStore
                 'taxonomy_version_id' => $taxonomyVersionId,
                 'plan_gender' => $planGender,
                 'summary' => $this->summaryFromItems($items),
+                'origin' => 'custom',
                 'status' => 'draft',
             ]);
             $outfit->items()->createMany($items);
@@ -131,25 +132,39 @@ class OutfitStore
 
             if ($items !== null) {
                 $outfit->taxonomy_version_id = $taxonomyVersionId;
-                $outfit->summary = $this->summaryFromItems($items);
-                $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
-                    $item->garment_id,
-                    $item->position,
-                    $item->item_snapshot,
-                ])->all();
+                $existing = $outfit->items()->orderBy('position')->get();
+                $previous = $existing->map(fn ($item): array => [$item->garment_id, $item->position])->all();
                 $current = collect($items)->map(fn (array $item): array => [
                     $item['garment_id'],
                     $item['position'],
-                    $item['item_snapshot'],
                 ])->all();
+                $compositionChanged = $previous !== $current;
+                $existingByGarment = $existing->keyBy('garment_id');
 
-                if ($previous !== $current) {
+                foreach ($items as &$item) {
+                    $previousSnapshot = $existingByGarment->get($item['garment_id'])?->item_snapshot;
+                    if ($previousSnapshot !== null) {
+                        if (! $compositionChanged) {
+                            $item['item_snapshot']['title'] = $previousSnapshot['title'] ?? null;
+                        }
+                        if (array_key_exists('reason', $previousSnapshot)) {
+                            $item['item_snapshot']['reason'] = $previousSnapshot['reason'];
+                        }
+                    }
+                }
+                unset($item);
+
+                $snapshotChanged = $existing->pluck('item_snapshot')->all() !== array_column($items, 'item_snapshot');
+
+                if ($compositionChanged || $snapshotChanged) {
                     $staleMannequinRef = $outfit->mannequin_image_ref;
                     $outfit->mannequin_image_ref = null;
+                    if ($compositionChanged && $outfit->origin === 'custom') {
+                        $outfit->summary = $this->summaryFromItems($items);
+                    }
+                    $outfit->items()->delete();
+                    $outfit->items()->createMany($items);
                 }
-
-                $outfit->items()->delete();
-                $outfit->items()->createMany($items);
             }
 
             $outfit->save();
@@ -234,6 +249,7 @@ class OutfitStore
         string $planGender,
         int $taxonomyVersionId,
         array $conditions,
+        bool $hasSelectedGarments = false,
     ): Outfit {
         $validatedItems = $this->validatedItems($actor, $storeId, array_map(
             fn (array $item): array => Arr::only($item, ['garment_id', 'position']),
@@ -260,6 +276,7 @@ class OutfitStore
             'status' => $actor instanceof Customer ? 'saved' : 'draft',
             'title' => mb_substr($summary, 0, 200),
             'summary' => $summary,
+            'origin' => $hasSelectedGarments ? 'ai_selected' : 'ai_wardrobe',
             'conditions' => $conditions,
             'plan_gender' => $planGender,
             'description' => $description,
@@ -327,6 +344,7 @@ class OutfitStore
                     'status',
                     'title',
                     'summary',
+                    'origin',
                     'description',
                     'conditions',
                     'plan_gender',
@@ -395,7 +413,7 @@ class OutfitStore
 
             return [
                 'garment_id' => $garment->id,
-                'position' => $item['position'],
+                'position' => (int) $item['position'],
                 'item_snapshot' => [
                     'id' => $garment->id,
                     'title' => $garment->title,
