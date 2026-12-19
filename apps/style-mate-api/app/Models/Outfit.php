@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $plan_gender 方案类型：male 或 female
  * @property string|null $description 搭配说明
  * @property string|null $summary 方案列表摘要
+ * @property string|null $origin 方案来源：custom、ai_wardrobe 或 ai_selected；历史方案为空
  * @property int|null $claim_id 关联的消费者领取记录 ID；未领取时为空
  * @property Carbon|null $deleted_at 软删除时间
  * @property Carbon|null $created_at 方案创建时间
@@ -82,6 +83,7 @@ use Illuminate\Support\Carbon;
     'plan_gender',
     'description',
     'summary',
+    'origin',
     'mannequin_image_ref',
     'claim_id',
 ])]
