@@ -57,6 +57,7 @@ class GarmentCatalog
             'store_id' => $garment->store_id,
             'customer_id' => $garment->customer_id,
             'image_ref' => $garment->image_ref,
+            'title' => $garment->title,
             'recognition_task_id' => $garment->recognition_task_id,
             'taxonomy_version_id' => $garment->taxonomy_version_id,
             'category_id' => $garment->category_id,

@@ -71,6 +71,7 @@ class OutfitStore
                 'created_by_customer_id' => $actor instanceof Customer ? $actor->id : null,
                 'taxonomy_version_id' => $taxonomyVersionId,
                 'plan_gender' => $planGender,
+                'summary' => $this->summaryFromItems($items),
                 'status' => 'draft',
             ]);
             $outfit->items()->createMany($items);
@@ -130,6 +131,7 @@ class OutfitStore
 
             if ($items !== null) {
                 $outfit->taxonomy_version_id = $taxonomyVersionId;
+                $outfit->summary = $this->summaryFromItems($items);
                 $previous = $outfit->items()->orderBy('position')->get()->map(fn ($item): array => [
                     $item->garment_id,
                     $item->position,
@@ -396,6 +398,7 @@ class OutfitStore
                 'position' => $item['position'],
                 'item_snapshot' => [
                     'id' => $garment->id,
+                    'title' => $garment->title,
                     'image_ref' => $garment->image_ref,
                     ...$garment->taxonomySnapshot(true),
                     'gender' => $garment->gender,
@@ -408,6 +411,19 @@ class OutfitStore
                 ],
             ];
         }, $items);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     */
+    private function summaryFromItems(array $items): string
+    {
+        $titles = array_filter(
+            array_map(fn (array $item): ?string => $item['item_snapshot']['title'], $items),
+            fn (?string $title): bool => $title !== null && $title !== '',
+        );
+
+        return mb_substr(implode('、', $titles), 0, 240);
     }
 
     /**
