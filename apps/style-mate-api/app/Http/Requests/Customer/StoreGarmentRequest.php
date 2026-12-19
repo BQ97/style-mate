@@ -3,10 +3,13 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\BasicRequest;
+use App\Http\Requests\Shared\ValidatesGarmentTitle;
 use App\Support\GarmentTaxonomy;
 
 class StoreGarmentRequest extends BasicRequest
 {
+    use ValidatesGarmentTitle;
+
     /**
      * Validate personal garment attributes; customer and ownership IDs are server-controlled.
      *
@@ -17,6 +20,7 @@ class StoreGarmentRequest extends BasicRequest
         $parentId = $this->filled('category_id') ? $this->integer('category_id') : null;
 
         return [
+            'title' => $this->garmentTitleRules(true),
             'image_ref' => ['required', 'string', 'max:2048'],
             'recognition_task_id' => ['nullable', 'integer', 'min:1', 'exists:ai_tasks,id'],
             'category_id' => ['required', ...$taxonomy->validationRule('category')],

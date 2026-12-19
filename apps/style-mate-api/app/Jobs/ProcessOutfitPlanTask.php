@@ -139,6 +139,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
                 ? null
                 : ($labels['subcategory'][$subcategory] ?? $garment->subcategory_label ?? $subcategory);
             $candidateData[$candidateKey] = [
+                '标题' => $garment->title,
                 '分类' => $labelOf('category', $garment->category_id) ?? $garment->category,
                 '细分类' => $subcategoryLabel,
                 '颜色' => $labelOf('color', $garment->color_id) ?? $garment->color,

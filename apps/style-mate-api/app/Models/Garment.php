@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $customer_id 所属消费者账号 ID；门店衣物为空
  * @property int|null $created_by_employee_id 创建衣物的员工账号 ID
  * @property string|null $image_ref 私有存储中的图片引用
+ * @property string|null $title 衣物标题；历史衣物可为空
  * @property int|null $category_id 衣物类别选项 ID
  * @property int|null $subcategory_id 衣物子类别选项 ID
  * @property int|null $color_id 主要颜色选项 ID
@@ -83,6 +84,7 @@ use Illuminate\Support\Carbon;
     'created_by_employee_id',
     'taxonomy_version_id',
     'image_ref',
+    'title',
     'recognition_task_id',
     'category',
     'subcategory',

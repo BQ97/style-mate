@@ -3,10 +3,13 @@
 namespace App\Http\Requests\Customer;
 
 use App\Http\Requests\BasicRequest;
+use App\Http\Requests\Shared\ValidatesGarmentTitle;
 use App\Support\GarmentTaxonomy;
 
 class UpdateGarmentRequest extends BasicRequest
 {
+    use ValidatesGarmentTitle;
+
     /**
      * Validate partial updates to a personal garment and its route identifier.
      *
@@ -17,6 +20,7 @@ class UpdateGarmentRequest extends BasicRequest
         $parentId = $this->filled('category_id') ? $this->integer('category_id') : null;
 
         return array_merge($this->routeParameterRules(), [
+            'title' => $this->garmentTitleRules(false),
             'image_ref' => ['sometimes', 'string', 'max:2048'],
             'category_id' => ['sometimes', 'required', ...$taxonomy->validationRule('category')],
             'subcategory_id' => ['sometimes', 'nullable', ...$taxonomy->validationRule('subcategory', $parentId)],
