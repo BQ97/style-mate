@@ -695,6 +695,7 @@ test('an employee one-click plan uses current store garments with unset attribut
         ->assertJsonPath('data.result.items.0.garment_id', $top->id)
         ->assertJsonPath('data.result.items.1.garment_id', $pants->id);
     $outfitId = $result->json('data.outfit_id');
+    $this->assertDatabaseHas('outfits', ['id' => $outfitId, 'origin' => 'ai_wardrobe', 'summary' => '门店一键搭配']);
 
     $this->actingAs($employee, 'sanctum')
         ->postJson("/api/employee/outfits/{$outfitId}/save", [])

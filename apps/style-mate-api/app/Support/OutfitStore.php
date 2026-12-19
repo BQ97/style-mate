@@ -139,13 +139,20 @@ class OutfitStore
                     $item['position'],
                 ])->all();
                 $compositionChanged = $previous !== $current;
+                $existingByGarment = $existing->keyBy('garment_id');
 
-                if (! $compositionChanged) {
-                    foreach ($items as $index => &$item) {
-                        $item['item_snapshot']['title'] = $existing[$index]->item_snapshot['title'] ?? null;
+                foreach ($items as &$item) {
+                    $previousSnapshot = $existingByGarment->get($item['garment_id'])?->item_snapshot;
+                    if ($previousSnapshot !== null) {
+                        if (! $compositionChanged) {
+                            $item['item_snapshot']['title'] = $previousSnapshot['title'] ?? null;
+                        }
+                        if (array_key_exists('reason', $previousSnapshot)) {
+                            $item['item_snapshot']['reason'] = $previousSnapshot['reason'];
+                        }
                     }
-                    unset($item);
                 }
+                unset($item);
 
                 $snapshotChanged = $existing->pluck('item_snapshot')->all() !== array_column($items, 'item_snapshot');
 
@@ -406,7 +413,7 @@ class OutfitStore
 
             return [
                 'garment_id' => $garment->id,
-                'position' => $item['position'],
+                'position' => (int) $item['position'],
                 'item_snapshot' => [
                     'id' => $garment->id,
                     'title' => $garment->title,
