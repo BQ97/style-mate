@@ -207,6 +207,57 @@ class OutfitComposition
     }
 
     /**
+     * @param  iterable<array<string, mixed>>  $items
+     */
+    public static function hasFormableCombinationWithAnchor(iterable $items, int $anchorId, ?string $planGender, bool $allowUnsetAttributes = false): bool
+    {
+        $candidates = array_values(is_array($items) ? $items : iterator_to_array($items));
+        $anchor = null;
+        $others = [];
+
+        foreach ($candidates as $candidate) {
+            if (($candidate['id'] ?? null) === $anchorId) {
+                $anchor = $candidate;
+            } else {
+                $others[] = $candidate;
+            }
+        }
+
+        if ($anchor === null) {
+            return false;
+        }
+
+        $anchorAttributes = $allowUnsetAttributes ? self::normalizeAttributes($anchor) : $anchor;
+        if (! in_array($anchorAttributes['category'] ?? null, ['tops', 'outerwear'], true) && ! self::isPants($anchorAttributes)) {
+            return false;
+        }
+
+        foreach ($others as $firstIndex => $first) {
+            if (self::isValid([$anchor, $first], $planGender, $allowUnsetAttributes)) {
+                return true;
+            }
+
+            foreach ($others as $secondIndex => $second) {
+                if ($secondIndex <= $firstIndex) {
+                    continue;
+                }
+
+                if (self::isValid([$anchor, $first, $second], $planGender, $allowUnsetAttributes)) {
+                    return true;
+                }
+
+                foreach ($others as $thirdIndex => $third) {
+                    if ($thirdIndex > $secondIndex && self::isValid([$anchor, $first, $second, $third], $planGender, $allowUnsetAttributes)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $items
      */
     private static function isValidTopBottomCombination(array $items, string $planGender): bool
