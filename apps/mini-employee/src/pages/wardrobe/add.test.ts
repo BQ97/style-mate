@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, reactive, ref } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Page from './add.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -124,6 +124,11 @@ beforeEach(() => {
   mocks.getRecognitionTask.mockResolvedValue(succeededTask)
   mocks.createWardrobeItem.mockResolvedValue({ id: 31 })
   vi.mocked(uni.getStorageSync).mockReturnValue(null)
+})
+
+afterEach(() => {
+  mocks.hooks.onUnload?.()
+  vi.useRealTimers()
 })
 
 describe('wardrobe add recognition', () => {
@@ -389,6 +394,88 @@ describe('wardrobe add recognition', () => {
       occasion_ids: [],
       notes: 'Before edit',
     })
+    expect(mocks.createWardrobeItem).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('ends loading on recognition polling timeout, blocks save, and recovers on retry', async () => {
+    vi.useFakeTimers()
+    mocks.createRecognitionTask.mockResolvedValueOnce({ task_id: 17, status: 'pending', is_simulated: false })
+    mocks.getRecognitionTask.mockResolvedValue({
+      ...succeededTask,
+      status: 'processing',
+      result: null,
+    })
+    const wrapper = openPage()
+    await flushPromises()
+
+    await wrapper.find('.photo-card').trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/garment.png'], tempFiles: [], errMsg: '' })
+    await flushPromises()
+
+    for (let i = 0; i < 20; i += 1) {
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+    }
+
+    expect(mocks.getRecognitionTask).toHaveBeenCalledTimes(20)
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect(wrapper.text()).toContain('等待识别超时')
+    expect(wrapper.find('.save-button').attributes('disabled')).toBeDefined()
+
+    mocks.getRecognitionTask.mockResolvedValueOnce(succeededTask)
+    await wrapper.findAll('button').find(item => item.text().includes('重新查询 / 重试识别'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('检查识别建议')
+    expect(wrapper.find('.loading-spinner').exists()).toBe(false)
+    expect(wrapper.find('.save-button').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('clears recognition polling timer when the page hides or unloads', async () => {
+    vi.useFakeTimers()
+    mocks.createRecognitionTask.mockResolvedValueOnce({ task_id: 17, status: 'pending', is_simulated: false })
+    mocks.getRecognitionTask.mockResolvedValue({
+      ...succeededTask,
+      status: 'processing',
+      result: null,
+    })
+    const wrapper = openPage()
+    await flushPromises()
+
+    await wrapper.find('.photo-card').trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/garment.png'], tempFiles: [], errMsg: '' })
+    await flushPromises()
+
+    mocks.hooks.onHide?.()
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+
+    expect(mocks.getRecognitionTask).not.toHaveBeenCalled()
+    mocks.hooks.onUnload?.()
+    wrapper.unmount()
+  })
+
+  it('resets recognition state and ignores late responses when employee or branch scope changes', async () => {
+    let resolveTask: (value: typeof succeededTask) => void = () => {}
+    mocks.createRecognitionTask.mockResolvedValueOnce({ task_id: 17, status: 'succeeded', is_simulated: false })
+    mocks.getRecognitionTask.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveTask = resolve
+    }))
+    const wrapper = openPage()
+    await flushPromises()
+
+    await wrapper.find('.photo-card').trigger('click')
+    vi.mocked(uni.chooseImage).mock.calls[0][0].success?.({ tempFilePaths: ['/tmp/garment.png'], tempFiles: [], errMsg: '' })
+    await flushPromises()
+
+    mocks.isSameRecognitionScope.mockReturnValue(false)
+    resolveTask(succeededTask)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('检查识别建议')
+    expect(wrapper.text()).toContain('登录账号或门店已切换')
     expect(mocks.createWardrobeItem).not.toHaveBeenCalled()
     wrapper.unmount()
   })

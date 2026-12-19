@@ -54,11 +54,13 @@ const pageError = ref('')
 const historyError = ref('')
 const taskError = ref('')
 const subjectError = ref('')
+const MAX_SUBJECT_POLLS = 30
 let revision = 0
 let historyRevision = 0
 let taskRevision = 0
 let subjectRevision = 0
 let photoRevision = 0
+let subjectPollCount = 0
 let resultRequest = 0
 let taskTimer: ReturnType<typeof setTimeout> | undefined
 let subjectTimer: ReturnType<typeof setTimeout> | undefined
@@ -103,6 +105,7 @@ function reset() {
   photoRevision++
   taskRevision++
   subjectRevision++
+  subjectPollCount = 0
   stopTaskPolling()
   stopSubjectPolling()
   detail.value = null
@@ -425,6 +428,7 @@ function choosePersonPhoto() {
       personPhoto.localPath = file.tempFilePath
       personPhoto.status = 'empty'
       subject.value = null
+      subjectPollCount = 0
       void uploadPersonPhoto()
     },
     fail() {
@@ -451,21 +455,29 @@ function handleSubjectResult(result: SubjectPhotoUpload, start: string, photoReq
   }
   else {
     personPhoto.status = 'uploading'
-    void pollSubject(result.subject_id, start, photoRequest)
+    if (visible)
+      void pollSubject(result.subject_id, start, photoRequest)
   }
 }
 
 async function pollSubject(subjectId: number, start: string, photoRequest: number) {
   stopSubjectPolling()
   const request = subjectRevision
-  if (!photoRequestActive(start, photoRequest) || subject.value?.subject_id !== subjectId)
+  if (!visible || !photoRequestActive(start, photoRequest) || subject.value?.subject_id !== subjectId)
     return
   try {
     const result = await getSubjectPhoto(subjectId)
-    if (!photoRequestActive(start, photoRequest) || request !== subjectRevision || subject.value?.subject_id !== subjectId)
+    if (!visible || !photoRequestActive(start, photoRequest) || request !== subjectRevision || subject.value?.subject_id !== subjectId)
       return
     if (result.status === 'pending' || result.status === 'processing') {
       subject.value = result
+      subjectPollCount += 1
+      if (subjectPollCount >= MAX_SUBJECT_POLLS) {
+        stopSubjectPolling()
+        personPhoto.status = 'failed'
+        personPhoto.error = '主体分析超时，请重试'
+        return
+      }
       subjectTimer = setTimeout(() => void pollSubject(subjectId, start, photoRequest), 2000)
       return
     }
@@ -485,6 +497,7 @@ async function uploadPersonPhoto() {
   const start = sessionKey.value
   const photoRequest = photoRevision
   const filePath = personPhoto.localPath
+  subjectPollCount = 0
   personPhoto.status = 'uploading'
   personPhoto.error = ''
   subjectError.value = ''
@@ -504,13 +517,23 @@ async function uploadPersonPhoto() {
 }
 
 async function retryPersonSubject() {
-  if (!subject.value || busy.value || !sessionKey.value)
+  if (busy.value || personPhoto.status === 'uploading' || !sessionKey.value)
     return
+  if (!subject.value) {
+    if (personPhoto.localPath)
+      await uploadPersonPhoto()
+    return
+  }
   const start = sessionKey.value
   const photoRequest = photoRevision
   const subjectId = subject.value.subject_id
+  subjectPollCount = 0
   personPhoto.status = 'uploading'
   personPhoto.error = ''
+  if (subject.value.status === 'pending' || subject.value.status === 'processing') {
+    void pollSubject(subjectId, start, photoRequest)
+    return
+  }
   try {
     const result = await retrySubjectPhoto(subjectId)
     if (!photoRequestActive(start, photoRequest) || subject.value?.subject_id !== subjectId)
@@ -530,6 +553,7 @@ function clearPersonPhoto() {
   if (busy.value)
     return
   photoRevision++
+  subjectPollCount = 0
   stopSubjectPolling()
   Object.assign(personPhoto, { localPath: '', status: 'empty', error: '' })
   subject.value = null
@@ -746,7 +770,7 @@ onUnload(reset)
         </wd-button>
       </view>
       <wd-button
-        v-if="personPhoto.status === 'failed' && subject" class="mt-2 w-full" size="small" plain
+        v-if="personPhoto.status === 'failed' && (subject || personPhoto.localPath)" class="mt-2 w-full" size="small" plain
         @click="retryPersonSubject"
       >
         重试本人照片分析
@@ -779,7 +803,7 @@ onUnload(reset)
         class="mt-3 h-[600rpx] flex flex-col items-center justify-center rounded-[18rpx] bg-[#e9ebe4]" role="status"
       >
         <wd-loading type="wave" size="56" color="#4f6f52" />
-        <text class="mt-2 block">正在为本方案生成本人试穿效果</text>
+        <text class="mt-2 block">正在为您生成专属试穿效果</text>
       </view>
       <image v-else-if="resultImage" class="latest-result-image mt-2 h-[600rpx] w-full" :src="resultImage" mode="aspectFit" @click="previewResult" @error="resultImageFailed = true" />
       <text v-if="resultImageError" class="block text-[24rpx] text-[#b54747]">{{ resultImageError }}</text>

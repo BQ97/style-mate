@@ -256,7 +256,7 @@ describe('employee scheme try-on page', () => {
 
     expect(mocks.getTryOnTask).toHaveBeenCalledWith(7, 3)
     expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('正在为本方案生成本人试穿效果')
+    expect(wrapper.text()).toContain('正在为您生成专属试穿效果')
     await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     await flushPromises()
@@ -281,6 +281,123 @@ describe('employee scheme try-on page', () => {
     await button(wrapper, '一键试穿').trigger('click')
     await flushPromises()
     expect(mocks.createTryOnTask).toHaveBeenCalledWith({ subject_id: 13, garment_ids: [11, 12, 13, 14] })
+    wrapper.unmount()
+  })
+
+  it('shows subject analysis loading, disables submit while pending/processing, and enables after succeeded', async () => {
+    vi.useFakeTimers()
+    mocks.uploadSubjectPhoto.mockResolvedValue({ ...subjectSucceeded, status: 'pending', subject_analysis_task_id: 21 })
+    mocks.getSubjectPhoto
+      .mockResolvedValueOnce({ ...subjectSucceeded, status: 'processing', subject_analysis_task_id: 21 })
+      .mockResolvedValueOnce({ ...subjectSucceeded, status: 'succeeded', subject_analysis_task_id: 21 })
+    const wrapper = openPage()
+    await flushPromises()
+
+    choosePhoto()
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('正在分析您的体型与主体特征')
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeDefined()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(false)
+    expect(wrapper.find('.subject-photo-preview').exists()).toBe(true)
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeUndefined()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('ends loading on subject polling timeout, keeps submit disabled, and recovers by re-polling', async () => {
+    vi.useFakeTimers()
+    mocks.uploadSubjectPhoto.mockResolvedValue({ ...subjectSucceeded, status: 'pending', subject_analysis_task_id: 22 })
+    mocks.getSubjectPhoto.mockResolvedValue({ ...subjectSucceeded, status: 'processing', subject_analysis_task_id: 22 })
+    const wrapper = openPage()
+    await flushPromises()
+
+    choosePhoto()
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+
+    for (let i = 0; i < 29; i += 1) {
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+    }
+
+    expect(mocks.getSubjectPhoto).toHaveBeenCalledTimes(30)
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('主体分析超时')
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeDefined()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+
+    mocks.getSubjectPhoto.mockResolvedValueOnce({ ...subjectSucceeded, status: 'succeeded', subject_analysis_task_id: 22 })
+    await button(wrapper, '重试本人照片分析').trigger('click')
+    await flushPromises()
+
+    expect(mocks.retrySubjectPhoto).not.toHaveBeenCalled()
+    expect(mocks.getSubjectPhoto).toHaveBeenCalledTimes(31)
+    expect(wrapper.find('.subject-photo-preview').exists()).toBe(true)
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('allows retrying subject upload failure without re-picking the photo', async () => {
+    mocks.uploadSubjectPhoto
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockResolvedValueOnce(subjectSucceeded)
+    const wrapper = openPage()
+    await flushPromises()
+
+    choosePhoto()
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('网络异常')
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeDefined()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
+
+    await button(wrapper, '重试本人照片分析').trigger('click')
+    await flushPromises()
+
+    expect(mocks.uploadSubjectPhoto).toHaveBeenCalledTimes(2)
+    expect(mocks.uploadSubjectPhoto).toHaveBeenLastCalledWith('/tmp/person.jpg')
+    expect(wrapper.find('.subject-photo-preview').exists()).toBe(true)
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('resets in-flight subject and ignores late responses when the store session changes', async () => {
+    const reactiveScope = reactive({ ...scope })
+    mocks.getOutfitSessionSnapshot.mockImplementation(() => reactiveScope)
+    let resolveUpload: (value: typeof subjectSucceeded) => void = () => {}
+    mocks.uploadSubjectPhoto.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveUpload = resolve
+    }))
+    const wrapper = openPage()
+    await flushPromises()
+
+    choosePhoto()
+    await button(wrapper, '选择本人照片').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('正在分析您的体型与主体特征')
+
+    reactiveScope.employeeId = 9
+    reactiveScope.storeId = 8
+    reactiveScope.accessToken = 'new-token'
+    await flushPromises()
+
+    resolveUpload(subjectSucceeded)
+    await flushPromises()
+
+    expect(wrapper.find('.subject-photo-preview').exists()).toBe(false)
+    expect(wrapper.find('[data-test="loading"]').exists()).toBe(false)
+    expect(button(wrapper, '一键试穿').attributes('disabled')).toBeDefined()
+    expect(mocks.createTryOnTask).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })
