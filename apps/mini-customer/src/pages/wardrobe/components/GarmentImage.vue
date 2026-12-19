@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isPublicImagePath, publicImageUrl } from '@/api/customer-image'
 
-const props = defineProps<{ path: string | null, localPath?: string | null, adaptive?: boolean, quarterScreen?: boolean, previewPaths?: Array<string | null | undefined> }>()
+const props = defineProps<{ path: string | null, localPath?: string | null, adaptive?: boolean, quarterScreen?: boolean, previewPaths?: Array<string | null | undefined>, previewDisabled?: boolean }>()
 const failed = ref(false)
 const imageRatio = ref<number | null>(null)
 watch([() => props.path, () => props.localPath], () => {
@@ -55,7 +55,7 @@ function resolvePreviewUrl(path: string | null | undefined) {
 }
 
 function preview() {
-  if (!image.value.url || failed.value)
+  if (props.previewDisabled || !image.value.url || failed.value)
     return
   const current = image.value.url
   const group = Array.from(new Set((props.previewPaths?.length ? props.previewPaths : [props.path])

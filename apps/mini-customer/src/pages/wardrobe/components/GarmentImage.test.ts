@@ -103,6 +103,16 @@ describe('wardrobe image display', () => {
     wrapper.unmount()
   })
 
+  it('does not preview when preview is disabled', async () => {
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.com/storage')
+    const wrapper = mount(GarmentImage, {
+      props: { path: 'garments/a.png', previewDisabled: true },
+    })
+    await wrapper.find('view').trigger('click')
+    expect(uni.previewImage).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('limits a quarter-screen image to 25vh while keeping the original aspect', () => {
     const wrapper = mount(GarmentImage, {
       props: { path: null, localPath: 'file:///local/a.png', quarterScreen: true },

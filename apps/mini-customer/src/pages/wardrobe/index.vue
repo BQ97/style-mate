@@ -96,7 +96,7 @@ onUnmounted(wardrobe.dispose)
     <view v-if="state.items.length" class="grid grid-cols-2 gap-x-2 gap-y-7">
       <view v-for="piece in state.items" :key="piece.id" @click="openDetail(piece.id)">
         <view class="h-[320rpx]">
-          <GarmentImage :path="piece.image_ref" />
+          <GarmentImage :path="piece.image_ref" preview-disabled />
         </view>
         <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
         <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>
