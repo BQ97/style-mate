@@ -14,9 +14,6 @@ const tokenStore = useTokenStore()
 const session = computed(() => tokenStore.hasLogin ? tokenStore.validToken : '')
 const wardrobe = createWardrobeState(() => tokenStore.hasLogin ? tokenStore.validToken : '', getWardrobePage)
 const state = wardrobe.state
-function imagePaths() {
-  return state.items.map(piece => piece.image_ref)
-}
 const taxonomy = useTaxonomy(() => session.value)
 const taxonomyState = taxonomy.state
 const draft = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null }>({ category_id: null, color_id: null, season_id: null, occasion_id: null })
@@ -99,7 +96,7 @@ onUnmounted(wardrobe.dispose)
     <view v-if="state.items.length" class="grid grid-cols-2 gap-x-2 gap-y-7">
       <view v-for="piece in state.items" :key="piece.id" @click="openDetail(piece.id)">
         <view class="h-[320rpx]">
-          <GarmentImage :path="piece.image_ref" :preview-paths="imagePaths()" />
+          <GarmentImage :path="piece.image_ref" />
         </view>
         <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
         <text class="mt-1 block text-[23rpx] text-[#8d958d]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>

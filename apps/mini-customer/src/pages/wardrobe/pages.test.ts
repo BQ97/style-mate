@@ -63,7 +63,9 @@ describe('wardrobe pages', () => {
     expect(wrapper.text()).toContain('上衣')
     expect(wrapper.text()).toContain('黑色 · 春季')
     expect(wrapper.text()).toContain('女装 · 可作内搭')
-    const card = wrapper.findComponent({ name: 'GarmentImage' }).element.parentElement?.parentElement
+    const image = wrapper.findComponent({ name: 'GarmentImage' })
+    expect(image.props('previewPaths')).toBeUndefined()
+    const card = image.element.parentElement?.parentElement
     expect(card).toBeTruthy()
     card!.click()
     expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/wardrobe/detail?id=8' })
