@@ -106,6 +106,9 @@ async function logout() {
       <wd-cell title="我的衣橱" is-link center @click="openPage('/pages/wardrobe/index')" />
       <wd-cell title="我的搭配" is-link center border @click="openPage('/pages/outfit/saved-list')" />
       <wd-cell title="穿搭偏好" is-link center border @click="openPage('/pages/outfit/preferences')" />
+      <button class="feedback-button" open-type="feedback">
+        <wd-cell title="意见反馈" is-link center border />
+      </button>
       <wd-cell title="当前版本" value="v1.0.0" center border />
     </view>
 
@@ -120,5 +123,22 @@ async function logout() {
   --wot-button-plain-color: #6f756f;
   --wot-button-plain-border-color: #d9ddd9;
   --wot-button-plain-bg: #f1f1f1;
+}
+
+.feedback-button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+}
+
+.feedback-button::after {
+  border: 0;
 }
 </style>
