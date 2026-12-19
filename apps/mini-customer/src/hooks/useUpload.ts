@@ -117,11 +117,15 @@ export default function useUpload<T extends TfileType>(options: TOptions<T> = {}
       uni.chooseMedia({
         ...chooseFileOptions,
         mediaType: ['image'],
+        sizeType: ['compressed'],
       })
       // #endif
 
       // #ifndef MP-WEIXIN
-      uni.chooseImage(chooseFileOptions)
+      uni.chooseImage({
+        ...chooseFileOptions,
+        sizeType: ['compressed'],
+      })
       // #endif
     }
     else {

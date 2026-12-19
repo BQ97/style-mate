@@ -333,7 +333,7 @@ it('shows the existing personal photo and allows re-uploading it', async () => {
   expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/current.jpg')
   expect(wrapper.text()).toContain('重新上传')
   await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
-  expect(mocks.chooseImage).toHaveBeenCalled()
+  expect(mocks.chooseImage).toHaveBeenCalledWith(expect.objectContaining({ sizeType: ['compressed'] }))
 })
 
 it('offers upload when there is no personal photo', async () => {

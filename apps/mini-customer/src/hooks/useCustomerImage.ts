@@ -68,6 +68,7 @@ export function createCustomerImageUpload(getSession: () => string, refreshSessi
       uni.chooseMedia({
         count: 1,
         mediaType: ['image'],
+        sizeType: ['compressed'],
         success(result) {
           if (id !== generation || getSession() !== session)
             return

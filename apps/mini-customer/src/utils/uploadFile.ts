@@ -86,7 +86,7 @@ export function useUpload<T = string>(url: string, formData: Record<string, any>
     /** 最大可选择的图片数量 */
     count = 1,
     /** 所选的图片的尺寸 */
-    sizeType = ['original', 'compressed'],
+    sizeType = ['compressed'],
     /** 选择图片的来源 */
     sourceType = ['album', 'camera'],
     /** 文件大小限制（MB） */
@@ -149,6 +149,7 @@ export function useUpload<T = string>(url: string, formData: Record<string, any>
     uni.chooseMedia({
       count,
       mediaType: ['image'], // 仅支持图片类型
+      sizeType,
       sourceType,
       success: (res) => {
         const file = res.tempFiles[0]

@@ -189,6 +189,7 @@ describe('scheme try-on page', () => {
     })
     await button(wrapper, '选择本人照片').trigger('click')
     await flushPromises()
+    expect(uni.chooseMedia).toHaveBeenCalledWith(expect.objectContaining({ sizeType: ['compressed'] }))
     show()
     await flushPromises()
     expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')

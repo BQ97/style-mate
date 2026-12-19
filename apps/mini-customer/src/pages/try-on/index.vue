@@ -307,6 +307,7 @@ function choosePersonPhoto() {
   uni.chooseMedia({
     count: 1,
     mediaType: ['image'],
+    sizeType: ['compressed'],
     success(result) {
       if (!photoRequestActive(start, photoRequest))
         return

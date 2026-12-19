@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { createCustomerImageUpload } from './useCustomerImage'
 
-interface Options { success: (value: never) => void, fail: () => void }
+interface Options { success: (value: never) => void, fail: () => void, sizeType?: string[] }
 interface CompressOptions { success: (value: { tempFilePath: string }) => void, fail: () => void }
 const mocks = vi.hoisted(() => ({ choose: vi.fn(), info: vi.fn(), compress: vi.fn(), upload: vi.fn(), abort: vi.fn(), progress: vi.fn() }))
 let chooseOptions: Options
@@ -37,6 +37,7 @@ describe('customer image upload', () => {
   it('selects, validates and uploads exactly once; only a validated response is saved', () => {
     const image = createCustomerImageUpload(() => 'session')
     image.choose()
+    expect(chooseOptions.sizeType).toEqual(['compressed'])
     chooseFile()
     image.upload()
     image.upload()

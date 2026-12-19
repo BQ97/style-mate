@@ -262,6 +262,7 @@ function choosePersonalPhoto() {
   uni.chooseMedia({
     count: 1,
     mediaType: ['image'],
+    sizeType: ['compressed'],
     success(result) {
       choosingPhoto = false
       if (!activePhoto(start, request))
@@ -280,6 +281,7 @@ function choosePersonalPhoto() {
   // #ifndef MP-WEIXIN
   uni.chooseImage({
     count: 1,
+    sizeType: ['compressed'],
     success(result) {
       choosingPhoto = false
       if (!activePhoto(start, request))
