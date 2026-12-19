@@ -58,17 +58,18 @@ describe('customer try-on contract', () => {
     await expect(setDefaultCustomerSubject(13, 12)).resolves.toEqual({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
     expect(httpPost).toHaveBeenCalledWith('/customer/subjects/13/default', { expected_default_subject_id: 12 }, undefined, undefined, { hideErrorToast: true })
   })
-  it('uploads the selected photo to the synchronous subject-analysis endpoint', async () => {
+  it('uploads the selected photo and requests server-side default replacement', async () => {
     const subject = { subject_id: 13, subject_analysis_task_id: 15, image_url: 'subjects/new.jpg', status: 'succeeded', appearance_gender: 'female', error_code: null, error_message: null }
     vi.mocked(uni.uploadFile).mockImplementation((options) => {
       options.success?.({ statusCode: 200, data: JSON.stringify({ ret: 200, data: subject }) })
       return {} as UniApp.UploadTask
     })
-    await expect(uploadCustomerSubject('/tmp/person.jpg')).resolves.toEqual(subject)
+    await expect(uploadCustomerSubject('/tmp/person.jpg', true)).resolves.toEqual(subject)
     expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
       url: '/customer/subjects',
       filePath: '/tmp/person.jpg',
       name: 'file',
+      formData: { apply_as_default_subject: 'true' },
     }))
   })
   it('sets a successfully analyzed subject as the profile default', async () => {

@@ -28,7 +28,12 @@ class RecognitionController extends Controller
             return [422, '请选择要上传的人物照片。'];
         }
 
-        return $subjects->upload($file, $request->user(), null);
+        return $subjects->upload(
+            $file,
+            $request->user(),
+            null,
+            applyAsDefaultSubject: $request->boolean('apply_as_default_subject'),
+        );
     }
 
     #[Get('subjects/{subjectId}', name: 'customer.subject.show')]

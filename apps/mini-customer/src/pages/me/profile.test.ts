@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   uploadSubject: vi.fn(),
   getSubject: vi.fn(),
   getDefault: vi.fn(),
-  setProfileDefault: vi.fn(),
   dialog: { prompt: vi.fn(), confirm: vi.fn() },
   token: { validToken: '', ensureValidSession: (): boolean => false },
   user: { userInfo: null as null | Record<string, unknown>, fetchUserInfo: vi.fn(), getProfileRevision: (): number => 0, setUserInfoIfCurrent: vi.fn() },
@@ -27,7 +26,6 @@ vi.mock('@/api/try-on', () => ({
   uploadCustomerSubject: mocks.uploadSubject,
   getCustomerSubject: mocks.getSubject,
   getDefaultCustomerSubject: mocks.getDefault,
-  setProfileDefaultCustomerSubject: mocks.setProfileDefault,
 }))
 vi.mock('@/store', () => ({ useTokenStore: () => mocks.token, useUserStore: () => mocks.user }))
 
@@ -40,6 +38,7 @@ const options = { global: { stubs: {
 } } }
 
 beforeEach(() => {
+  vi.useRealTimers()
   vi.clearAllMocks()
   mocks.token = reactive({ validToken: 'token', ensureValidSession: () => true })
   mocks.user = reactive({
@@ -51,7 +50,6 @@ beforeEach(() => {
   mocks.dialog.prompt.mockResolvedValue({ action: 'cancel' })
   mocks.dialog.confirm.mockResolvedValue({ action: 'cancel' })
   mocks.getDefault.mockResolvedValue({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
-  mocks.setProfileDefault.mockResolvedValue({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('watch', watch)
@@ -166,19 +164,117 @@ it('uploads a personal photo and sets the analyzed subject as default', async ()
     error_code: null,
     error_message: null,
   })
+  mocks.getDefault
+    .mockResolvedValueOnce({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
+    .mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
   const wrapper = mount(Profile, options)
   show()
   await flushPromises()
   await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
   await flushPromises()
-  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')
+  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg', true)
   expect(mocks.getDefault).toHaveBeenCalledTimes(2)
-  expect(mocks.setProfileDefault).toHaveBeenCalledWith(13, 12)
   expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/new.jpg')
   expect(wrapper.text()).toContain('重新上传')
 })
 
+it('polls a processing personal photo and renders the completed default', async () => {
+  vi.useFakeTimers()
+  mocks.chooseImage.mockImplementation(options => options.success({
+    tempFilePaths: ['/tmp/person.jpg'],
+    tempFiles: [{ size: 100 }],
+  }))
+  mocks.uploadSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
+    status: 'processing',
+    appearance_gender: null,
+    error_code: null,
+    error_message: null,
+  })
+  mocks.getSubject
+    .mockResolvedValueOnce({
+      subject_id: 13,
+      subject_analysis_task_id: 15,
+      image_url: 'subjects/new.jpg',
+      status: 'processing',
+      appearance_gender: null,
+      error_code: null,
+      error_message: null,
+    })
+    .mockResolvedValueOnce({
+      subject_id: 13,
+      subject_analysis_task_id: 15,
+      image_url: 'subjects/new.jpg',
+      status: 'succeeded',
+      appearance_gender: 'female',
+      error_code: null,
+      error_message: null,
+    })
+  mocks.getDefault
+    .mockResolvedValueOnce({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
+    .mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg', true)
+  expect(mocks.getSubject).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(mocks.getSubject).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(2000)
+  await flushPromises()
+
+  expect(mocks.getSubject).toHaveBeenCalledTimes(2)
+  expect(mocks.getDefault).toHaveBeenCalledTimes(2)
+  expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/new.jpg')
+  vi.useRealTimers()
+})
+
+it('stops polling after the personal photo analysis timeout', async () => {
+  vi.useFakeTimers()
+  mocks.chooseImage.mockImplementation(options => options.success({
+    tempFilePaths: ['/tmp/person.jpg'],
+    tempFiles: [{ size: 100 }],
+  }))
+  mocks.uploadSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
+    status: 'processing',
+    appearance_gender: null,
+    error_code: null,
+    error_message: null,
+  })
+  mocks.getSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
+    status: 'processing',
+    appearance_gender: null,
+    error_code: null,
+    error_message: null,
+  })
+
+  const wrapper = mount(Profile, options)
+  show()
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(120000)
+  await flushPromises()
+
+  expect(mocks.getSubject).toHaveBeenCalledTimes(60)
+  expect(vi.getTimerCount()).toBe(0)
+  expect(wrapper.text()).toContain('本人照片分析超时，请稍后重试')
+  vi.useRealTimers()
+})
+
 it('keeps the photo request active when the native chooser hides the page', async () => {
+  vi.useFakeTimers()
   let chooseOptions: { success: (result: { tempFilePaths: string[], tempFiles: { size: number }[] }) => void } | undefined
   mocks.chooseImage.mockImplementation((options) => {
     chooseOptions = options
@@ -187,22 +283,47 @@ it('keeps the photo request active when the native chooser hides the page', asyn
     subject_id: 13,
     subject_analysis_task_id: 15,
     image_url: 'subjects/new.jpg',
+    status: 'processing',
+    appearance_gender: null,
+    error_code: null,
+    error_message: null,
+  })
+  mocks.getSubject.mockResolvedValue({
+    subject_id: 13,
+    subject_analysis_task_id: 15,
+    image_url: 'subjects/new.jpg',
     status: 'succeeded',
     appearance_gender: 'female',
     error_code: null,
     error_message: null,
   })
+  mocks.getDefault
+    .mockResolvedValueOnce({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
+    .mockResolvedValueOnce({ subject_id: 12, status: 'succeeded', image_url: 'subjects/current.jpg' })
+    .mockResolvedValueOnce({ subject_id: 13, status: 'succeeded', image_url: 'subjects/new.jpg' })
+  mocks.user.getProfileRevision = vi.fn()
+    .mockReturnValueOnce(3)
+    .mockReturnValueOnce(3)
+    .mockReturnValue(4)
   const wrapper = mount(Profile, options)
   show()
   await flushPromises()
   await wrapper.findAll('button').find(button => button.text().includes('个人照片'))!.trigger('click')
   hide()
+  show()
+  await flushPromises()
   chooseOptions?.success({
     tempFilePaths: ['/tmp/person.jpg'],
     tempFiles: [{ size: 100 }],
   })
   await flushPromises()
-  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg')
+  expect(mocks.uploadSubject).toHaveBeenCalledWith('/tmp/person.jpg', true)
+  await vi.advanceTimersByTimeAsync(2000)
+  await flushPromises()
+  expect(mocks.getSubject).toHaveBeenCalledWith(13)
+  expect(mocks.getDefault).toHaveBeenCalledTimes(3)
+  expect(wrapper.find('image').attributes('src')).toBe('https://example.test/storage/subjects/new.jpg')
+  vi.useRealTimers()
 })
 
 it('shows the existing personal photo and allows re-uploading it', async () => {

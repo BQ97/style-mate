@@ -23,3 +23,5 @@ Stable business errors include `ret: 401` for an invalid or expired authorizatio
 ## Set the profile's default subject (#172)
 
 After a customer's uploaded subject finishes analysis, `POST /api/customer/subjects/{subjectId}/profile-default` may set it as the account's default. The request must include `expected_default_subject_id`, using `null` when the profile currently has no default. The server accepts only an analyzed, customer-owned subject with an available image. Success returns `subject_id`, `status`, and `image_url`; stale expected state returns `ret: 409`, while an unfinished or failed analysis returns `ret: 422`. This profile action does not replace the existing rule that a new subject used for try-on is only offered for replacement after a successful try-on.
+
+`POST /api/customer/subjects` also accepts an optional `apply_as_default_subject` boolean. Multipart clients may send it as the string `"true"` or `"false"`; when omitted or false, the uploaded subject does not change the account's default. When true, the subject replaces the account's default after its analysis succeeds.

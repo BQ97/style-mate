@@ -79,6 +79,59 @@ test('a customer can synchronously upload and analyze one person subject', funct
     expect($this->app['db']->table('ai_tasks')->where('task_type', 'try_on')->count())->toBe(0);
 });
 
+test('a customer can replace the default subject when uploading a profile photo', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+    $existingSubject = Subject::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => 'succeeded',
+        'image_ref' => storeTestImage(UploadedFile::fake()->image('existing-person.png')),
+    ]);
+    $customer->update(['default_subject_id' => $existingSubject->id]);
+    SubjectAnalysisAgent::fake([[
+        'pose' => 'standing',
+        'framing' => 'full body',
+        'background' => 'indoor',
+        'current_clothing' => ['blue shirt', 'black trousers'],
+        'appearance_gender' => 'female',
+    ]]);
+
+    $response = $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', [
+            'file' => UploadedFile::fake()->image('replacement-person.png'),
+            'apply_as_default_subject' => 'true',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'succeeded');
+
+    $subjectId = $response->json('data.subject_id');
+
+    $this->assertDatabaseHas('customers', [
+        'id' => $customer->id,
+        'default_subject_id' => $subjectId,
+    ]);
+    $this->assertDatabaseHas('ai_tasks', [
+        'id' => $response->json('data.subject_analysis_task_id'),
+        'input->apply_as_default_subject' => true,
+    ]);
+});
+
+test('a customer upload rejects an invalid default subject marker', function () {
+    Storage::fake('public');
+    $customer = Customer::factory()->create();
+
+    $this->actingAs($customer, 'sanctum')
+        ->post('/api/customer/subjects', [
+            'file' => UploadedFile::fake()->image('person.png'),
+            'apply_as_default_subject' => 'not-a-boolean',
+        ])
+        ->assertOk()
+        ->assertJsonPath('ret', 422)
+        ->assertJsonPath('msg', '应用为默认主体选项格式不正确。');
+
+    $this->assertDatabaseCount('subjects', 0);
+});
+
 test('an employee subject belongs to the active store without binding a consumer account', function () {
     Storage::fake('public');
     $employee = Employee::factory()->create();

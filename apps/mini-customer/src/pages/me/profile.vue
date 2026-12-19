@@ -7,7 +7,6 @@ import type { DefaultCustomerSubject } from '@/api/try-on'
 import {
   getCustomerSubject,
   getDefaultCustomerSubject,
-  setProfileDefaultCustomerSubject,
   uploadCustomerSubject,
 } from '@/api/try-on'
 import { useTokenStore, useUserStore } from '@/store'
@@ -46,9 +45,12 @@ const defaultSubjectUrl = computed(() => {
     return ''
   }
 })
-let photoTimer: ReturnType<typeof setTimeout> | undefined
+const PHOTO_POLL_INTERVAL = 2000
+const PHOTO_POLL_MAX_ATTEMPTS = 60
 let photoRevision = 0
 let choosingPhoto = false
+let photoTimer: ReturnType<typeof setTimeout> | undefined
+let photoPollAttempts = 0
 
 interface PhoneNumberEvent {
   detail: {
@@ -226,33 +228,33 @@ async function handlePhoneNumber(event: PhoneNumberEvent) {
   }
 }
 
+function activePhoto(start: string, request: number) {
+  return tokenStore.ensureValidSession()
+    && tokenStore.validToken === start
+    && request === photoRevision
+}
+
 function stopPhotoPolling() {
   if (photoTimer) {
     clearTimeout(photoTimer)
     photoTimer = undefined
   }
+  photoPollAttempts = 0
 }
 
-function activePhoto(start: string, revision: number, request: number) {
-  return tokenStore.ensureValidSession()
-    && tokenStore.validToken === start
-    && request === photoRevision
-    && revision === userStore.getProfileRevision()
-}
-
-function handleChosenPhoto(filePath: string, size: number, start: string, revision: number, request: number) {
+function handleChosenPhoto(filePath: string, size: number, start: string, request: number) {
   if (!filePath || !Number.isSafeInteger(size) || size <= 0 || size > 10 * 1024 * 1024) {
     errorMessage.value = '请选择不超过 10 MB 的本人照片'
     return
   }
-  void uploadPersonalPhoto(filePath, start, revision, request)
+  void uploadPersonalPhoto(filePath, start, request)
 }
 
 function choosePersonalPhoto() {
   if (isUploadingPhoto.value || !tokenStore.ensureValidSession())
     return
+  stopPhotoPolling()
   const start = tokenStore.validToken
-  const revision = userStore.getProfileRevision()
   const request = ++photoRevision
   errorMessage.value = ''
   choosingPhoto = true
@@ -262,15 +264,15 @@ function choosePersonalPhoto() {
     mediaType: ['image'],
     success(result) {
       choosingPhoto = false
-      if (!activePhoto(start, revision, request))
+      if (!activePhoto(start, request))
         return
       const file = result.tempFiles[0]
       if (file)
-        handleChosenPhoto(file.tempFilePath, file.size, start, revision, request)
+        handleChosenPhoto(file.tempFilePath, file.size, start, request)
     },
     fail() {
       choosingPhoto = false
-      if (activePhoto(start, revision, request))
+      if (activePhoto(start, request))
         errorMessage.value = '未能选择本人照片，请重试'
     },
   })
@@ -280,97 +282,105 @@ function choosePersonalPhoto() {
     count: 1,
     success(result) {
       choosingPhoto = false
-      if (!activePhoto(start, revision, request))
+      if (!activePhoto(start, request))
         return
       const file = result.tempFiles[0]
       const filePath = result.tempFilePaths[0]
       if (file && filePath)
-        handleChosenPhoto(filePath, file.size, start, revision, request)
+        handleChosenPhoto(filePath, file.size, start, request)
     },
     fail() {
       choosingPhoto = false
-      if (activePhoto(start, revision, request))
+      if (activePhoto(start, request))
         errorMessage.value = '未能选择本人照片，请重试'
     },
   })
   // #endif
 }
 
-async function uploadPersonalPhoto(filePath: string, start: string, revision: number, request: number) {
+async function uploadPersonalPhoto(filePath: string, start: string, request: number) {
   isUploadingPhoto.value = true
   try {
-    const subject = await uploadCustomerSubject(filePath)
-    if (!activePhoto(start, revision, request))
+    const subject = await uploadCustomerSubject(filePath, true)
+    if (!activePhoto(start, request))
       return
-    await handleSubjectResult(subject, start, revision, request)
+    await handleSubjectResult(subject, start, request)
   }
   catch (error) {
-    if (activePhoto(start, revision, request))
+    if (activePhoto(start, request)) {
       errorMessage.value = message(error)
-  }
-  finally {
-    if (activePhoto(start, revision, request))
       isUploadingPhoto.value = false
+    }
   }
 }
 
-async function handleSubjectResult(subject: Awaited<ReturnType<typeof uploadCustomerSubject>>, start: string, revision: number, request: number) {
-  if (!activePhoto(start, revision, request))
+async function handleSubjectResult(subject: Awaited<ReturnType<typeof uploadCustomerSubject>>, start: string, request: number) {
+  if (!activePhoto(start, request))
     return
   if (subject.status === 'succeeded') {
-    await applyDefaultSubject(subject.subject_id, start, revision, request)
+    await refreshDefaultSubject(start, request)
   }
   else if (subject.status === 'failed') {
-    errorMessage.value = subject.error_message || '本人照片分析失败，请重试'
+    errorMessage.value = subject.error_message || '本人照上传失败，请重试'
+    isUploadingPhoto.value = false
   }
   else {
-    photoTimer = setTimeout(() => {
-      photoTimer = undefined
-      void pollSubject(subject.subject_id, start, revision, request)
-    }, 2000)
+    schedulePhotoPolling(subject.subject_id, start, request)
   }
 }
 
-async function pollSubject(subjectId: number, start: string, revision: number, request: number) {
+function schedulePhotoPolling(subjectId: number, start: string, request: number) {
+  if (!activePhoto(start, request))
+    return
+  if (photoPollAttempts >= PHOTO_POLL_MAX_ATTEMPTS) {
+    errorMessage.value = '本人照片上传超时，请稍后重试'
+    isUploadingPhoto.value = false
+    stopPhotoPolling()
+    return
+  }
+  photoPollAttempts++
+  photoTimer = setTimeout(() => {
+    photoTimer = undefined
+    void pollSubject(subjectId, start, request)
+  }, PHOTO_POLL_INTERVAL)
+}
+
+async function pollSubject(subjectId: number, start: string, request: number) {
   try {
     const subject = await getCustomerSubject(subjectId)
-    if (!activePhoto(start, revision, request))
+    if (!activePhoto(start, request))
       return
-    await handleSubjectResult(subject, start, revision, request)
+    await handleSubjectResult(subject, start, request)
   }
   catch (error) {
-    if (activePhoto(start, revision, request))
+    if (activePhoto(start, request)) {
       errorMessage.value = message(error)
+      isUploadingPhoto.value = false
+    }
   }
 }
 
-async function applyDefaultSubject(subjectId: number, start: string, revision: number, request: number) {
-  try {
-    const current = await getDefaultCustomerSubject()
-    if (!activePhoto(start, revision, request))
-      return
-    const result = await setProfileDefaultCustomerSubject(subjectId, current.subject_id)
-    if (activePhoto(start, revision, request))
-      defaultSubject.value = result
-    if (activePhoto(start, revision, request))
-      uni.showToast({ title: '本人照片已设为默认本人照片', icon: 'success' })
-  }
-  catch (error) {
-    if (activePhoto(start, revision, request))
-      errorMessage.value = message(error)
-  }
+async function refreshDefaultSubject(start: string, request: number) {
+  const subject = await getDefaultCustomerSubject()
+  if (!activePhoto(start, request))
+    return
+  defaultSubject.value = subject
+  isUploadingPhoto.value = false
+  uni.showToast({ title: '设置完成', icon: 'success' })
 }
 
 onHide(() => {
   if (!choosingPhoto) {
     photoRevision++
     stopPhotoPolling()
+    isUploadingPhoto.value = false
   }
 })
 onUnload(() => {
   choosingPhoto = false
   photoRevision++
   stopPhotoPolling()
+  isUploadingPhoto.value = false
 })
 </script>
 
@@ -392,14 +402,10 @@ onUnload(() => {
       <wd-cell title="性别" :value="genderLabel" is-link center border @click="editGender" />
       <wd-cell title="个人照片" is-link center border @click="choosePersonalPhoto">
         <view class="flex items-center justify-end gap-2">
-          <image
-            v-if="defaultSubjectUrl"
-            class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]"
-            :src="defaultSubjectUrl"
-            mode="aspectFill"
-          />
+          <image v-if="defaultSubjectUrl" class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]" :src="defaultSubjectUrl"
+            mode="aspectFill" />
           <text class="text-[#68756a]">
-            {{ isUploadingPhoto ? '上传分析中…' : defaultSubjectUrl ? '重新上传' : '上传本人照片' }}
+            {{ isUploadingPhoto ? '上传中…' : defaultSubjectUrl ? '重新上传' : '上传本人照片' }}
           </text>
         </view>
       </wd-cell>

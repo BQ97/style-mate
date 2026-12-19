@@ -65,7 +65,7 @@ function parseSubject(v: unknown): CustomerSubject {
   }
 }
 
-export async function uploadCustomerSubject(filePath: string): Promise<CustomerSubject> {
+export async function uploadCustomerSubject(filePath: string, applyAsDefaultSubject = false): Promise<CustomerSubject> {
   if (typeof filePath !== 'string' || !filePath)
     throw new Error('请先选择本人照片')
   return await new Promise((resolve, reject) => {
@@ -73,6 +73,7 @@ export async function uploadCustomerSubject(filePath: string): Promise<CustomerS
       url: '/customer/subjects',
       filePath,
       name: 'file',
+      formData: applyAsDefaultSubject ? { apply_as_default_subject: 'true' } : undefined,
       success(response) {
         try {
           const envelope = JSON.parse(response.data) as unknown

@@ -26,8 +26,12 @@ class SubjectPhotoIssuer
     /**
      * @return array{0: int, 1: string|array{image_url: string, subject_id: int, subject_analysis_task_id: int, status: string, appearance_gender: string|null, error_code: string|null, error_message: string|null}}
      */
-    public function upload(UploadedFile $file, Employee|Customer $actor, ?int $storeId, ?int $customerId = null): array
-    {
+    public function upload(
+        UploadedFile $file,
+        Employee|Customer $actor,
+        ?int $storeId,
+        bool $applyAsDefaultSubject = false,
+    ): array {
         if (($error = $this->queueGuard->error(60, 'text')) !== null) {
             return [503, $error];
         }
@@ -48,7 +52,7 @@ class SubjectPhotoIssuer
             return [500, '人物照片保存失败。'];
         }
 
-        [$subject, $task] = DB::transaction(function () use ($actor, $storeId, $customer, $path): array {
+        [$subject, $task] = DB::transaction(function () use ($actor, $storeId, $customer, $path, $applyAsDefaultSubject): array {
             $subject = Subject::query()->create([
                 'customer_id' => $customer?->id,
                 'created_by_employee_id' => $actor instanceof Employee ? $actor->id : null,
@@ -69,6 +73,7 @@ class SubjectPhotoIssuer
                 'input' => [
                     'subject_id' => $subject->id,
                     'image_ref' => $path,
+                    'apply_as_default_subject' => $applyAsDefaultSubject,
                 ],
             ]);
 
@@ -410,6 +415,15 @@ class SubjectPhotoIssuer
                 'current_clothing' => $result['current_clothing'],
                 'appearance_gender' => $result['appearance_gender'],
             ]);
+
+            if (
+                ($task->input['apply_as_default_subject'] ?? false) === true
+                && $task->created_by_customer_id !== null
+            ) {
+                Customer::query()->whereKey($task->created_by_customer_id)
+                    ->where('status', 'active')
+                    ->update(['default_subject_id' => $subject->id]);
+            }
 
             return $response;
         });
