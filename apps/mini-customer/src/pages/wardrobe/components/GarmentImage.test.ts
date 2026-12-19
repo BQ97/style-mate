@@ -64,6 +64,26 @@ describe('wardrobe image display', () => {
     missing.unmount()
   })
 
+  it('previews all valid images in the group starting from the clicked image', async () => {
+    vi.stubEnv('VITE_CUSTOMER_PUBLIC_IMAGE_BASE', 'https://example.com/storage')
+    const wrapper = mount(GarmentImage, {
+      props: {
+        path: 'garments/b.png',
+        previewPaths: ['garments/a.png', null, '../invalid.png', 'garments/b.png', 'garments/c.png', 'garments/a.png'],
+      },
+    })
+    await wrapper.find('view').trigger('click')
+    expect(uni.previewImage).toHaveBeenCalledWith({
+      urls: [
+        'https://example.com/storage/garments/a.png',
+        'https://example.com/storage/garments/b.png',
+        'https://example.com/storage/garments/c.png',
+      ],
+      current: 'https://example.com/storage/garments/b.png',
+    })
+    wrapper.unmount()
+  })
+
   it('previews a local image and adapts its area to the original ratio', async () => {
     const wrapper = mount(GarmentImage, {
       props: { path: null, localPath: 'file:///local/a.png', adaptive: true },

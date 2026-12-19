@@ -12,6 +12,9 @@ const session = () => token.hasLogin ? token.validToken : ''
 const filter = ref<'saved' | 'draft'>('saved')
 const outfits = ref<OutfitDetail['outfit'][]>([])
 const detail = ref<OutfitDetail | null>(null)
+function detailImages() {
+  return detail.value?.items.map(item => item.item_snapshot.image_ref) ?? []
+}
 const page = ref(0)
 const lastPage = ref(1)
 const loading = ref(false)
@@ -139,7 +142,7 @@ onReachBottom(load)
       <text class="mt-2 block">{{ detail.outfit.description || '暂无说明' }}</text>
       <view v-for="item in detail.items" :key="item.position" class="flex gap-3 border-b border-[#f0f1ec] py-3">
         <view class="h-[80rpx] w-[80rpx]">
-          <GarmentImage :path="item.item_snapshot.image_ref" />
+          <GarmentImage :path="item.item_snapshot.image_ref" :preview-paths="detailImages()" />
         </view>
         <view><text class="block">{{ item.position }} · {{ item.item_snapshot.category_label }} · {{ item.item_snapshot.color_label || '未填写颜色' }}</text><text class="block text-[23rpx]">{{ reason(item.item_snapshot.id) }}</text></view>
       </view>

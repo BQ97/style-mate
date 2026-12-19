@@ -24,6 +24,9 @@ const avatarInitial = computed(() => {
   return value.charAt(0) || '我'
 })
 const pieces = ref<Garment[]>([])
+function pieceImages() {
+  return pieces.value.map(piece => piece.image_ref)
+}
 const pieceState = ref('idle')
 let revision = 0
 
@@ -119,7 +122,7 @@ function openWardrobe() {
     <view v-if="pieces.length" class="grid grid-cols-2 gap-2">
       <view v-for="piece in pieces" :key="piece.id" @click="openPage(`/pages/wardrobe/detail?id=${piece.id}`)">
         <view class="h-[240rpx]">
-          <GarmentImage :path="piece.image_ref" />
+          <GarmentImage :path="piece.image_ref" :preview-paths="pieceImages()" />
         </view>
         <text class="mt-2 block text-[27rpx]">{{ piece.subcategory_label ? `${piece.category_label} · ${piece.subcategory_label}` : piece.category_label }}</text>
         <text class="mt-1 block text-[23rpx] text-[#8c948c]">{{ piece.color_label || '未填写颜色' }} · {{ piece.season_labels.join(' / ') || '未填写季节' }}</text>

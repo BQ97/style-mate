@@ -78,8 +78,10 @@ async function logout() {
 
 <template>
   <view class="min-h-screen bg-[#f1f1f1] px-4 pt-5 text-[#252b25] pb-safe">
-    <view v-if="tokenStore.hasLogin" class="mb-4 flex items-center justify-between rounded-[18rpx] bg-white p-5"
-      @click="openPage('/pages/me/profile')">
+    <view
+      v-if="tokenStore.hasLogin" class="mb-4 flex items-center justify-between rounded-[18rpx] bg-white p-5"
+      @click="openPage('/pages/me/profile')"
+    >
       <view>
         <text class="block text-[34rpx] font-semibold">{{ displayName }}</text>
         <text class="mt-2 block text-[25rpx] text-[#68756a]">{{ mobile || (isLoading ? '正在读取资料…' : '查看个人资料') }}</text>

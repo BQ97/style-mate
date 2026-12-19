@@ -20,6 +20,9 @@ const composition = computed(() => selectionComposition(draft.selected, draft.pl
 const kind = ref<'personal' | 'product'>(draft.source === 'store_products' ? 'product' : 'personal')
 const filters = reactive<{ category_id: number | null, color_id: number | null, season_id: number | null, occasion_id: number | null, minPrice: string, maxPrice: string }>({ category_id: null, color_id: null, season_id: null, occasion_id: null, minPrice: '', maxPrice: '' })
 const items = ref<SelectedPiece[]>([])
+function itemImages() {
+  return items.value.map(item => item.image_ref)
+}
 const page = ref(0)
 const lastPage = ref(1)
 const loading = ref(false)
@@ -173,7 +176,7 @@ onReachBottom(loadMore)
       <text class="mt-1 block text-[22rpx]" :class="composition.complete ? 'text-[#435b49]' : 'text-[#68756a]'"><text v-if="composition.complete">组合完整 · </text>{{ composition.message }}</text>
       <view v-for="item in items" :key="item.id" class="flex items-center gap-3 border-b border-[#f0f1ec] py-3" @click="toggle(item)">
         <view class="h-[80rpx] w-[80rpx]">
-          <GarmentImage :path="item.image_ref" />
+          <GarmentImage :path="item.image_ref" :preview-paths="itemImages()" />
         </view>
         <view class="flex-1">
           <text class="block">{{ item.category_label }} · {{ item.color_label || '未填写颜色' }} · {{ genderLabel(item.gender) }}</text>

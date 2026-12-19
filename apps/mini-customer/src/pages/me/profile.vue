@@ -333,7 +333,7 @@ function schedulePhotoPolling(subjectId: number, start: string, request: number)
   if (!activePhoto(start, request))
     return
   if (photoPollAttempts >= PHOTO_POLL_MAX_ATTEMPTS) {
-    errorMessage.value = '本人照片上传超时，请稍后重试'
+    errorMessage.value = '本人照片分析超时，请稍后重试'
     isUploadingPhoto.value = false
     stopPhotoPolling()
     return
@@ -402,8 +402,10 @@ onUnload(() => {
       <wd-cell title="性别" :value="genderLabel" is-link center border @click="editGender" />
       <wd-cell title="个人照片" is-link center border @click="choosePersonalPhoto">
         <view class="flex items-center justify-end gap-2">
-          <image v-if="defaultSubjectUrl" class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]" :src="defaultSubjectUrl"
-            mode="aspectFill" />
+          <image
+            v-if="defaultSubjectUrl" class="h-[72rpx] w-[72rpx] rounded-full bg-[#f7f7f3]" :src="defaultSubjectUrl"
+            mode="aspectFill"
+          />
           <text class="text-[#68756a]">
             {{ isUploadingPhoto ? '上传中…' : defaultSubjectUrl ? '重新上传' : '上传本人照片' }}
           </text>

@@ -109,6 +109,26 @@ describe('saved pages', () => {
     expect(uni.navigateTo).toHaveBeenLastCalledWith({ url: '/pages/try-on/index?outfit_id=8' })
     wrapper.unmount()
   })
+  it('passes the full outfit image group to each previewable image', async () => {
+    mocks.detail.mockImplementation(async () => {
+      const current = detail()
+      current.items = [
+        { garment_id: null, position: 1, item_snapshot: { id: 3, category: 'tops', color: null, image_ref: 'photos/a.jpg' } },
+        { garment_id: null, position: 2, item_snapshot: { id: 4, category: 'bottoms', color: null, image_ref: 'photos/b.jpg' } },
+      ] as never
+      return current
+    })
+    const wrapper = mount(List, options)
+    show()
+    await flushPromises()
+    const images = wrapper.findAllComponents({ name: 'GarmentImage' })
+    expect(images).toHaveLength(2)
+    expect(images.map(item => item.props('previewPaths'))).toEqual([
+      ['photos/a.jpg', 'photos/b.jpg'],
+      ['photos/a.jpg', 'photos/b.jpg'],
+    ])
+    wrapper.unmount()
+  })
   it('loads the next saved page when the list reaches its end', async () => {
     mocks.list.mockResolvedValueOnce({ data: [detail().outfit], lastPage: 2 }).mockResolvedValueOnce({ data: [], lastPage: 2 })
     const wrapper = mount(List, options)

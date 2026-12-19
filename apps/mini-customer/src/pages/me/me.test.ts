@@ -34,8 +34,8 @@ it('shows a concise overview and opens each relevant destination', async () => {
       stubs: {
         'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'wd-cell': { props: ['title'], template: '<div @click="$emit(\'click\')">{{ title }}</div>' },
-      }
-    }
+      },
+    },
   })
   show()
   await flushPromises()
@@ -64,8 +64,8 @@ it('offers login instead of account controls when signed out', () => {
       stubs: {
         'wd-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'wd-cell': true,
-      }
-    }
+      },
+    },
   })
   expect(wrapper.text()).toContain('登录后管理你的穿搭')
   expect(wrapper.text()).not.toContain('退出登录')

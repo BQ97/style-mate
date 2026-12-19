@@ -126,7 +126,7 @@ onUnmounted(() => {
       <text class="mt-2 block">{{ entry.outfit.description || '暂无说明' }}</text>
       <scroll-view scroll-x class="mt-3 whitespace-nowrap">
         <view v-for="(path, index) in outfitImages(entry)" :key="`${entry.outfit.id}-${index}`" class="mr-2 inline-block h-[150rpx] w-[150rpx]">
-          <GarmentImage :path="path" />
+          <GarmentImage :path="path" :preview-paths="outfitImages(entry)" />
         </view>
       </scroll-view>
       <text class="mt-2 block text-[24rpx]">{{ imageStatus(entry) }}</text>

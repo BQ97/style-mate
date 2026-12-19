@@ -32,6 +32,9 @@ const error = ref('')
 const usage = ref<Awaited<ReturnType<typeof getDailyUsage>> | null>(null)
 const task = ref<PlanTask | null>(null)
 const pieces = ref<SelectedPiece[]>([])
+function pieceImages() {
+  return pieces.value.map(piece => piece.image_ref)
+}
 const isTryOn = ref(false)
 const visible = ref(false)
 let revision = 0
@@ -395,7 +398,7 @@ function taskPending() {
         <text v-if="saving" class="mt-2 block text-[23rpx] text-[#68756a]">正在自动保存方案…</text>
         <view v-if="pieces.length" class="grid grid-cols-2 mt-3 gap-2">
           <view v-for="piece in pieces" :key="piece.id" class="h-[220rpx]">
-            <GarmentImage :path="piece.image_ref" />
+            <GarmentImage :path="piece.image_ref" :preview-paths="pieceImages()" />
           </view>
         </view>
         <text class="mt-3 block text-[25rpx]">{{ task.result.description }}</text>

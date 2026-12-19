@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isPublicImagePath, publicImageUrl } from '@/api/customer-image'
 
-const props = defineProps<{ path: string | null, localPath?: string | null, adaptive?: boolean, quarterScreen?: boolean }>()
+const props = defineProps<{ path: string | null, localPath?: string | null, adaptive?: boolean, quarterScreen?: boolean, previewPaths?: Array<string | null | undefined> }>()
 const failed = ref(false)
 const imageRatio = ref<number | null>(null)
 watch([() => props.path, () => props.localPath], () => {
@@ -40,10 +40,29 @@ function handleLoad(event: { detail?: { width?: number, height?: number } }) {
     imageRatio.value = width! / height!
 }
 
+function resolvePreviewUrl(path: string | null | undefined) {
+  if (!path)
+    return ''
+  const base = import.meta.env.VITE_CUSTOMER_PUBLIC_IMAGE_BASE || ''
+  if (!base.trim() || !isPublicImagePath(path))
+    return ''
+  try {
+    return publicImageUrl(base, path)
+  }
+  catch {
+    return ''
+  }
+}
+
 function preview() {
   if (!image.value.url || failed.value)
     return
-  uni.previewImage({ urls: [image.value.url], current: image.value.url })
+  const current = image.value.url
+  const group = Array.from(new Set((props.previewPaths?.length ? props.previewPaths : [props.path])
+    .map(resolvePreviewUrl)
+    .filter((url): url is string => !!url)))
+  const urls = group.includes(current) ? group : [current, ...group]
+  uni.previewImage({ urls, current })
 }
 </script>
 

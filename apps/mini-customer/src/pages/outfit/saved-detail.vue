@@ -191,7 +191,7 @@ onUnmounted(() => {
           v-for="(path, index) in schemeImages" :key="`${detail.outfit.id}-${index}`"
           class="mr-2 inline-block h-[180rpx] w-[180rpx]"
         >
-          <GarmentImage :path="path" />
+          <GarmentImage :path="path" :preview-paths="schemeImages" />
         </view>
       </scroll-view>
       <wd-button

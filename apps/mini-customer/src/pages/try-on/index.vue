@@ -17,6 +17,7 @@ const taskStore = useOutfitTaskStore()
 const session = () => token.hasLogin ? token.validToken : ''
 const outfitId = ref(0)
 const detail = ref<OutfitDetail | null>(null)
+const schemeImages = computed(() => detail.value?.items.map(item => item.item_snapshot.image_ref).filter((path): path is string => !!path) ?? [])
 const history = ref<TryOnTask[]>([])
 const current = ref<TryOnTask | null>(null)
 const defaultSubject = ref<DefaultCustomerSubject | null>(null)
@@ -596,7 +597,7 @@ onUnload(reset)
       <text class="mt-2 block">{{ detail.outfit.description || '暂无方案说明' }}</text>
       <scroll-view scroll-x class="mt-3 whitespace-nowrap">
         <view v-for="item in detail.items" :key="item.position" class="mr-2 inline-block h-[180rpx] w-[180rpx]">
-          <GarmentImage :path="item.item_snapshot.image_ref" />
+          <GarmentImage :path="item.item_snapshot.image_ref" :preview-paths="schemeImages" />
         </view>
       </scroll-view>
     </view>
@@ -610,9 +611,11 @@ onUnload(reset)
         暂无默认本人照片；首次试穿成功后将自动绑定本次照片。
       </text>
 
-      <view v-if="personPhoto.status === 'choosing' || personPhoto.status === 'uploading'"
+      <view
+        v-if="personPhoto.status === 'choosing' || personPhoto.status === 'uploading'"
         class="subject-photo-loading mt-3 h-[300rpx] flex flex-col items-center justify-center rounded-[16rpx] bg-[#f7f7f3]"
-        role="status">
+        role="status"
+      >
         <wd-loading type="wave" size="56" color="#4f6f52" />
         <text class="mt-2 text-[24rpx] text-[#6b716b]">
           {{ personPhoto.status === 'choosing' ? '正在选择本人照片' : '正在上传本人照片' }}
@@ -625,17 +628,21 @@ onUnload(reset)
       <text v-if="subjectError" class="mt-3 block text-[24rpx] text-[#b54747]">{{ subjectError }}</text>
 
       <view class="mt-3 flex gap-2">
-        <button class="flex-1" size="mini"
+        <button
+          class="flex-1" size="mini"
           :disabled="busy || personPhoto.status === 'uploading' || personPhoto.status === 'choosing'"
-          @click="choosePersonPhoto">
+          @click="choosePersonPhoto"
+        >
           选择本人照片
         </button>
         <button v-if="personPhoto.localPath" class="flex-1" size="mini" :disabled="busy" @click="clearPersonPhoto">
           清除照片
         </button>
       </view>
-      <button v-if="personPhoto.status === 'failed' && subject" class="mt-2 w-full" size="mini"
-        @click="retryPersonSubject">
+      <button
+        v-if="personPhoto.status === 'failed' && subject" class="mt-2 w-full" size="mini"
+        @click="retryPersonSubject"
+      >
         重试本人照片分析
       </button>
     </view>
@@ -670,8 +677,10 @@ onUnload(reset)
 
     <view v-if="generating || latestResultUrl" class="mt-6 rounded-[18rpx] bg-white p-4">
       <text class="block font-semibold">本方案真人试穿结果</text>
-      <view v-if="generating"
-        class="mt-3 h-[600rpx] flex flex-col items-center justify-center rounded-[18rpx] bg-[#e9ebe4]" role="status">
+      <view
+        v-if="generating"
+        class="mt-3 h-[600rpx] flex flex-col items-center justify-center rounded-[18rpx] bg-[#e9ebe4]" role="status"
+      >
         <wd-loading type="wave" size="56" color="#4f6f52" />
         <text class="mt-2 block">正在为本方案生成本人试穿效果</text>
       </view>
