@@ -104,6 +104,7 @@ describe('首页真实数据', () => {
     expect(wrapper.text()).toContain('春季')
     expect(wrapper.text()).not.toContain('我的搭配')
     expect(wrapper.text()).not.toContain('本机任务')
+    expect(wrapper.findComponent({ name: 'GarmentImage' }).props('previewPaths')).toBeUndefined()
     const actionTitles = wrapper.findAll('.action-list > div').map(element => element.text())
     expect(actionTitles[0]).toContain('添加衣物')
     expect(actionTitles[1]).toContain('智能穿搭')
