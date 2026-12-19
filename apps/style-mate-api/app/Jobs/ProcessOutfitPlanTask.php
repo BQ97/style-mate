@@ -123,6 +123,7 @@ class ProcessOutfitPlanTask implements ShouldQueue
             $candidateKey = 'candidate_'.Str::uuid()->toString();
             $candidateKeyToId[$candidateKey] = $garment->id;
             $candidateData[$candidateKey] = [
+                '标题' => $garment->title,
                 '分类' => $labelOf('category', $garment->category_id) ?? $garment->category,
                 '细分类' => $garment->subcategory_id === null ? null : ($labelOf('subcategory', $garment->subcategory_id) ?? $garment->subcategory),
                 '颜色' => $labelOf('color', $garment->color_id) ?? $garment->color,

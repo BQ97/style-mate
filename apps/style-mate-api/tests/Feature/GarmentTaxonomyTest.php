@@ -37,7 +37,7 @@ test('customers can save only active garment taxonomy option ids', function () {
         'pattern_id' => taxonomyOptionId('pattern', 'floral'),
         'season_ids' => taxonomyOptionIds('season', ['winter']),
         'occasion_ids' => taxonomyOptionIds('occasion', ['work']),
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 200);
 
@@ -57,14 +57,14 @@ test('customers can save only active garment taxonomy option ids', function () {
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
         'category_id' => 999999,
         'color_id' => taxonomyOptionId('color', 'blue'),
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 422);
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
         'category_id' => $categoryId,
         'subcategory_id' => taxonomyOptionId('subcategory', 'skirt'),
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 422);
 });
@@ -114,7 +114,7 @@ test('admin label updates are used by garment output and prompt options', functi
     $garment = $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
         'category_id' => taxonomyOptionId('category', 'tops'),
         'color_id' => $colorId,
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => storeTestImage(UploadedFile::fake()->image('tops.png')),
     ])->assertOk()->assertJsonPath('ret', 200);
 
@@ -136,13 +136,13 @@ test('inactive and wrong-type option ids cannot be saved on a garment', function
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
         'category_id' => taxonomyOptionId('category', 'tops'),
         'color_id' => $colorId,
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 422);
 
     $this->actingAs($customer, 'sanctum')->postJson('/api/customer/wardrobe/items', [
         'category_id' => taxonomyOptionId('color', 'red'),
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => $imageRef,
     ])->assertOk()->assertJsonPath('ret', 422);
 });
@@ -159,7 +159,7 @@ test('a subcategory referenced by a garment cannot move to another category', fu
         'category_id' => $topsId,
         'subcategory_id' => $shirtId,
         'color_id' => taxonomyOptionId('color', 'blue'),
-        'source' => 'manual',
+        'source' => 'manual', 'title' => '测试衣物',
         'image_ref' => storeTestImage(UploadedFile::fake()->image('shirt.png')),
     ])->assertOk()->assertJsonPath('ret', 200);
 

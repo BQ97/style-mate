@@ -66,7 +66,7 @@ test('an image on the public disk can be used by another user', function () {
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($other, 'sanctum')->postJson('/api/customer/wardrobe/items', [
-        'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $fileRef,
+        'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $fileRef,
     ])->assertOk()->assertJsonPath('data.garment.image_ref', $fileRef);
     Storage::disk('public')->assertExists($fileRef);
 });
@@ -115,7 +115,7 @@ test('public disk image references do not bypass wardrobe authentication', funct
     $ref = "customers/{$customer->id}/try_on/12345678-1234-1234-1234-123456789abc.png";
     Storage::disk('exposed')->put($ref, 'private');
 
-    $body = ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $ref];
+    $body = ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $ref];
     $this->postJson('/api/customer/wardrobe/items', $body)->assertOk()->assertJsonPath('ret', 401);
     $this->actingAs($employee, 'sanctum')->postJson('/api/customer/wardrobe/items', $body)
         ->assertOk()->assertJsonPath('ret', 403);

@@ -15,7 +15,7 @@ test('a customer cannot create a garment without an image', function () {
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
             'category_id' => taxonomyOptionId('category', 'outerwear'),
-            'source' => 'manual',
+            'source' => 'manual', 'title' => '测试衣物',
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -34,7 +34,7 @@ test('a customer can create a pictured garment with taxonomy lists and filter on
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
             'category_id' => taxonomyOptionId('category', 'outerwear'),
-            'source' => 'manual',
+            'source' => 'manual', 'title' => '测试衣物',
             'season_ids' => $seasonIds,
             'occasion_ids' => $occasionIds,
             'image_ref' => $imageRef,
@@ -245,7 +245,7 @@ test('a customer cannot confirm another customer recognition task', function () 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
             'category_id' => taxonomyOptionId('category', 'outerwear'),
-            'source' => 'recognition',
+            'source' => 'recognition', 'title' => '测试衣物',
             'recognition_task_id' => $task->id,
             'image_ref' => $imageRef,
         ])
@@ -270,7 +270,7 @@ test('a customer cannot confirm recognition with a different original image', fu
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
             'category_id' => taxonomyOptionId('category', 'outerwear'),
-            'source' => 'recognition',
+            'source' => 'recognition', 'title' => '测试衣物',
             'recognition_task_id' => $task->id,
             'image_ref' => $replacementRef,
         ])
@@ -288,7 +288,7 @@ test('a customer can use an uploaded image without checking its former purpose',
     ])->assertOk()->assertJsonPath('ret', 200)->json('data.url');
 
     $this->actingAs($customer, 'sanctum')
-        ->postJson('/api/customer/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $imageRef])
+        ->postJson('/api/customer/wardrobe/items', ['category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $imageRef])
         ->assertOk()
         ->assertJsonPath('ret', 200)
         ->assertJsonPath('data.garment.image_ref', $imageRef);
@@ -306,7 +306,7 @@ test('a confirmed recognition task cannot be reused after its garment is deleted
         'input' => ['image_ref' => $imageRef], 'result' => ['category' => 'outerwear'],
     ]);
     $input = [
-        'category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'recognition',
+        'category_id' => taxonomyOptionId('category', 'outerwear'), 'source' => 'recognition', 'title' => '测试衣物',
         'recognition_task_id' => $task->id, 'image_ref' => $imageRef,
     ];
 
@@ -329,7 +329,7 @@ test('a customer can store and update a garment gender and top role', function (
 
     $created = $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $imageRef,
+            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $imageRef,
             'gender' => 'female', 'top_role' => 'inner',
         ])
         ->assertOk()
@@ -353,14 +353,14 @@ test('a customer garment rejects invalid gender and role values without guessing
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'image_ref' => $imageRef, 'gender' => 'other',
+            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $imageRef, 'gender' => 'other',
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category_id' => taxonomyOptionId('category', 'bottoms'), 'source' => 'manual', 'image_ref' => $imageRef, 'top_role' => 'base',
+            'category_id' => taxonomyOptionId('category', 'bottoms'), 'source' => 'manual', 'title' => '测试衣物', 'image_ref' => $imageRef, 'top_role' => 'base',
         ])
         ->assertOk()
         ->assertJsonPath('ret', 422);
@@ -381,7 +381,7 @@ test('a confirmed recognition task keeps the chosen garment gender and top role'
 
     $this->actingAs($customer, 'sanctum')
         ->postJson('/api/customer/wardrobe/items', [
-            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'recognition', 'recognition_task_id' => $task->id,
+            'category_id' => taxonomyOptionId('category', 'tops'), 'source' => 'recognition', 'title' => '测试衣物', 'recognition_task_id' => $task->id,
             'image_ref' => $imageRef, 'gender' => 'female', 'top_role' => 'inner',
         ])
         ->assertOk()

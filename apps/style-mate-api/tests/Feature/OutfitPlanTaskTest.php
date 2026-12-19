@@ -442,9 +442,10 @@ test('outfit task fails explicitly when the complete candidate set exceeds promp
 
 test('a successful customer outfit plan is saved with snapshots and idempotent replays', function () {
     $customer = Customer::factory()->create();
-    $top = Garment::factory()->create(['customer_id' => $customer->id, 'image_ref' => 'garments/plan-top.png']);
+    $top = Garment::factory()->create(['customer_id' => $customer->id, 'title' => '浅蓝衬衫', 'image_ref' => 'garments/plan-top.png']);
     $bottom = Garment::factory()->create([
         'customer_id' => $customer->id,
+        'title' => '深色长裤',
         'category' => 'bottoms',
         'image_ref' => 'garments/plan-bottom.png',
     ]);
@@ -496,6 +497,8 @@ test('a successful customer outfit plan is saved with snapshots and idempotent r
         ->assertOk()
         ->assertJsonPath('data.outfit.id', $outfitId)
         ->assertJsonPath('data.outfit.summary', '清爽通勤搭配')
+        ->assertJsonPath('data.items.0.item_snapshot.title', '浅蓝衬衫')
+        ->assertJsonPath('data.items.1.item_snapshot.title', '深色长裤')
         ->assertJsonPath('data.items.0.item_snapshot.reason', '清爽基础上衣');
 
     $this->actingAs($customer, 'sanctum')
